@@ -12,8 +12,8 @@ const SERVICES = [['service-receptionist', 'receptionist'], ['service-personal-a
 const defaultRecord = () => ({ slug: '', status: 'provisioning', company: { name: '', domain: '', logoUrl: '', brandColor: '#244337', timezone: 'America/Indianapolis' }, owner: { signInEmail: '', notificationEmails: [], mobile: '' }, receptionist: { name: 'Darla', enabled: true }, services: { enabled: SERVICES.map(([, key]) => key) }, plan: { mode: 'per_service', perServiceCents: 9900, bundleCents: 49999 }, readiness: { record: false, database: false, deployment: false, domain: false, phone: false, calendar: false, notes: '' } });
 let tenants = [], currentSlug = '';
 
-function showLogin() { $('console').hidden = true; $('login').hidden = false; $('setup').hidden = true; $('sign-out').hidden = true; }
-function showConsole() { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; }
+function showLogin() { $('console').hidden = true; $('login').hidden = false; $('setup').hidden = true; $('sign-out').hidden = true; $('access-note').hidden = true; }
+function showConsole() { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; $('access-note').hidden = true; }
 
 function fill(record) {
   const c = record.company || {}, o = record.owner || {}, r = record.receptionist || {}, s = record.services?.enabled || [], p = record.plan || {}, rd = record.readiness || {};
@@ -106,8 +106,8 @@ $('sign-out').onclick = async () => { try { await fetch('/api/admin/login', { me
   try {
     const { configured, ownerSignedIn } = await fetch('/api/admin/login', { credentials: 'same-origin', cache: 'no-store' }).then(response => response.json());
     $('sign-in').disabled = false;
-    if (configured) { $('setup').hidden = true; await load(); }
-    else if (ownerSignedIn) { $('login').hidden = true; $('console').hidden = true; $('sign-out').hidden = true; $('setup').hidden = false; }
-    else { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = true; $('sign-out').hidden = true; status('login-note', 'No admin password is set. Open /owner and sign in, then return to /admin to set it.', true); }
+    if (configured) { $('setup').hidden = true; $('access-note').hidden = true; await load(); }
+    else if (ownerSignedIn) { $('access-note').hidden = true; $('login').hidden = true; $('console').hidden = true; $('sign-out').hidden = true; $('setup').hidden = false; }
+    else { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = true; $('sign-out').hidden = true; $('access-note').hidden = false; $('access-note').textContent = 'No admin password is set. Open /owner and sign in, then return to /admin to set it.'; }
   } catch { showLogin(); }
 })();

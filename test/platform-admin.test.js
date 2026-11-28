@@ -106,6 +106,8 @@ test('the console page is wired to the admin endpoints and the working title', (
   assert.match(html, /Easy Street/);
   assert.match(html, /id="tenant-form"/);
   assert.match(html, /id="setup-form"/);
+  assert.match(html, /id="access-note"/);
+  assert.match(js, /access-note/);
   assert.match(js, /\/api\/admin\/login/);
   assert.match(js, /\/api\/admin\/setup/);
   assert.match(js, /\/api\/admin\/tenants/);
