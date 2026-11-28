@@ -365,3 +365,40 @@ test('owner transfer accepts a body params secret and an encoded Basic password,
   assert.equal(fromPlainBasic.status, 200);
  } finally { await pg.close(); }
 });
+
+// The review page used to render the line-item inputs above the only form, with no
+// form attribute, so a browser never submitted them and "Save changes" kept the old
+// items. They must be inside the form, and an edit must persist the changed items.
+test('editable line items submit with the review form and persist changes', async () => {
+ const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
+ try {
+  const verified = await (await handlers.owner(req({ call: { call_id: 'call-line-items', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+  const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
+  const items = [{ description: 'Cabinet install labor', qty: 4, unit_price: 85 }, { description: 'Hardware kit', qty: 2, unit_price: 19.99 }];
+  const draft = { call_id: 'call-line-items', arguments: { kind: 'invoice', title: 'Cabinet invoice', content: 'Work completed as discussed.', recipient: 'customer@example.test', items } };
+  const saved = await (await handlers.owner(req(draft, tool.web_hook_url, false))).json();
+  assert.match(saved.response, /saved/);
+  const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+  const page = await handlers.document(new Request(link));
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  const formStart = html.indexOf('<form method="post">');
+  const formEnd = html.indexOf('</form>', formStart);
+  assert.ok(formStart > -1 && formEnd > formStart, 'the review page has one form');
+  for (const name of ['item_description', 'item_qty', 'item_unit_price']) {
+   const at = html.indexOf(`name="${name}"`);
+   assert.ok(at > formStart && at < formEnd, `${name} must be inside the review form`);
+  }
+  const edit = new FormData();
+  edit.set('action', 'edit'); edit.set('version', '1'); edit.set('title', 'Cabinet invoice'); edit.set('content', 'Work completed as discussed.');
+  edit.append('item_description', 'Cabinet install labor'); edit.append('item_qty', '5'); edit.append('item_unit_price', '90');
+  edit.append('item_description', 'Hardware kit'); edit.append('item_qty', '2'); edit.append('item_unit_price', '19.99');
+  assert.equal((await handlers.document(new Request(link, { method: 'POST', body: edit }))).status, 303);
+  const row = (await pg.query('SELECT items FROM legacy_owner_documents')).rows[0];
+  assert.deepEqual(row.items, [
+   { description: 'Cabinet install labor', qty: '5', unit_price: '90' },
+   { description: 'Hardware kit', qty: '2', unit_price: '19.99' },
+  ]);
+ } finally { await pg.close(); }
+});
