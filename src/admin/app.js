@@ -43,9 +43,9 @@ function renderList() {
   $('tenant-list').replaceChildren();
   tenants.forEach(tenant => {
     const button = document.createElement('button'); button.type = 'button'; button.className = tenant.slug === currentSlug ? 'active' : '';
-    button.textContent = tenant.config?.company?.name || tenant.slug;
+    button.textContent = tenant.platform?.company?.name || tenant.slug;
     const small = document.createElement('small'); small.textContent = `${tenant.slug} · ${tenant.status}`; button.append(small);
-    button.onclick = () => { currentSlug = tenant.slug; fill(tenant.config); $('form-title').textContent = tenant.config?.company?.name || tenant.slug; renderList(); };
+    button.onclick = () => { currentSlug = tenant.slug; fill(tenant.platform || defaultRecord()); $('form-title').textContent = tenant.platform?.company?.name || tenant.slug; renderList(); };
     $('tenant-list').append(button);
   });
 }
@@ -54,7 +54,7 @@ async function load() {
   try {
     const { tenants: list } = await api('/api/admin/tenants').then(response => response.json());
     tenants = list;
-    if (tenants.length) { currentSlug = tenants[0].slug; fill(tenants[0].config); $('form-title').textContent = tenants[0].config?.company?.name || tenants[0].slug; }
+    if (tenants.length) { currentSlug = tenants[0].slug; fill(tenants[0].platform || defaultRecord()); $('form-title').textContent = tenants[0].platform?.company?.name || tenants[0].slug; }
     else newTenant();
     renderList(); showConsole();
   } catch (error) {

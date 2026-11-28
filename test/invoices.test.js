@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createInvoiceHandler } from '../lib/invoices.js';
@@ -190,6 +191,24 @@ test('the owner invoice list requires a session and exposes late invoices with r
     assert.equal(paid.status, 200);
     assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'paid');
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_invoice_events WHERE event=$1', ['paid'])).rows[0].n, 1);
+  } finally { await pg.close(); }
+});
+
+test('open invoices survive a large closed history', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  try {
+    await setup(pg);
+    await ensureInvoiceSchema(db);
+    await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status) VALUES ($1::uuid,1000,'2020-01-01','open')`, [docId]);
+    for (let index = 0; index < 101; index += 1) {
+      const id = randomUUID();
+      await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status) VALUES ($1::uuid,$2,'invoice','Paid','x','c@example.com','sent')`, [id, `call-${index}`]);
+      await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status) VALUES ($1::uuid,1000,$2,'paid')`, [id, `2030-01-${String((index % 28) + 1).padStart(2, '0')}`]);
+    }
+    const handler = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => ({}), env, now: () => Date.parse('2026-11-28T17:00:00Z') });
+    const body = await (await handler(new Request('https://legacyai.space/api/owner/invoices'))).json();
+    assert.ok(body.invoices.some(invoice => invoice.status === 'open' && invoice.documentId === docId), 'the old open invoice is still listed');
+    assert.equal(body.invoices.filter(invoice => invoice.status !== 'open').length, 20, 'closed history is bounded');
   } finally { await pg.close(); }
 });
 
