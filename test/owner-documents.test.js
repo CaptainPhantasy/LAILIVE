@@ -470,6 +470,23 @@ test('an edited line item the branded renderer cannot print is refused', async (
  } finally { await pg.close(); }
 });
 
+test('a structured draft the branded renderer accepts can be downloaded for review', async () => {
+ const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
+ const callId = 'call-draft-preview';
+ try {
+  const verified = await (await handlers.owner(req({ call: { call_id: callId, from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+  const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
+  const draft = { call_id: callId, arguments: { kind: 'invoice', title: 'Preview invoice', content: 'Work completed.', recipient: 'customer@example.test', items: [{ description: 'Labor — installation', qty: 1, unit_price: 100 }] } };
+  await (await handlers.owner(req(draft, tool.web_hook_url, false))).json();
+  const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+  const pdf = await handlers.document(new Request(link + '&pdf=1'));
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+ } finally { await pg.close(); }
+});
+
 test('a validation failure at approval returns the draft to editable', async () => {
  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
  const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
