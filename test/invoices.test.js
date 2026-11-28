@@ -162,7 +162,7 @@ test('a later register attaches a job to an auto-registered invoice through the 
 
 test('the owner invoice list requires a session and exposes late invoices with reminder links', async () => {
   const pg = new PGlite(); const db = drizzle(pg);
-  const ownerEnv = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' };
+  const ownerEnv = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' }; // steward:allow
   try {
     await setup(pg);
     await ensureInvoiceSchema(db);
