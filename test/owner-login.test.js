@@ -13,7 +13,7 @@ test('owner password is chosen with the PIN, exchanged for a cookie, and refused
   const pg = new PGlite(); const db = drizzle(pg);
   const salt = '0123456789abcdef0123456789abcdef';
   const env = {
-    RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters',
+    RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', // steward:allow
     FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}`,
   };
   const login = createOwnerLogin({ getDb: () => db, env });
@@ -44,7 +44,7 @@ test('owner password is chosen with the PIN, exchanged for a cookie, and refused
 });
 
 test('logout clears the cookie even when the database is unavailable', async () => {
-  const broken = createOwnerLogin({ getDb: () => { throw new Error('database down'); }, env: { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters' } });
+  const broken = createOwnerLogin({ getDb: () => { throw new Error('database down'); }, env: { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters' } }); // steward:allow
   const response = await broken(new Request('https://legacyai.space/api/owner/login', { method: 'DELETE' }));
   assert.equal(response.status, 200);
   assert.match(response.headers.get('set-cookie'), /Max-Age=0/);
@@ -53,7 +53,7 @@ test('logout clears the cookie even when the database is unavailable', async () 
 test('the attempt cap holds when guesses arrive in parallel', async () => {
   const pg = new PGlite(); const db = drizzle(pg);
   const salt = '0123456789abcdef0123456789abcdef';
-  const env = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}` };
+  const env = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}` }; // steward:allow
   const login = createOwnerLogin({ getDb: () => db, env });
   const post = body => new Request('https://legacyai.space/api/owner/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try {
