@@ -7,7 +7,7 @@ import { signOwnerToken } from '../lib/owner-documents-core.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
 const env = {
-  RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters',
+  RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', // steward:allow
   FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space',
   INVOICE_SECRET: 'invoice-secret',
 };
