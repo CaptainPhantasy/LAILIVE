@@ -213,6 +213,19 @@ test('owner assistant refuses an invalid conversation history before generation'
   assert.equal(response.status, 400);
 });
 
+test('owner assistant accepts a 2,000-character history entry and refuses 2,001', async t => {
+  const { store } = await database(t);
+  let seen;
+  const handlers = createHandlers({ getStore: () => store, requireOwner, generation: { assistant: async (_question, _context, history) => { seen = history; return { summary: 'ok', nextSteps: [] }; } } });
+  const long = n => ({ role: 'assistant', content: 'x'.repeat(n) });
+  const ok = await handlers.ownerAssistant(request('/api/owner/assistant', { method: 'POST', token: await token(), body: { question: 'Follow up', history: [long(2000)] } }));
+  assert.equal(ok.status, 200);
+  assert.equal(seen[0].content.length, 2000);
+  const denied = createHandlers({ getStore: () => store, requireOwner, generation: noGeneration });
+  const bad = await denied.ownerAssistant(request('/api/owner/assistant', { method: 'POST', token: await token(), body: { question: 'Follow up', history: [long(2001)] } }));
+  assert.equal(bad.status, 400);
+});
+
 test('owner CSV includes inquiries without capture, escapes formulas, and keeps matching captured records separate', async t => {
   const {store}=await database(t);
   const input=inquiry({name:'=SUM(1,2)',company:'@Workshop',message:'=1+1\nPlease discuss the "customer list", including import.'});

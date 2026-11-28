@@ -184,3 +184,14 @@ test('the owner invoice list requires a session and exposes late invoices with r
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_invoice_events WHERE event=$1', ['paid'])).rows[0].n, 1);
   } finally { await pg.close(); }
 });
+
+test('the owner invoice list is empty on a fresh database instead of failing', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const ownerEnv = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' }; // steward:allow
+  try {
+    const handler = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => ({}), env: ownerEnv });
+    const response = await handler(new Request('https://legacyai.space/api/owner/invoices'));
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).invoices, []);
+  } finally { await pg.close(); }
+});
