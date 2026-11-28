@@ -4,6 +4,9 @@ import { readFile } from 'node:fs/promises';
 import { PDFDocument, PDFName, decodePDFRawStream } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { buildStationeryPdf } from '../lib/document-stationery.js';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { loadCompanyRecord, companyBrand } from '../lib/company-record.js';
 
 // Text runs are drawn with subset glyphs (no ToUnicode map), so assertions read
 // the decoded content stream: every drawn string has a distinct position, size,
@@ -101,6 +104,52 @@ test('unprintable glyphs are rejected with status 400, never replaced', async ()
   await assert.rejects(buildStationeryPdf({ ...invoice, title: '𝖠 report' }), error => error.status === 400);
   const bytes = await buildStationeryPdf({ ...invoice, title: 'Café quote — final' });
   assert.equal(Buffer.from(bytes).subarray(0, 5).toString(), '%PDF-');
+});
+
+test('the company record falls back to Legacy AI and reads a provisioned platform record', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  try {
+    const fallback = await loadCompanyRecord({ getDb: () => db });
+    assert.equal(fallback.source, 'default');
+    assert.equal(fallback.company.name, 'Legacy AI');
+    await pg.query(`CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL, status text NOT NULL DEFAULT 'ready', updated_at timestamptz DEFAULT now(), platform jsonb)`);
+    await pg.query(`INSERT INTO legacy_tenants(slug,config,status,platform) VALUES ('psi','{}'::jsonb,'ready',$1::jsonb)`, [JSON.stringify({ company: { name: 'Precision Sewer Inspection', domain: 'psi.example', brandColor: '#123456', timezone: 'America/Indianapolis' }, owner: { signInEmail: 'owner@psi.example', notificationEmails: ['owner@psi.example'], mobile: '+18125550100' } })]);
+    const psi = await loadCompanyRecord({ getDb: () => db, env: { TENANT_SLUG: 'psi' } });
+    assert.equal(psi.source, 'record');
+    assert.equal(psi.company.name, 'Precision Sewer Inspection');
+    assert.equal(companyBrand(psi).color, '#123456');
+  } finally { await pg.close(); }
+});
+
+test('the stationery uses the company brand when a record provides one', async () => {
+  const bytes = Buffer.from(await buildStationeryPdf({ ...invoice, brand: { name: 'Precision Sewer Inspection', domain: 'psi.example', color: '#123456' } }));
+  const page = await runs(bytes, 0);
+  const header = page.find(run => run.y === 748 && run.size === 10 && run.bold);
+  assert.ok(header, 'the brand wordmark is drawn');
+  assert.equal(header.glyphs, 'PRECISION SEWER INSPECTION'.length);
+  const footer = page.find(run => run.y === 34 && run.size === 7.5);
+  assert.ok(footer, 'the branded footer is drawn');
+  assert.equal(footer.glyphs, 'Prepared with Precision Sewer Inspection  |  psi.example'.length);
+});
+
+test('long tenant branding is fitted inside the header and footer', async () => {
+  const name = 'Precision Sewer Inspection and Pipe Services of Southern Indiana';
+  const domain = `${'a'.repeat(180)}.example`;
+  const bytes = Buffer.from(await buildStationeryPdf({ ...invoice, brand: { name, domain, color: '#123456' } }));
+  assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+  const page = await runs(bytes, 0);
+  const header = page.find(run => run.y === 748 && run.bold && run.size >= 6 && run.size <= 10);
+  assert.ok(header, 'the wordmark is drawn within the header');
+  assert.ok(header.x >= 50, 'the wordmark starts inside the page');
+  const footer = page.find(run => run.y === 34 && run.size >= 5 && run.size <= 7.5);
+  assert.ok(footer, 'the footer is drawn within the page');
+});
+
+test('a tenant brand with unprintable glyphs is rejected', async () => {
+  await assert.rejects(
+    buildStationeryPdf({ ...invoice, brand: { name: '部件', domain: 'psi.example', color: '#123456' } }),
+    error => error.status === 400,
+  );
 });
 
 test('long dictated bodies paginate with footers on every page', async () => {
