@@ -132,6 +132,26 @@ test('the stationery uses the company brand when a record provides one', async (
   assert.equal(footer.glyphs, 'Prepared with Precision Sewer Inspection  |  psi.example'.length);
 });
 
+test('long tenant branding is fitted inside the header and footer', async () => {
+  const name = 'Precision Sewer Inspection and Pipe Services of Southern Indiana';
+  const domain = `${'a'.repeat(180)}.example`;
+  const bytes = Buffer.from(await buildStationeryPdf({ ...invoice, brand: { name, domain, color: '#123456' } }));
+  assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+  const page = await runs(bytes, 0);
+  const header = page.find(run => run.y === 748 && run.bold && run.size >= 6 && run.size <= 10);
+  assert.ok(header, 'the wordmark is drawn within the header');
+  assert.ok(header.x >= 50, 'the wordmark starts inside the page');
+  const footer = page.find(run => run.y === 34 && run.size >= 5 && run.size <= 7.5);
+  assert.ok(footer, 'the footer is drawn within the page');
+});
+
+test('a tenant brand with unprintable glyphs is rejected', async () => {
+  await assert.rejects(
+    buildStationeryPdf({ ...invoice, brand: { name: '部件', domain: 'psi.example', color: '#123456' } }),
+    error => error.status === 400,
+  );
+});
+
 test('long dictated bodies paginate with footers on every page', async () => {
   const bytes = Buffer.from(await buildStationeryPdf({ ...invoice, items: [], due: null, body: 'Reviewed the work area and recorded the observed condition.\n\n'.repeat(120) }));
   const pdf = await PDFDocument.load(bytes);
