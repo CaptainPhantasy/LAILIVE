@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
 let auth;
+let paHistory=[];
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
 function showLogin(){ $('workspace').hidden=true; $('login').hidden=false; }
 // The door is a password and an HttpOnly cookie now. No provider, no redirect, and the
@@ -14,7 +15,7 @@ async function api(path,options={}){
 function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();status('');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
 async function refresh(){
   status('Loading your private records…');
-  const [c,i,j]=await Promise.all([api('/api/owner/contacts').then(r=>r.json()),api('/api/owner/inquiries').then(r=>r.json()),api('/api/owner/jobs').then(r=>r.json())]);
+  const [c,i,j,inv,st]=await Promise.all([api('/api/owner/contacts').then(r=>r.json()),api('/api/owner/inquiries').then(r=>r.json()),api('/api/owner/jobs').then(r=>r.json()),api('/api/owner/invoices').then(r=>r.json()),api('/api/owner/status').then(r=>r.json())]);
   $('login').hidden=true;$('workspace').hidden=false;
   $('contacts').replaceChildren();
   if(!c.contacts.length)$('contacts').append(node('p','No identifying visitor details have been saved yet.'));
@@ -34,7 +35,22 @@ async function refresh(){
   $('jobs').replaceChildren();
   if(!j.jobs.length)$('jobs').append(node('p','No jobs yet.'));
   j.jobs.forEach(job=>{const a=node('article','');a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));$('jobs').append(a);});
-  status(`Loaded ${c.contacts.length} recent visitor contacts, ${i.inquiries.length} recent inquiries, and ${j.jobs.length} jobs.`);
+  $('invoices').replaceChildren();
+  if(!inv.invoices.length)$('invoices').append(node('p','No open invoices.'));
+  inv.invoices.forEach(invoice=>{
+    const a=node('article','');
+    const late=invoice.daysLate>0?` · ${invoice.daysLate} day${invoice.daysLate===1?'':'s'} late`:'';
+    a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)} · due ${invoice.dueDate}${late}`));
+    const actions=node('p','');actions.className='invoice-actions';
+    const link=node('a','Open customer reminder');link.href=invoice.reminderUrl;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);
+    actions.append(action('Mark paid',async()=>{await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})});await refresh();}));
+    a.append(actions);$('invoices').append(a);
+  });
+  $('updates').replaceChildren();
+  $('updates').append(node('p',`Daily update: noon and 6:00 pm, ${st.digest.timezone} (email only).`));
+  $('updates').append(node('p',st.assistant.conversationsConnected?`Assistant conversations: connected through ${st.assistant.keyName}.`:'Assistant conversations: not connected. Add the ElevenLabs key and agent ID in Vercel.'));
+  $('updates').append(node('p',`PA model: ${st.assistant.model}.`));
+  status(`Loaded ${c.contacts.length} recent visitor contacts, ${i.inquiries.length} recent inquiries, ${j.jobs.length} jobs, and ${inv.invoices.length} open invoices.`);
 }
 async function detail(id){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());
@@ -44,28 +60,30 @@ async function detail(id){
   inquiry.drafts.forEach(d=>$('detail').append(node('h3',d.subject),node('pre',d.body)));
   $('detail').scrollIntoView({behavior:'smooth'});
 }
-$('pa-form').onsubmit=async event=>{event.preventDefault();$('pa-ask').disabled=true;status('Your PA is reviewing the saved records…');try{const data=await api('/api/owner/assistant',{method:'POST',body:JSON.stringify({question:$('pa-question').value})}).then(r=>r.json());$('pa-answer').textContent=[data.answer.summary,...data.answer.nextSteps.map(s=>'• '+s),`Based on ${data.coverage.contacts} recent contacts and ${data.coverage.inquiries} recent inquiries.`].join('\n\n');status('');}catch(e){status(e.message,true);}finally{$('pa-ask').disabled=false;}};
+function paMessage(role,text){const el=node('div',text);el.className='pa-'+role;$('pa-answer').append(el);$('pa-answer').scrollIntoView({behavior:'smooth',block:'end'});}
+$('pa-form').onsubmit=async event=>{event.preventDefault();const question=$('pa-question').value.trim();if(!question)return;$('pa-ask').disabled=true;paMessage('user',question);status('Your PA is reviewing the saved records…');try{const data=await api('/api/owner/assistant',{method:'POST',body:JSON.stringify({question,history:paHistory})}).then(r=>r.json());const text=[data.answer.summary,...data.answer.nextSteps.map(s=>'• '+s),`Based on ${data.coverage.contacts} recent contacts and ${data.coverage.inquiries} recent inquiries.`].join('\n\n');paMessage('assistant',text);paHistory.push({role:'user',content:question},{role:'assistant',content:text});paHistory=paHistory.slice(-12);$('pa-question').value='';status('');}catch(e){status(e.message,true);}finally{$('pa-ask').disabled=false;}};
+$('pa-clear').onclick=()=>{paHistory=[];$('pa-answer').replaceChildren();status('New conversation started.');};
 $('refresh').onclick=()=>refresh().catch(e=>status(e.message,true));
 $('export').onclick=async()=>{try{const r=await api('/api/owner/contacts?format=csv');const url=URL.createObjectURL(await r.blob());const a=node('a','');a.href=url;a.download='legacy-visitor-contacts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Contact sheet prepared: up to 10,000 recent visitor records and 10,000 submitted inquiries, with their separate sources and permissions.');}catch(e){status(e.message,true);}};
 $('login-form').onsubmit=async event=>{
   event.preventDefault();
-  const password=$('owner-password').value, pin=$('owner-pin-setup').value;
+  const password=$('owner-password').value, confirm=$('owner-password-confirm')?.value||'', pin=$('owner-pin-setup').value;
   $('sign-in').disabled=true; status('Checking your password…');
   try{
-    const r=await fetch('/api/owner/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password,pin}),credentials:'same-origin',cache:'no-store'});
+    const r=await fetch('/api/owner/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password,confirm,pin}),credentials:'same-origin',cache:'no-store'});
     const data=await r.json().catch(()=>({}));
     if(!r.ok) throw Error(data.error||'The password did not match.');
-    $('owner-password').value=''; $('owner-pin-setup').value='';
+    $('owner-password').value=''; $('owner-password-confirm').value=''; $('owner-pin-setup').value='';
     await refresh();
   }catch(e){status(e.message,true);}finally{$('sign-in').disabled=false;}
 };
-$('sign-out').onclick=async()=>{try{await fetch('/api/owner/login',{method:'DELETE',credentials:'same-origin',cache:'no-store'});}catch{}showLogin();$('contacts').replaceChildren();$('inquiries').replaceChildren();$('detail').replaceChildren();$('pa-answer').textContent='';status('Signed out.');};
+$('sign-out').onclick=async()=>{try{await fetch('/api/owner/login',{method:'DELETE',credentials:'same-origin',cache:'no-store'});}catch{}showLogin();$('contacts').replaceChildren();$('inquiries').replaceChildren();$('detail').replaceChildren();$('pa-answer').replaceChildren();paHistory=[];status('Signed out.');};
 try{
   const r=await fetch('/api/owner/login',{credentials:'same-origin',cache:'no-store'});
   if(!r.ok) throw Error('Owner sign-in is not connected on this deployment.');
   const {configured}=await r.json();
   $('sign-in').disabled=false;
-  $('owner-pin-row').hidden=Boolean(configured);
+  $('owner-pin-row').hidden=Boolean(configured); $('owner-password-confirm-row').hidden=Boolean(configured);
   $('login-note').textContent=configured?'Enter your owner password to open your private records.':'Choose a password. Your owner PIN authorizes this once, then the password is all you need.';
   try{await refresh();}catch{status(configured?'Enter your owner password to open your workspace.':'Choose your owner password to open the workspace.');}
 }catch(e){status(e.message,true);}

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { scryptSync } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -41,6 +42,15 @@ test('owner password is chosen with the PIN, exchanged for a cookie, and refused
     assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
     assert.equal((await login(post({}, 'PUT'))).status, 405);
   } finally { await pg.close(); }
+});
+
+test('the owner sign-in page sends the password confirmation the setup endpoint requires', () => {
+  const js = readFileSync(new URL('../src/owner/app.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../dist/owner/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="owner-password-confirm"/);
+  assert.match(html, /id="owner-password-confirm-row"/);
+  assert.match(js, /owner-password-confirm/);
+  assert.match(js, /JSON\.stringify\(\{password,confirm,pin\}\)/);
 });
 
 test('logout clears the cookie even when the database is unavailable', async () => {

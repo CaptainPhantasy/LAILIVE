@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerJobsHandler } from '../lib/owner-jobs.js';
+import { createOwnerStatusHandler } from '../lib/owner-status.js';
 
 const jobId = '11111111-2222-4333-8444-555555555555';
 async function setup(pg) {
@@ -51,6 +52,18 @@ test('a store failure returns a safe error instead of leaking detail', async () 
   const response = await handler(request());
   assert.equal(response.status, 500);
   assert.equal((await response.json()).error, 'The job list could not be loaded.');
+});
+
+test('the owner status surfaces the digest schedule and the assistant connection', async () => {
+  const handler = createOwnerStatusHandler({ requireOwner: async () => ({}), env: { ElevenLabs_API_Key: 'legacy-key', ELEVENLABS_AGENT_ID: 'agent-1', ASSISTANT_MODEL: 'deepseek/test' } });
+  const body = await (await handler(new Request('https://legacyai.space/api/owner/status'))).json();
+  assert.deepEqual(body.digest.times, ['12:00', '18:00']);
+  assert.equal(body.assistant.conversationsConnected, true);
+  assert.equal(body.assistant.keyName, 'ElevenLabs_API_Key');
+  assert.equal(body.assistant.model, 'deepseek/test');
+  const missing = createOwnerStatusHandler({ requireOwner: async () => ({}), env: {} });
+  const missingBody = await (await missing(new Request('https://legacyai.space/api/owner/status'))).json();
+  assert.equal(missingBody.assistant.conversationsConnected, false);
 });
 
 test('a fresh deployment with no tables shows an empty list instead of failing', async () => {

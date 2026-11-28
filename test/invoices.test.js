@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createInvoiceHandler } from '../lib/invoices.js';
+import { createOwnerInvoicesHandler } from '../lib/owner-invoices.js';
 import { signOwnerToken } from '../lib/owner-documents-core.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
@@ -156,5 +157,30 @@ test('a later register attaches a job to an auto-registered invoice through the 
     await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status) VALUES ('cccccccc-dddd-4eee-8fff-000000000000'::uuid,'call-3','invoice','Invoice 1003','Work performed.','customer@example.com','sent')`);
     assert.equal((await handler(post({ action: 'register', document_id: 'cccccccc-dddd-4eee-8fff-000000000000', amount_cents: 2500, due_date: '2026-10-21' }))).status, 200);
     assert.equal((await handler(post({ action: 'register', document_id: 'cccccccc-dddd-4eee-8fff-000000000000', amount_cents: 2500, due_date: '2026-10-21', job_id: 'JOB-404' }))).status, 400);
+  } finally { await pg.close(); }
+});
+
+test('the owner invoice list requires a session and exposes late invoices with reminder links', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const ownerEnv = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' };
+  try {
+    await setup(pg);
+    await ensureInvoiceSchema(db);
+    await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status) VALUES ($1::uuid,12550,'2026-11-20','open')`, [docId]);
+    const handler = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => ({ subject: 'owner' }), env: ownerEnv, now: () => Date.parse('2026-11-28T17:00:00Z') });
+    const response = await handler(new Request('https://legacyai.space/api/owner/invoices'));
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.invoices.length, 1);
+    assert.equal(body.invoices[0].amountCents, 12550);
+    assert.equal(body.invoices[0].daysLate, 8);
+    assert.match(body.invoices[0].reminderUrl, /\/api\/frontdesk\/invoices\?token=/);
+    assert.equal(JSON.stringify(body).includes('test-session-secret'), false);
+    const denied = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => { const error = new Error('Sign in to the owner workspace.'); error.status = 401; throw error; }, env: ownerEnv });
+    assert.equal((await denied(new Request('https://legacyai.space/api/owner/invoices'))).status, 401);
+    const paid = await handler(new Request('https://legacyai.space/api/owner/invoices', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ document_id: docId }) }));
+    assert.equal(paid.status, 200);
+    assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'paid');
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_invoice_events WHERE event=$1', ['paid'])).rows[0].n, 1);
   } finally { await pg.close(); }
 });

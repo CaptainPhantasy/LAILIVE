@@ -82,6 +82,18 @@ test('digests run only at noon and 6 pm Indianapolis time, once each, with a sec
   assert.match(sent[0].body, /ELEVENLABS_API_KEY/);
 });
 
+test('the digest reads the legacy ElevenLabs key name and includes conversations', async () => {
+  const sent = [], db = fakeDb(), store = limiter();
+  const legacyEnv = { ...env, ELEVENLABS_AGENT_ID: 'agent_test', ElevenLabs_API_Key: 'legacy-key' };
+  const fetcher = async () => new Response(JSON.stringify({ conversations: [{ start_time_unix_secs: 0, call_duration_secs: 60, call_summary_title: 'Pricing call' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const h = createAssistantHandlers({ getDb: () => db, getStore: () => store, mail: async m => sent.push(m), env: legacyEnv, fetcher, now: () => new Date('2026-07-01T22:03:00Z') });
+  const response = await h.digest(new Request('https://legacyai.space/api/owner/digest', { headers: { authorization: 'Bearer cron-secret' } }));
+  assert.equal((await response.json()).sent, true);
+  assert.match(sent[0].body, /Assistant conversations/);
+  assert.match(sent[0].body, /Pricing call/);
+  assert.doesNotMatch(sent[0].body, /Add ELEVENLABS_API_KEY/);
+});
+
 test('digest and alert text list real items and never promise anything was sent to visitors', () => {
   const d = composeDigest({ slot: 'noon', since: new Date(0), now: new Date(), events: [{ kind: 'contact_request', channel: 'phone', visitor_name: 'Bo', contact: '555-0100', question: 'Quote for a site', created_at: new Date() }], inquiries: [{ name: 'Cy', email: 'c@x.test', company: '', message: 'Hi there', created_at: new Date() }], visitors: [], conversations: [{ start_time_unix_secs: 0, call_duration_secs: 90, call_summary_title: 'Pricing call' }] });
   assert.match(d.subject, /Noon update: 2 items/);
