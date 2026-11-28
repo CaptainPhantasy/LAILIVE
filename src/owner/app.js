@@ -15,7 +15,7 @@ async function api(path,options={}){
 function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();status('');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
 async function refresh(){
   status('Loading your private records…');
-  const [c,i,j,inv,st]=await Promise.all([api('/api/owner/contacts').then(r=>r.json()),api('/api/owner/inquiries').then(r=>r.json()),api('/api/owner/jobs').then(r=>r.json()),api('/api/owner/invoices').then(r=>r.json()),api('/api/owner/status').then(r=>r.json())]);
+  const [c,i,j,docs,inv,st]=await Promise.all([api('/api/owner/contacts').then(r=>r.json()),api('/api/owner/inquiries').then(r=>r.json()),api('/api/owner/jobs').then(r=>r.json()),api('/api/owner/documents').then(r=>r.json()),api('/api/owner/invoices').then(r=>r.json()),api('/api/owner/status').then(r=>r.json())]);
   $('login').hidden=true;$('workspace').hidden=false;
   $('contacts').replaceChildren();
   if(!c.contacts.length)$('contacts').append(node('p','No identifying visitor details have been saved yet.'));
@@ -35,6 +35,17 @@ async function refresh(){
   $('jobs').replaceChildren();
   if(!j.jobs.length)$('jobs').append(node('p','No jobs yet.'));
   j.jobs.forEach(job=>{const a=node('article','');a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));$('jobs').append(a);});
+  $('documents').replaceChildren();
+  if(!docs.documents.length)$('documents').append(node('p','No documents yet.'));
+  docs.documents.forEach(doc=>{
+    const a=node('article','');
+    a.append(node('h3',`${doc.title} · ${doc.kind.replaceAll('_',' ')}`),node('p',`${doc.status}${doc.recipient?' · '+doc.recipient:''}${doc.reference?' · '+doc.reference:''}`));
+    const links=node('p','');links.className='invoice-actions';
+    for(const [label,url] of [['Open review',doc.reviewUrl],['Download PDF',doc.pdfUrl],['Sign-off page',doc.signoffUrl],['Signed PDF',doc.signedPdfUrl]]){
+      if(!url)continue;const l=node('a',label);l.href=url;l.target='_blank';l.rel='noopener noreferrer';links.append(l);
+    }
+    a.append(links);$('documents').append(a);
+  });
   $('invoices').replaceChildren();
   if(!inv.invoices.length)$('invoices').append(node('p','No open invoices.'));
   inv.invoices.forEach(invoice=>{
@@ -50,7 +61,7 @@ async function refresh(){
   $('updates').append(node('p',`Daily update: noon and 6:00 pm, ${st.digest.timezone} (email only).`));
   $('updates').append(node('p',st.assistant.conversationsConnected?`Assistant conversations: connected through ${st.assistant.keyName}.`:'Assistant conversations: not connected. Add the ElevenLabs key and agent ID in Vercel.'));
   $('updates').append(node('p',`PA model: ${st.assistant.model}.`));
-  status(`Loaded ${c.contacts.length} recent visitor contacts, ${i.inquiries.length} recent inquiries, ${j.jobs.length} jobs, and ${inv.invoices.length} open invoices.`);
+  status(`Loaded ${c.contacts.length} recent visitor contacts, ${i.inquiries.length} recent inquiries, ${j.jobs.length} jobs, ${docs.documents.length} recent documents, and ${inv.invoices.length} open invoices.`);
 }
 async function detail(id){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());

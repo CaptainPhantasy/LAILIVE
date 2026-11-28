@@ -4,6 +4,7 @@ import { scryptSync } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
+import { createOwnerDocumentsListHandler } from '../lib/owner-documents-list.js';
 import { pinDigits } from '../lib/owner-documents-core.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 const salt = '0123456789abcdef0123456789abcdef';
@@ -578,6 +579,29 @@ test('a max-size owner dictation is accepted and an oversized one is refused', a
   assert.match((await saved.json()).response, /saved/);
   const huge = { ...draft, arguments: { ...draft.arguments, content: 'A'.repeat(50000) } };
   assert.equal((await handlers.owner(req(huge, tool.web_hook_url, false))).status, 413);
+ } finally { await pg.close(); }
+});
+
+test('the owner document list requires a session and links review, download, and sign-off', async () => {
+ const pg = new PGlite(); const db = drizzle(pg);
+ const now = () => Date.parse('2026-11-28T17:00:00Z');
+ try {
+  const handler = createOwnerDocumentsListHandler({ getDb: () => db, requireOwner: async () => ({ subject: 'owner' }), env, now });
+  const empty = await (await handler(new Request('https://legacyai.space/api/owner/documents'))).json();
+  assert.deepEqual(empty.documents, []);
+  const ids = ['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff', 'cccccccc-dddd-4eee-8fff-000000000000'];
+  await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status) VALUES ($1::uuid,'c1','invoice','Draft invoice','x','customer@example.com','draft'),($2::uuid,'c2','quote','Sent quote','y','customer@example.com','sent'),($3::uuid,'c3','letter','Signed letter','z','customer@example.com','signed')`, ids);
+  const body = await (await handler(new Request('https://legacyai.space/api/owner/documents'))).json();
+  assert.equal(body.documents.length, 3);
+  const draft = body.documents.find(doc => doc.status === 'draft');
+  assert.match(draft.reviewUrl, /\/api\/frontdesk\/document\?token=/);
+  assert.match(draft.pdfUrl, /&pdf=1/);
+  const sent = body.documents.find(doc => doc.status === 'sent');
+  assert.match(sent.signoffUrl, /\/api\/frontdesk\/signoff\?token=/);
+  const signed = body.documents.find(doc => doc.status === 'signed');
+  assert.match(signed.signedPdfUrl, /&pdf=1/);
+  const denied = createOwnerDocumentsListHandler({ getDb: () => db, requireOwner: async () => { const error = new Error('Sign in to the owner workspace.'); error.status = 401; throw error; }, env, now });
+  assert.equal((await denied(new Request('https://legacyai.space/api/owner/documents'))).status, 401);
  } finally { await pg.close(); }
 });
 
