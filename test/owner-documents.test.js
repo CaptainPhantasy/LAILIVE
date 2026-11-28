@@ -611,7 +611,7 @@ test('approval stores the company brand snapshot on the document', async () => {
  const callId = 'call-brand-snapshot', title = 'Brand invoice', content = 'Work completed.';
  try {
   await pg.query(`CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL, status text, updated_at timestamptz DEFAULT now(), platform jsonb)`);
-  await pg.query(`INSERT INTO legacy_tenants(slug,config,status,platform) VALUES ('legacy-ai','{}'::jsonb,'ready',$1::jsonb)`, [JSON.stringify({ company: { name: 'PSI Test', domain: 'psi.example', brandColor: '#123456' }, owner: { signInEmail: 'o@psi.example', notificationEmails: ['o@psi.example'], mobile: '+18125550100' } })]);
+  await pg.query(`INSERT INTO legacy_tenants(slug,config,status,platform) VALUES ('legacy-ai','{}'::jsonb,'ready',$1::jsonb)`, [JSON.stringify({ company: { name: 'PSI Test', domain: 'psi.example', brandColor: '#123456' }, owner: { signInEmail: 'o@psi.example', notificationEmails: ['o@psi.example'], mobile: '+18123405761' } })]);
   const verified = await (await handlers.owner(req({ call: { call_id: callId, from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
   const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
   const draft = { call_id: callId, arguments: { kind: 'invoice', title, content, recipient: 'customer@example.test', items: [{ description: 'Labor', qty: 1, unit_price: 100 }] } };
@@ -623,6 +623,7 @@ test('approval stores the company brand snapshot on the document', async () => {
   const row = (await pg.query('SELECT brand FROM legacy_owner_documents')).rows[0];
   assert.equal(row.brand.name, 'PSI Test');
   assert.equal(row.brand.color, '#123456');
+  assert.equal(sent[0].to, 'o@psi.example', 'the review email follows the company record owner');
  } finally { await pg.close(); }
 });
 
