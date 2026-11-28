@@ -15,42 +15,99 @@ async function api(path,options={}){
 function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();status('');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
 async function refresh(){
   status('Loading your private records…');
-  const [c,i,j,inv,st]=await Promise.all([api('/api/owner/contacts').then(r=>r.json()),api('/api/owner/inquiries').then(r=>r.json()),api('/api/owner/jobs').then(r=>r.json()),api('/api/owner/invoices').then(r=>r.json()),api('/api/owner/status').then(r=>r.json())]);
-  $('login').hidden=true;$('workspace').hidden=false;
-  $('contacts').replaceChildren();
-  if(!c.contacts.length)$('contacts').append(node('p','No identifying visitor details have been saved yet.'));
-  c.contacts.forEach(contact=>{
-    const a=node('article',''); const primary=contact.identifiers.find(x=>x.kind==='name')||contact.identifiers.find(x=>x.kind==='company')||contact.identifiers[0];
-    a.append(node('h3',primary.value));
-    contact.identifiers.forEach(x=>a.append(node('p',`${x.kind}: ${x.value}`)));
-    const context=node('p',`Last seen ${new Date(contact.lastSeen).toLocaleString()} · ${contact.pages.join(', ')}`);context.className='muted';a.append(context);
-    if(contact.ipAddresses.length)a.append(node('p',`IP context: ${contact.ipAddresses.join(', ')}`));
-    a.append(node('p',`Permission signals at last capture: inquiry reply ${contact.signals.inquiryReply?'checked':'not checked'}; marketing ${contact.signals.marketing?'checked':'not checked'}. A checked box in a draft is not a submitted request.`));
-    a.append(action('See sources',async()=>{const data=await api(`/api/owner/contacts?evidence=${encodeURIComponent(contact.visitorId)}`).then(r=>r.json());$('detail').hidden=false;$('detail').replaceChildren(node('h2',`Sources for ${primary.value}`));data.evidence.forEach(e=>$('detail').append(node('p',`${new Date(e.created_at).toLocaleString()} · ${e.page} · ${e.field_name}: ${e.identifiers.map(x=>`${x.kind}=${x.value}`).join('; ')}`)));$('detail').scrollIntoView({behavior:'smooth'});}));
-    $('contacts').append(a);
-  });
-  $('inquiries').replaceChildren();
-  if(!i.inquiries.length)$('inquiries').append(node('p','No inquiries received yet.'));
-  i.inquiries.forEach(inquiry=>{const a=node('article','');a.append(node('h3',`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`),node('p',inquiry.message.slice(0,250)),action('Review inquiry',()=>detail(inquiry.id)));$('inquiries').append(a);});
-  $('jobs').replaceChildren();
-  if(!j.jobs.length)$('jobs').append(node('p','No jobs yet.'));
-  j.jobs.forEach(job=>{const a=node('article','');a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));$('jobs').append(a);});
-  $('invoices').replaceChildren();
-  if(!inv.invoices.length)$('invoices').append(node('p','No open invoices.'));
-  inv.invoices.forEach(invoice=>{
-    const a=node('article','');
-    const late=invoice.daysLate>0?` · ${invoice.daysLate} day${invoice.daysLate===1?'':'s'} late`:'';
-    a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)} · due ${invoice.dueDate}${late}`));
-    const actions=node('p','');actions.className='invoice-actions';
-    const link=node('a','Open customer reminder');link.href=invoice.reminderUrl;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);
-    actions.append(action('Mark paid',async()=>{await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})});await refresh();}));
-    a.append(actions);$('invoices').append(a);
-  });
-  $('updates').replaceChildren();
-  $('updates').append(node('p',`Daily update: noon and 6:00 pm, ${st.digest.timezone} (email only).`));
-  $('updates').append(node('p',st.assistant.conversationsConnected?`Assistant conversations: connected through ${st.assistant.keyName}.`:'Assistant conversations: not connected. Add the ElevenLabs key and agent ID in Vercel.'));
-  $('updates').append(node('p',`PA model: ${st.assistant.model}.`));
-  status(`Loaded ${c.contacts.length} recent visitor contacts, ${i.inquiries.length} recent inquiries, ${j.jobs.length} jobs, and ${inv.invoices.length} open invoices.`);
+  const keys=['contacts','inquiries','jobs','documents','invoices','status','activity'];
+  const paths={contacts:'/api/owner/contacts',inquiries:'/api/owner/inquiries',jobs:'/api/owner/jobs',documents:'/api/owner/documents',invoices:'/api/owner/invoices',status:'/api/owner/status',activity:'/api/owner/activity'};
+  const results=await Promise.allSettled(keys.map(key=>api(paths[key]).then(r=>r.json())));
+  const data={}, failed=[];
+  results.forEach((result,index)=>{const key=keys[index];if(result.status==='fulfilled')data[key]=result.value;else failed.push(key);});
+  const unauthorized=results.some(result=>result.status==='rejected'&&String(result.reason?.message||'').includes('owner password'));
+  if(!unauthorized){$('login').hidden=true;$('workspace').hidden=false;}
+  const fail=(container,label)=>{$(container).replaceChildren();$(container).append(node('p',`${label} could not be loaded. Use Refresh records to retry.`));};
+  if(data.contacts){
+    $('contacts').replaceChildren();
+    if(!data.contacts.contacts.length)$('contacts').append(node('p','No identifying visitor details have been saved yet.'));
+    data.contacts.contacts.forEach(contact=>{
+      const a=node('article',''); const primary=contact.identifiers.find(x=>x.kind==='name')||contact.identifiers.find(x=>x.kind==='company')||contact.identifiers[0];
+      a.append(node('h3',primary.value));
+      contact.identifiers.forEach(x=>a.append(node('p',`${x.kind}: ${x.value}`)));
+      const context=node('p',`Last seen ${new Date(contact.lastSeen).toLocaleString()} · ${contact.pages.join(', ')}`);context.className='muted';a.append(context);
+      if(contact.ipAddresses.length)a.append(node('p',`IP context: ${contact.ipAddresses.join(', ')}`));
+      a.append(node('p',`Permission signals at last capture: inquiry reply ${contact.signals.inquiryReply?'checked':'not checked'}; marketing ${contact.signals.marketing?'checked':'not checked'}. A checked box in a draft is not a submitted request.`));
+      a.append(action('See sources',async()=>{const data=await api(`/api/owner/contacts?evidence=${encodeURIComponent(contact.visitorId)}`).then(r=>r.json());$('detail').hidden=false;$('detail').replaceChildren(node('h2',`Sources for ${primary.value}`));data.evidence.forEach(e=>$('detail').append(node('p',`${new Date(e.created_at).toLocaleString()} · ${e.page} · ${e.field_name}: ${e.identifiers.map(x=>`${x.kind}=${x.value}`).join('; ')}`)));$('detail').scrollIntoView({behavior:'smooth'});}));
+      $('contacts').append(a);
+    });
+  } else fail('contacts','Visitor contacts');
+  if(data.inquiries){
+    $('inquiries').replaceChildren();
+    if(!data.inquiries.inquiries.length)$('inquiries').append(node('p','No inquiries received yet.'));
+    data.inquiries.inquiries.forEach(inquiry=>{const a=node('article','');a.append(node('h3',`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`),node('p',inquiry.message.slice(0,250)),action('Review inquiry',()=>detail(inquiry.id)));$('inquiries').append(a);});
+  } else fail('inquiries','Inquiries');
+  if(data.jobs){
+    $('jobs').replaceChildren();
+    if(!data.jobs.jobs.length)$('jobs').append(node('p','No jobs yet.'));
+    data.jobs.jobs.forEach(job=>{const a=node('article','');a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));$('jobs').append(a);});
+  } else fail('jobs','Jobs');
+  if(data.documents){
+    $('documents').replaceChildren();
+    if(!data.documents.documents.length)$('documents').append(node('p','No documents yet.'));
+    data.documents.documents.forEach(doc=>{
+      const a=node('article','');
+      a.append(node('h3',`${doc.title} · ${doc.kind.replaceAll('_',' ')}`),node('p',`${doc.status}${doc.recipient?' · '+doc.recipient:''}${doc.reference?' · '+doc.reference:''}`));
+      const links=node('p','');links.className='invoice-actions';
+      for(const [label,url] of [['Open review',doc.reviewUrl],['Download PDF',doc.pdfUrl],['Sign-off page',doc.signoffUrl],['Signed PDF',doc.signedPdfUrl]]){
+        if(!url)continue;const l=node('a',label);l.href=url;l.target='_blank';l.rel='noopener noreferrer';links.append(l);
+      }
+      a.append(links);$('documents').append(a);
+    });
+  } else fail('documents','Documents');
+  if(data.invoices){
+    const openInvoices=data.invoices.invoices.filter(invoice=>invoice.status==='open');
+    const closedInvoices=data.invoices.invoices.filter(invoice=>invoice.status!=='open').slice(0,5);
+    $('invoices').replaceChildren();
+    if(!openInvoices.length)$('invoices').append(node('p','No open invoices.'));
+    openInvoices.forEach(invoice=>{
+      const a=node('article','');
+      const late=invoice.daysLate>0?` · ${invoice.daysLate} day${invoice.daysLate===1?'':'s'} late`:'';
+      a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)} · due ${invoice.dueDate}${late}`));
+      const actions=node('p','');actions.className='invoice-actions';
+      const link=node('a','Open customer reminder');link.href=invoice.reminderUrl;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);
+      if(invoice.documentUrl){const pdf=node('a','Download invoice');pdf.href=invoice.documentUrl;pdf.target='_blank';pdf.rel='noopener noreferrer';actions.append(pdf);}
+      actions.append(action('Mark paid',async()=>{await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})});await refresh();}));
+      a.append(actions);$('invoices').append(a);
+    });
+    if(closedInvoices.length){
+      $('invoices').append(node('h3','Recently closed'));
+      closedInvoices.forEach(invoice=>{
+        const a=node('article','');
+        a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)} · ${invoice.status}${invoice.paidAt?' · paid '+new Date(invoice.paidAt).toLocaleDateString():''} · due ${invoice.dueDate}`));
+        const links=node('p','');links.className='invoice-actions';
+        if(invoice.documentUrl){const l=node('a','Download invoice');l.href=invoice.documentUrl;l.target='_blank';l.rel='noopener noreferrer';links.append(l);}
+        a.append(links);$('invoices').append(a);
+      });
+    }
+  } else fail('invoices','Invoices');
+  if(data.activity){
+    $('activity').replaceChildren();
+    const block=(title,items,render)=>{$('activity').append(node('h3',title));if(!items.length)$('activity').append(node('p',`No ${title.toLowerCase()}.`));items.forEach(item=>{const a=node('article','');a.append(node('p',render(item)));$('activity').append(a);});};
+    block('Calls & messages',data.activity.calls,c=>`${c.visitor_name||c.contact||'Caller'} · ${c.channel} · ${c.kind.replaceAll('_',' ')} · ${new Date(c.created_at).toLocaleString()}${c.summary?' — '+c.summary:''}`);
+    block('Bookings',data.activity.bookings,b=>`${new Date(b.starts_at).toLocaleString()} – ${new Date(b.ends_at).toLocaleTimeString()} · ${b.status}`);
+    block('Reviews',data.activity.reviews,r=>`${r.customer_name} · ${r.status}${r.rating?' · '+r.rating+'/5':''}${r.feedback?' — '+r.feedback:''}`);
+    block('Follow-ups',data.activity.followups,f=>`${f.name||f.email||'Inquiry'} · step ${f.step} · ${f.status} · due ${new Date(f.due_at).toLocaleString()} — ${f.subject}`);
+  } else fail('activity','Activity');
+  if(data.status){
+    $('updates').replaceChildren();
+    $('updates').append(node('p',`Daily update: noon and 6:00 pm, ${data.status.digest.timezone} (email only).`));
+    $('updates').append(node('p',data.status.assistant.conversationsConnected?`Assistant conversations: connected through ${data.status.assistant.keyName}.`:'Assistant conversations: not connected. Add the ElevenLabs key and agent ID in Vercel.'));
+    $('updates').append(node('p',`PA model: ${data.status.assistant.model}.`));
+  } else fail('updates','Daily updates');
+  const loaded=[];
+  if(data.contacts)loaded.push(`${data.contacts.contacts.length} visitor contacts`);
+  if(data.inquiries)loaded.push(`${data.inquiries.inquiries.length} inquiries`);
+  if(data.jobs)loaded.push(`${data.jobs.jobs.length} jobs`);
+  if(data.documents)loaded.push(`${data.documents.documents.length} documents`);
+  if(data.invoices)loaded.push(`${data.invoices.invoices.filter(invoice=>invoice.status==='open').length} open invoices`);
+  if(data.activity)loaded.push(`${data.activity.calls.length+data.activity.bookings.length+data.activity.reviews.length+data.activity.followups.length} activity items`);
+  status(failed.length?`Some sections could not be loaded: ${failed.join(', ')}. Use Refresh records to retry.`:`Loaded ${loaded.join(', ')}.`);
 }
 async function detail(id){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());
@@ -61,8 +118,11 @@ async function detail(id){
   $('detail').scrollIntoView({behavior:'smooth'});
 }
 function paMessage(role,text){const el=node('div',text);el.className='pa-'+role;$('pa-answer').append(el);$('pa-answer').scrollIntoView({behavior:'smooth',block:'end'});}
-$('pa-form').onsubmit=async event=>{event.preventDefault();const question=$('pa-question').value.trim();if(!question)return;$('pa-ask').disabled=true;paMessage('user',question);status('Your PA is reviewing the saved records…');try{const data=await api('/api/owner/assistant',{method:'POST',body:JSON.stringify({question,history:paHistory})}).then(r=>r.json());const text=[data.answer.summary,...data.answer.nextSteps.map(s=>'• '+s),`Based on ${data.coverage.contacts} recent contacts and ${data.coverage.inquiries} recent inquiries.`].join('\n\n');paMessage('assistant',text);const historyText=text.length>1200?text.slice(0,1200)+'…':text;paHistory.push({role:'user',content:question},{role:'assistant',content:historyText});paHistory=paHistory.slice(-8);$('pa-question').value='';status('');}catch(e){status(e.message,true);}finally{$('pa-ask').disabled=false;}};
-$('pa-clear').onclick=()=>{paHistory=[];$('pa-answer').replaceChildren();status('New conversation started.');};
+try{paHistory=JSON.parse(sessionStorage.getItem('ownerPaHistory')||'[]');}catch{paHistory=[];}
+paHistory.forEach(message=>paMessage(message.role,message.content));
+function savePaHistory(){try{sessionStorage.setItem('ownerPaHistory',JSON.stringify(paHistory));}catch{}}
+$('pa-form').onsubmit=async event=>{event.preventDefault();const question=$('pa-question').value.trim();if(!question)return;$('pa-ask').disabled=true;paMessage('user',question);status('Your PA is reviewing the saved records…');try{const data=await api('/api/owner/assistant',{method:'POST',body:JSON.stringify({question,history:paHistory})}).then(r=>r.json());const text=[data.answer.summary,...data.answer.nextSteps.map(s=>'• '+s),`Based on ${data.coverage.contacts} recent contacts and ${data.coverage.inquiries} recent inquiries.`].join('\n\n');paMessage('assistant',text);const historyText=text.length>1200?text.slice(0,1200)+'…':text;paHistory.push({role:'user',content:question},{role:'assistant',content:historyText});paHistory=paHistory.slice(-8);savePaHistory();$('pa-question').value='';status('');}catch(e){status(e.message,true);}finally{$('pa-ask').disabled=false;}};
+$('pa-clear').onclick=()=>{paHistory=[];try{sessionStorage.removeItem('ownerPaHistory');}catch{}$('pa-answer').replaceChildren();status('New conversation started.');};
 $('refresh').onclick=()=>refresh().catch(e=>status(e.message,true));
 $('export').onclick=async()=>{try{const r=await api('/api/owner/contacts?format=csv');const url=URL.createObjectURL(await r.blob());const a=node('a','');a.href=url;a.download='legacy-visitor-contacts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Contact sheet prepared: up to 10,000 recent visitor records and 10,000 submitted inquiries, with their separate sources and permissions.');}catch(e){status(e.message,true);}};
 $('login-form').onsubmit=async event=>{
@@ -77,7 +137,7 @@ $('login-form').onsubmit=async event=>{
     await refresh();
   }catch(e){status(e.message,true);}finally{$('sign-in').disabled=false;}
 };
-$('sign-out').onclick=async()=>{try{await fetch('/api/owner/login',{method:'DELETE',credentials:'same-origin',cache:'no-store'});}catch{}showLogin();$('contacts').replaceChildren();$('inquiries').replaceChildren();$('detail').replaceChildren();$('pa-answer').replaceChildren();paHistory=[];status('Signed out.');};
+$('sign-out').onclick=async()=>{try{await fetch('/api/owner/login',{method:'DELETE',credentials:'same-origin',cache:'no-store'});}catch{}showLogin();$('contacts').replaceChildren();$('inquiries').replaceChildren();$('detail').replaceChildren();$('pa-answer').replaceChildren();paHistory=[];try{sessionStorage.removeItem('ownerPaHistory');}catch{}status('Signed out.');};
 try{
   const r=await fetch('/api/owner/login',{credentials:'same-origin',cache:'no-store'});
   if(!r.ok) throw Error('Owner sign-in is not connected on this deployment.');

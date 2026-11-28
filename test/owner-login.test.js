@@ -53,6 +53,8 @@ test('the owner sign-in page sends the password confirmation the setup endpoint 
   assert.match(js, /JSON\.stringify\(\{password,confirm,pin\}\)/);
   assert.match(js, /text\.length>1200\?text\.slice\(0,1200\)/, 'the PA bounds each stored history entry');
   assert.match(js, /paHistory=paHistory\.slice\(-8\)/, 'the PA sends a bounded number of turns');
+  assert.match(js, /sessionStorage\.setItem\('ownerPaHistory'/, 'the PA thread is restored per tab');
+  assert.match(js, /sessionStorage\.removeItem\('ownerPaHistory'\)/, 'the PA thread can be cleared');
 });
 
 test('logout clears the cookie even when the database is unavailable', async () => {

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createInvoiceHandler } from '../lib/invoices.js';
@@ -167,14 +168,22 @@ test('the owner invoice list requires a session and exposes late invoices with r
     await setup(pg);
     await ensureInvoiceSchema(db);
     await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status) VALUES ($1::uuid,12550,'2026-11-20','open')`, [docId]);
+    await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status) VALUES ('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff'::uuid,'call-paid','invoice','Paid invoice','Work','customer@example.com','sent')`);
+    await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status,paid_at) VALUES ('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff'::uuid,5000,'2026-10-01','paid',now())`);
     const handler = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => ({ subject: 'owner' }), env: ownerEnv, now: () => Date.parse('2026-11-28T17:00:00Z') });
     const response = await handler(new Request('https://legacyai.space/api/owner/invoices'));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.equal(body.invoices.length, 1);
-    assert.equal(body.invoices[0].amountCents, 12550);
-    assert.equal(body.invoices[0].daysLate, 8);
-    assert.match(body.invoices[0].reminderUrl, /\/api\/frontdesk\/invoices\?token=/);
+    assert.equal(body.invoices.length, 2);
+    const open = body.invoices.find(invoice => invoice.status === 'open');
+    const paidInvoice = body.invoices.find(invoice => invoice.status === 'paid');
+    assert.equal(open.amountCents, 12550);
+    assert.equal(open.daysLate, 8);
+    assert.match(open.reminderUrl, /\/api\/frontdesk\/invoices\?token=/);
+    assert.match(open.documentUrl, /\/api\/frontdesk\/document\?token=.*&pdf=1/);
+    assert.ok(paidInvoice.paidAt);
+    assert.equal(paidInvoice.reminderUrl, undefined);
+    assert.match(paidInvoice.documentUrl, /\/api\/frontdesk\/document\?token=/);
     assert.equal(JSON.stringify(body).includes('test-session-secret'), false);
     const denied = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => { const error = new Error('Sign in to the owner workspace.'); error.status = 401; throw error; }, env: ownerEnv });
     assert.equal((await denied(new Request('https://legacyai.space/api/owner/invoices'))).status, 401);
@@ -182,6 +191,24 @@ test('the owner invoice list requires a session and exposes late invoices with r
     assert.equal(paid.status, 200);
     assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'paid');
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_invoice_events WHERE event=$1', ['paid'])).rows[0].n, 1);
+  } finally { await pg.close(); }
+});
+
+test('open invoices survive a large closed history', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  try {
+    await setup(pg);
+    await ensureInvoiceSchema(db);
+    await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status) VALUES ($1::uuid,1000,'2020-01-01','open')`, [docId]);
+    for (let index = 0; index < 101; index += 1) {
+      const id = randomUUID();
+      await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status) VALUES ($1::uuid,$2,'invoice','Paid','x','c@example.com','sent')`, [id, `call-${index}`]);
+      await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status) VALUES ($1::uuid,1000,$2,'paid')`, [id, `2030-01-${String((index % 28) + 1).padStart(2, '0')}`]);
+    }
+    const handler = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => ({}), env, now: () => Date.parse('2026-11-28T17:00:00Z') });
+    const body = await (await handler(new Request('https://legacyai.space/api/owner/invoices'))).json();
+    assert.ok(body.invoices.some(invoice => invoice.status === 'open' && invoice.documentId === docId), 'the old open invoice is still listed');
+    assert.equal(body.invoices.filter(invoice => invoice.status !== 'open').length, 20, 'closed history is bounded');
   } finally { await pg.close(); }
 });
 
