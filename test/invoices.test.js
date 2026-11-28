@@ -128,3 +128,33 @@ test('createInvoiceRecord is the single insert path with identical validation an
     ]) await assert.rejects(createInvoiceRecord(db, { document: 'cccccccc-dddd-4eee-8fff-000000000000', ...bad }), error => error.status === 400 && error.message === message);
   } finally { await pg.close(); }
 });
+
+test('a later register attaches a job to an auto-registered invoice through the job column', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const handler = createInvoiceHandler({ getDb: () => db, mail: async () => true, env });
+  const secondId = 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff';
+  try {
+    await setup(pg);
+    await pg.query(`CREATE TABLE IF NOT EXISTS legacy_jobs (id uuid PRIMARY KEY, job_id text UNIQUE NOT NULL, customer_name text NOT NULL, service text NOT NULL DEFAULT '', address text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'scheduled', assigned_to text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now())`);
+    const job = (await pg.query(`INSERT INTO legacy_jobs(id,job_id,customer_name) VALUES ('99999999-8888-4777-8666-555555555555','JOB-1','Pat') RETURNING id`)).rows[0];
+    // Dictated invoices auto-register with job null.
+    assert.equal((await handler(post({ action: 'register', document_id: docId, amount_cents: 10000, due_date: '2026-10-20' }))).status, 200);
+    assert.equal((await pg.query('SELECT job FROM legacy_invoices')).rows[0].job, null);
+    // A later register with the readable job id attaches it instead of returning 500.
+    const attached = await handler(post({ action: 'register', document_id: docId, amount_cents: 10000, due_date: '2026-10-20', job_id: 'JOB-1' }));
+    assert.equal(attached.status, 200);
+    assert.equal((await attached.json()).job_id, String(job.id));
+    assert.equal(String((await pg.query('SELECT job FROM legacy_invoices')).rows[0].job), String(job.id));
+    assert.equal((await handler(post({ action: 'register', document_id: docId, amount_cents: 10000, due_date: '2026-10-20', job_id: 'JOB-1' }))).status, 409);
+    // The internal uuid works too, on a second auto-registered invoice.
+    await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status) VALUES ($1::uuid,'call-2','invoice','Invoice 1002','Work performed.','customer@example.com','sent')`, [secondId]);
+    assert.equal((await handler(post({ action: 'register', document_id: secondId, amount_cents: 2500, due_date: '2026-10-21' }))).status, 200);
+    const byUuid = await handler(post({ action: 'register', document_id: secondId, amount_cents: 2500, due_date: '2026-10-21', job_id: job.id }));
+    assert.equal(byUuid.status, 200);
+    assert.equal(String((await pg.query('SELECT job FROM legacy_invoices WHERE document=$1::uuid', [secondId])).rows[0].job), String(job.id));
+    // An unknown job is a 400, not a 500.
+    await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status) VALUES ('cccccccc-dddd-4eee-8fff-000000000000'::uuid,'call-3','invoice','Invoice 1003','Work performed.','customer@example.com','sent')`);
+    assert.equal((await handler(post({ action: 'register', document_id: 'cccccccc-dddd-4eee-8fff-000000000000', amount_cents: 2500, due_date: '2026-10-21' }))).status, 200);
+    assert.equal((await handler(post({ action: 'register', document_id: 'cccccccc-dddd-4eee-8fff-000000000000', amount_cents: 2500, due_date: '2026-10-21', job_id: 'JOB-404' }))).status, 400);
+  } finally { await pg.close(); }
+});
