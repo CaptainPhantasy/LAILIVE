@@ -68,6 +68,19 @@ button:disabled{opacity:.55;cursor:default}
     <p id="login-status" class="status" role="status"></p>
   </section>
 
+  <section id="setup" class="card" style="margin-top:22px;max-width:560px" hidden>
+    <h2>Set the platform admin password</h2>
+    <p id="setup-note" class="note">You are signed into the owner workspace. Choose the password for this console; no terminal or redeploy is needed.</p>
+    <form id="setup-form">
+      <label for="setup-password">Admin password</label>
+      <input id="setup-password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+      <label for="setup-confirm">Confirm password</label>
+      <input id="setup-confirm" type="password" autocomplete="new-password" minlength="10" maxlength="200" required>
+      <button id="setup-save" type="submit">Set password and open console</button>
+    </form>
+    <p id="setup-status" class="status" role="status"></p>
+  </section>
+
   <section id="console" hidden>
     <div class="layout" style="margin-top:22px">
       <aside class="card">

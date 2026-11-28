@@ -12,8 +12,8 @@ const SERVICES = [['service-receptionist', 'receptionist'], ['service-personal-a
 const defaultRecord = () => ({ slug: '', status: 'provisioning', company: { name: '', domain: '', logoUrl: '', brandColor: '#244337', timezone: 'America/Indianapolis' }, owner: { signInEmail: '', notificationEmails: [], mobile: '' }, receptionist: { name: 'Darla', enabled: true }, services: { enabled: SERVICES.map(([, key]) => key) }, plan: { mode: 'per_service', perServiceCents: 9900, bundleCents: 49999 }, readiness: { record: false, database: false, deployment: false, domain: false, phone: false, calendar: false, notes: '' } });
 let tenants = [], currentSlug = '';
 
-function showLogin() { $('console').hidden = true; $('login').hidden = false; $('sign-out').hidden = true; }
-function showConsole() { $('login').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; }
+function showLogin() { $('console').hidden = true; $('login').hidden = false; $('setup').hidden = true; $('sign-out').hidden = true; }
+function showConsole() { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; }
 
 function fill(record) {
   const c = record.company || {}, o = record.owner || {}, r = record.receptionist || {}, s = record.services?.enabled || [], p = record.plan || {}, rd = record.readiness || {};
@@ -89,13 +89,25 @@ $('tenant-form').onsubmit = async event => {
 };
 
 $('new-tenant').onclick = () => { newTenant(); status('form-status', ''); };
-$('sign-out').onclick = async () => { try { await fetch('/api/admin/login', { method: 'DELETE', credentials: 'same-origin' }); } catch { /* still show the door */ } showLogin(); };
+$('setup-form').onsubmit = async event => {
+  event.preventDefault(); $('setup-save').disabled = true; status('setup-status', 'Saving…');
+  try {
+    const response = await fetch('/api/admin/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('setup-password').value, confirm: $('setup-confirm').value }), credentials: 'same-origin', cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(data.error || 'The admin password could not be set.');
+    $('setup-password').value = ''; $('setup-confirm').value = ''; status('setup-status', ''); await load();
+  } catch (error) { status('setup-status', error.message, true); }
+  finally { $('setup-save').disabled = false; }
+};
+
+$('sign-out').onclick = async () => { try { await fetch('/api/admin/login', { method: 'DELETE', credentials: 'same-origin' }); } catch { /* still show the door */ } location.reload(); };
 
 (async () => {
   try {
-    const { configured } = await fetch('/api/admin/login', { credentials: 'same-origin', cache: 'no-store' }).then(response => response.json());
-    if (!configured) status('login-note', 'Platform admin sign-in is not configured. Set PLATFORM_ADMIN_PASSWORD_HASH in Vercel; generate it with npm run admin:hash -- "<password>".', true);
+    const { configured, ownerSignedIn } = await fetch('/api/admin/login', { credentials: 'same-origin', cache: 'no-store' }).then(response => response.json());
     $('sign-in').disabled = false;
-    await load();
+    if (configured) { $('setup').hidden = true; await load(); }
+    else if (ownerSignedIn) { $('login').hidden = true; $('console').hidden = true; $('sign-out').hidden = true; $('setup').hidden = false; }
+    else { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = true; $('sign-out').hidden = true; status('login-note', 'No admin password is set. Open /owner and sign in, then return to /admin to set it.', true); }
   } catch { showLogin(); }
 })();

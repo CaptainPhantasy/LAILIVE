@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { hashAdminPassword, createAdminLoginHandler, createAdminAuth, createAdminTenantsHandler, tenantRecordSchema, adminSession, ADMIN_COOKIE } from '../lib/platform-admin.js';
+import { hashAdminPassword, createAdminLoginHandler, createAdminSetupHandler, createAdminAuth, createAdminTenantsHandler, tenantRecordSchema, adminSession, ADMIN_COOKIE } from '../lib/platform-admin.js';
+import { signOwnerToken } from '../lib/owner-documents-core.js';
+import { OWNER_COOKIE } from '../lib/owner-login.js';
 
 const env = { PLATFORM_ADMIN_PASSWORD_HASH: hashAdminPassword('correct-horse'), RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters' }; // steward:allow
 const now = () => Date.parse('2026-11-28T17:00:00Z');
@@ -35,6 +37,25 @@ test('the platform console has a separate admin door and session', async () => {
     await assert.rejects(auth(new Request('https://legacyai.space/api/admin/tenants')), error => error.status === 401);
     const unconfigured = createAdminLoginHandler({ getDb: () => db, env: { RECEPTIONIST_SESSION_SECRET: env.RECEPTIONIST_SESSION_SECRET }, now });
     assert.equal((await unconfigured(loginRequest({ password: 'x' }))).status, 503);
+  } finally { await pg.close(); }
+});
+
+test('the admin password is set once from the signed-in owner session', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const setupEnv = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters' }; // steward:allow
+  const cookie = `${OWNER_COOKIE}=${encodeURIComponent(signOwnerToken({ subject: 'owner', scope: 'owner-workspace', exp: now() + 86400000 }, setupEnv.RECEPTIONIST_SESSION_SECRET))}`;
+  const setupRequest = (body, withCookie = true) => new Request('https://legacyai.space/api/admin/setup', { method: 'POST', headers: { 'content-type': 'application/json', ...(withCookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+  try {
+    const setup = createAdminSetupHandler({ getDb: () => db, env: setupEnv, now });
+    assert.equal((await setup(setupRequest({ password: 'correct-horse', confirm: 'correct-horse' }, false))).status, 401);
+    assert.equal((await setup(setupRequest({ password: 'short', confirm: 'short' }))).status, 400);
+    assert.equal((await setup(setupRequest({ password: 'correct-horse', confirm: 'correct-horse' }))).status, 200);
+    assert.equal((await setup(setupRequest({ password: 'correct-horse', confirm: 'correct-horse' }))).status, 409);
+    const login = createAdminLoginHandler({ getDb: () => db, env: setupEnv, now });
+    const info = await (await login(new Request('https://legacyai.space/api/admin/login', { headers: { cookie } }))).json();
+    assert.equal(info.configured, true);
+    assert.equal(info.ownerSignedIn, true);
+    assert.equal((await login(loginRequest({ password: 'correct-horse' }))).status, 200);
   } finally { await pg.close(); }
 });
 
@@ -84,6 +105,8 @@ test('the console page is wired to the admin endpoints and the working title', (
   const js = readFileSync(new URL('../src/admin/app.js', import.meta.url), 'utf8');
   assert.match(html, /Easy Street/);
   assert.match(html, /id="tenant-form"/);
+  assert.match(html, /id="setup-form"/);
   assert.match(js, /\/api\/admin\/login/);
+  assert.match(js, /\/api\/admin\/setup/);
   assert.match(js, /\/api\/admin\/tenants/);
 });
