@@ -157,7 +157,7 @@ def build_view(name, kind):
     else:
         rows = [("Subtotal", "=SUM(D10:D12)"), ("Tax", "=Inputs!C16"),
                 ("Invoice total", "=D18+D19"), ("Payment received", "=-Inputs!C17"),
-                ("Credit applied", "=-Inputs!C18"), ("Amount due (USD)", "=D19+D20+D21")]
+                ("Credit applied", "=-Inputs!C18"), ("Amount due (USD)", "=D20+D21+D22")]
     start = 18
     for index, (label, formula) in enumerate(rows):
         row = start + index
