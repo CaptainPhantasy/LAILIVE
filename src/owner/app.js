@@ -15,7 +15,7 @@ async function api(path,options={}){
 function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();status('');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
 async function refresh(){
   status('Loading your private records…');
-  const [c,i,j,docs,inv,st]=await Promise.all([api('/api/owner/contacts').then(r=>r.json()),api('/api/owner/inquiries').then(r=>r.json()),api('/api/owner/jobs').then(r=>r.json()),api('/api/owner/documents').then(r=>r.json()),api('/api/owner/invoices').then(r=>r.json()),api('/api/owner/status').then(r=>r.json())]);
+  const [c,i,j,docs,inv,st,act]=await Promise.all([api('/api/owner/contacts').then(r=>r.json()),api('/api/owner/inquiries').then(r=>r.json()),api('/api/owner/jobs').then(r=>r.json()),api('/api/owner/documents').then(r=>r.json()),api('/api/owner/invoices').then(r=>r.json()),api('/api/owner/status').then(r=>r.json()),api('/api/owner/activity').then(r=>r.json())]);
   $('login').hidden=true;$('workspace').hidden=false;
   $('contacts').replaceChildren();
   if(!c.contacts.length)$('contacts').append(node('p','No identifying visitor details have been saved yet.'));
@@ -57,6 +57,12 @@ async function refresh(){
     actions.append(action('Mark paid',async()=>{await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})});await refresh();}));
     a.append(actions);$('invoices').append(a);
   });
+  $('activity').replaceChildren();
+  const block=(title,items,render)=>{$('activity').append(node('h3',title));if(!items.length)$('activity').append(node('p',`No ${title.toLowerCase()}.`));items.forEach(item=>{const a=node('article','');a.append(node('p',render(item)));$('activity').append(a);});};
+  block('Calls & messages',act.calls,c=>`${c.visitor_name||c.contact||'Caller'} · ${c.channel} · ${c.kind.replaceAll('_',' ')} · ${new Date(c.created_at).toLocaleString()}${c.summary?' — '+c.summary:''}`);
+  block('Bookings',act.bookings,b=>`${new Date(b.starts_at).toLocaleString()} – ${new Date(b.ends_at).toLocaleTimeString()} · ${b.status}`);
+  block('Reviews',act.reviews,r=>`${r.customer_name} · ${r.status}${r.rating?' · '+r.rating+'/5':''}${r.feedback?' — '+r.feedback:''}`);
+  block('Follow-ups',act.followups,f=>`${f.name||f.email||'Inquiry'} · step ${f.step} · ${f.status} · due ${new Date(f.due_at).toLocaleString()} — ${f.subject}`);
   $('updates').replaceChildren();
   $('updates').append(node('p',`Daily update: noon and 6:00 pm, ${st.digest.timezone} (email only).`));
   $('updates').append(node('p',st.assistant.conversationsConnected?`Assistant conversations: connected through ${st.assistant.keyName}.`:'Assistant conversations: not connected. Add the ElevenLabs key and agent ID in Vercel.'));

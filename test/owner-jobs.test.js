@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerJobsHandler } from '../lib/owner-jobs.js';
 import { createOwnerStatusHandler } from '../lib/owner-status.js';
+import { createOwnerActivityHandler } from '../lib/owner-activity.js';
 
 const jobId = '11111111-2222-4333-8444-555555555555';
 async function setup(pg) {
@@ -64,6 +65,35 @@ test('the owner status surfaces the digest schedule and the assistant connection
   const missing = createOwnerStatusHandler({ requireOwner: async () => ({}), env: {} });
   const missingBody = await (await missing(new Request('https://legacyai.space/api/owner/status'))).json();
   assert.equal(missingBody.assistant.conversationsConnected, false);
+});
+
+test('the owner activity lists calls, bookings, reviews, and follow-ups and survives a fresh database', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const request = () => new Request('https://legacyai.space/api/owner/activity');
+  try {
+    const handler = createOwnerActivityHandler({ getDb: () => db, requireOwner: async () => ({ subject: 'owner' }) });
+    const empty = await (await handler(request())).json();
+    assert.deepEqual(empty, { calls: [], bookings: [], reviews: [], followups: [] });
+    await pg.query(`CREATE TABLE legacy_assistant_events (id uuid PRIMARY KEY, kind text, channel text, visitor_name text, contact text, question text, summary text, created_at timestamptz DEFAULT now())`);
+    await pg.query(`CREATE TABLE legacy_live_bookings (request_id text PRIMARY KEY, starts_at timestamptz, ends_at timestamptz, status text)`);
+    await pg.query(`CREATE TABLE legacy_review_requests (id uuid PRIMARY KEY, job_id text, customer_name text, status text, rating integer, feedback text, created_at timestamptz DEFAULT now())`);
+    await pg.query(`CREATE TABLE legacy_contacts (id uuid PRIMARY KEY, name text, email text)`);
+    await pg.query(`CREATE TABLE legacy_inquiries (id uuid PRIMARY KEY, contact_id uuid)`);
+    await pg.query(`CREATE TABLE legacy_followup_steps (id uuid PRIMARY KEY, inquiry_id uuid, step integer, subject text, status text, due_at timestamptz)`);
+    await pg.query(`INSERT INTO legacy_assistant_events(id,kind,channel,visitor_name,contact,question,summary) VALUES ('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee','contact_request','phone','Ann','555-0100','Quote?','Asked for a quote')`);
+    await pg.query(`INSERT INTO legacy_live_bookings(request_id,starts_at,ends_at,status) VALUES ('req-1', now(), now() + interval '1 hour', 'pending')`);
+    await pg.query(`INSERT INTO legacy_review_requests(id,job_id,customer_name,status,rating,feedback) VALUES ('bbbbbbbb-cccc-4ddd-8eee-ffffffffffff','JOB-1','Cy','sent',5,'Great')`);
+    await pg.query(`INSERT INTO legacy_contacts(id,name,email) VALUES ('cccccccc-dddd-4eee-8fff-000000000000','Dee','dee@example.test')`);
+    await pg.query(`INSERT INTO legacy_inquiries(id,contact_id) VALUES ('dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb','cccccccc-dddd-4eee-8fff-000000000000')`);
+    await pg.query(`INSERT INTO legacy_followup_steps(id,inquiry_id,step,subject,status,due_at) VALUES ('eeeeeeee-ffff-4aaa-8bbb-cccccccccccc','dddddddd-eeee-4fff-8aaa-bbbbbbbbbbbb',1,'Check in','draft', now())`);
+    const body = await (await handler(request())).json();
+    assert.equal(body.calls.length, 1); assert.equal(body.calls[0].visitor_name, 'Ann');
+    assert.equal(body.bookings.length, 1); assert.equal(body.bookings[0].status, 'pending');
+    assert.equal(body.reviews.length, 1); assert.equal(body.reviews[0].rating, 5);
+    assert.equal(body.followups.length, 1); assert.equal(body.followups[0].name, 'Dee'); assert.equal(body.followups[0].subject, 'Check in');
+    const denied = createOwnerActivityHandler({ getDb: () => db, requireOwner: async () => { const error = new Error('Sign in to the owner workspace.'); error.status = 401; throw error; } });
+    assert.equal((await denied(request())).status, 401);
+  } finally { await pg.close(); }
 });
 
 test('a fresh deployment with no tables shows an empty list instead of failing', async () => {
