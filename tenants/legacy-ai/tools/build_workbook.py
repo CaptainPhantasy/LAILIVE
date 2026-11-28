@@ -144,7 +144,7 @@ def build_view(name, kind):
         view[f"A{row}"] = f"=Inputs!A{src}"
         view[f"B{row}"] = f"=Inputs!B{src}"
         view[f"C{row}"] = f"=Inputs!C{src}"
-        view[f"D{row}"] = f"=Inputs!B{src}*Inputs!C{src}"
+        view[f"D{row}"] = f"=ROUND(Inputs!B{src}*Inputs!C{src},2)"
         for col in "ABCD":
             view[f"{col}{row}"].font = Font(name=SANS, size=10, color=INK)
             view[f"{col}{row}"].border = Border(bottom=hair)
