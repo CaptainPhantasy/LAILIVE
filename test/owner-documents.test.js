@@ -554,7 +554,87 @@ test('a max-size review form is accepted', async () => {
   const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
   const f = new FormData(); f.set('action', 'edit'); f.set('version', '1'); f.set('title', title); f.set('content', content);
   for (let i = 0; i < 50; i += 1) { f.append('item_description', `Item ${i + 1} ${'A'.repeat(190)}`); f.append('item_qty', '1'); f.append('item_unit_price', '1'); }
+  const probe = new Request(link, { method: 'POST', body: f });
+  assert.ok((await probe.arrayBuffer()).byteLength > 20000, 'the body exercises the old 20 KB bound');
   assert.equal((await handlers.document(new Request(link, { method: 'POST', body: f }))).status, 303);
   assert.equal((await pg.query('SELECT jsonb_array_length(items) AS n FROM legacy_owner_documents')).rows[0].n, 50);
+  const huge = new FormData(); huge.set('action', 'edit'); huge.set('version', '1'); huge.set('title', title); huge.set('content', 'A'.repeat(50000));
+  assert.equal((await handlers.document(new Request(link, { method: 'POST', body: huge }))).status, 413);
+ } finally { await pg.close(); }
+});
+
+test('a max-size owner dictation is accepted and an oversized one is refused', async () => {
+ const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
+ const callId = 'call-large-dictation';
+ try {
+  const verified = await (await handlers.owner(req({ call: { call_id: callId, from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+  const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
+  const items = Array.from({ length: 50 }, (_, i) => ({ description: `Item ${i + 1} ${'A'.repeat(190)}`, qty: 1, unit_price: 1 }));
+  const draft = { call_id: callId, arguments: { kind: 'invoice', title: 'Large dictation', content: 'A'.repeat(10000), recipient: 'customer@example.test', items } };
+  assert.ok(Buffer.byteLength(JSON.stringify(draft)) > 16000, 'the payload exercises the old 16 KB bound');
+  const saved = await handlers.owner(req(draft, tool.web_hook_url, false));
+  assert.equal(saved.status, 200);
+  assert.match((await saved.json()).response, /saved/);
+  const huge = { ...draft, arguments: { ...draft.arguments, content: 'A'.repeat(50000) } };
+  assert.equal((await handlers.owner(req(huge, tool.web_hook_url, false))).status, 413);
+ } finally { await pg.close(); }
+});
+
+test('a draft with branded-only characters is approved and delivered', async () => {
+ const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
+ const callId = 'call-approved-branded', title = 'Euro invoice', content = 'Balance due €500 — thanks.';
+ try {
+  const verified = await (await handlers.owner(req({ call: { call_id: callId, from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+  const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
+  const draft = { call_id: callId, arguments: { kind: 'invoice', title, content, recipient: 'customer@example.test', items: [{ description: 'Labor — install', qty: 1, unit_price: 100 }] } };
+  await (await handlers.owner(req(draft, tool.web_hook_url, false))).json();
+  const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+  const f = new FormData(); f.set('action', 'approve'); f.set('version', '1'); f.set('title', title); f.set('content', content);
+  f.append('item_description', 'Labor — install'); f.append('item_qty', '1'); f.append('item_unit_price', '100');
+  assert.equal((await handlers.document(new Request(link, { method: 'POST', body: f }))).status, 303);
+  assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'sent');
+  assert.equal(sent.at(-1).to, 'customer@example.test');
+  const pdf = await handlers.document(new Request(link + '&pdf=1'));
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+ } finally { await pg.close(); }
+});
+
+test('an edit with no item fields leaves the stored items intact', async () => {
+ const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
+ const callId = 'call-no-item-fields', title = 'Item invoice', content = 'Work completed.';
+ try {
+  const verified = await (await handlers.owner(req({ call: { call_id: callId, from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+  const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
+  const items = [{ description: 'Labor', qty: 1, unit_price: 100 }, { description: 'Parts', qty: 2, unit_price: 25 }];
+  const draft = { call_id: callId, arguments: { kind: 'invoice', title, content, recipient: 'customer@example.test', items } };
+  await (await handlers.owner(req(draft, tool.web_hook_url, false))).json();
+  const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+  const f = new FormData(); f.set('action', 'edit'); f.set('version', '1'); f.set('title', title); f.set('content', 'Updated text.');
+  const response = await handlers.document(new Request(link, { method: 'POST', body: f }));
+  assert.equal(response.status, 303);
+  const stored = (await pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items;
+  assert.ok(Array.isArray(stored));
+  assert.equal(stored.length, 2);
+ } finally { await pg.close(); }
+});
+
+test('clearing line items and approving without saving is refused', async () => {
+ const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
+ const callId = 'call-clear-approve', title = 'Clear approve invoice', content = 'Work completed.';
+ try {
+  const verified = await (await handlers.owner(req({ call: { call_id: callId, from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+  const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
+  const draft = { call_id: callId, arguments: { kind: 'invoice', title, content, recipient: 'customer@example.test', items: [{ description: 'Labor', qty: 1, unit_price: 100 }] } };
+  await (await handlers.owner(req(draft, tool.web_hook_url, false))).json();
+  const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+  const f = new FormData(); f.set('action', 'approve'); f.set('version', '1'); f.set('title', title); f.set('content', content);
+  f.append('item_description', ''); f.append('item_qty', ''); f.append('item_unit_price', '');
+  assert.equal((await handlers.document(new Request(link, { method: 'POST', body: f }))).status, 409);
+  assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
  } finally { await pg.close(); }
 });

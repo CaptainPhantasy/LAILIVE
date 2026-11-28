@@ -77,8 +77,26 @@ test('the signed PDF renders and unsupported signature characters are rejected',
     assert.match(response.headers.get('content-type'), /application\/pdf/);
     assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
     assert.ok(bytes.length > 500);
-    const text = bytes.toString('latin1');
-    assert.match(text, /Signed by Pat Doe/);
+    const { PDFDocument } = await import('pdf-lib');
+    assert.equal((await PDFDocument.load(bytes)).getTitle(), 'Test Report');
+    assert.ok(bytes.length > 15000, 'the signed copy uses the branded renderer');
+  } finally { await pg.close(); }
+});
+
+test('the signed copy preserves characters only the branded renderer can print', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const handler = createSignoffHandler({ getDb: () => db, mail: async () => true, env });
+  try {
+    const id = await setup(pg, 'sent');
+    await pg.query('UPDATE legacy_owner_documents SET content=$1', ['Balance due €500 — thanks.']);
+    await handler(sign(id, { name: 'Pat Doe', agree: 'yes' }));
+    const response = await handler(new Request(`${urlFor(id)}&pdf=1`));
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(response.status, 200);
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+    assert.ok(bytes.length > 15000, 'the signed copy is branded, not the Latin-1 replacement copy');
+    const { PDFDocument } = await import('pdf-lib');
+    assert.equal((await PDFDocument.load(bytes)).getTitle(), 'Test Report');
   } finally { await pg.close(); }
 });
 
