@@ -1,4 +1,5 @@
 import { assistantHandlers } from '../../lib/assistant-runtime.js';
+import { digestSlot } from '../../lib/assistant.js';
 import { createOwnerAuth } from '../../lib/concierge/auth.js';
 
 const requireOwner = createOwnerAuth();
@@ -14,7 +15,10 @@ export default {
       await requireOwner(request);
       const secret = process.env.CRON_SECRET;
       if (!secret) return Response.json({ error: 'Manual digest is not configured.' }, { status: 503, headers });
-      const slot = new URL(request.url).searchParams.get('slot') === 'noon' ? 'noon' : 'evening';
+      // Label the manual digest with the current slot; outside noon/6 pm it is
+      // the evening digest, matching the on-demand email the owner expects.
+      const requested = new URL(request.url).searchParams.get('slot');
+      const slot = requested === 'noon' || requested === 'evening' ? requested : (digestSlot(new Date()) || 'evening');
       const internal = new Request(`https://internal/api/owner/digest?force=1&slot=${slot}`, { method: 'POST', headers: { authorization: `Bearer ${secret}` } });
       const result = await assistantHandlers.digest(internal);
       return new Response(await result.text(), { status: result.status, headers });
