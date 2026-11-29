@@ -34,12 +34,41 @@ test('actual prefab preserves all knowledge and Alloy; no fictitious hours or su
   const swml = JSON.parse(agent.renderSwml(randomUUID()));
   const ai = aiOf(swml);
   assert.equal(ai.params.static_greeting, "Thank you for calling Legacy AI. I'm Darla, the AI receptionist. How can I help?");
+  assert.match(ai.prompt.text, /^SYSTEM PROMPT — Darla · Front Desk, Legacy AI Solutions/, 'the unprovisioned prompt keeps its exact wording');
   assert.equal(swml.sections.main.find(verb => verb.answer).answer.max_duration, undefined, 'leave the provider maximum in place');
   assert.equal(ai.languages.length, 2);
   assert.ok(ai.languages.every(language => language.voice === 'openai.alloy'));
   assert.equal(ai.post_prompt_url, undefined);
   assert.equal(ai.post_prompt, undefined);
   assert.equal(agent.hoursOfOperation.default, undefined);
+});
+
+test('the company record drives the receptionist name, greeting, hours and consent', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const record = {
+    company: { name: 'Precision Sewer Inspection', domain: 'psi.example' },
+    owner: { signInEmail: 'owner@psi.example', notificationEmails: [], mobile: '' },
+    receptionist: { name: 'Ava', enabled: true, greeting: 'Thank you for calling Precision Sewer Inspection.', hours: 'Monday–Friday, 7am–4pm Eastern time' },
+  };
+  const tenantEnv = { ...env, TENANT_SLUG: 'psi' };
+  try {
+    await pg.query(`CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL, status text NOT NULL DEFAULT 'ready', updated_at timestamptz DEFAULT now(), platform jsonb)`);
+    await pg.query(`INSERT INTO legacy_tenants(slug,config,status,platform) VALUES ('psi','{}'::jsonb,'ready',$1::jsonb)`, [JSON.stringify(record)]);
+    const agent = await createLegacyConciergeAgent({ ...options(() => assert.fail('No database access expected')), getDb: () => db, env: tenantEnv });
+    const ai = aiOf(JSON.parse(agent.renderSwml(randomUUID())));
+    assert.equal(ai.params.static_greeting, 'Thank you for calling Precision Sewer Inspection.');
+    assert.match(ai.prompt.text, /^SYSTEM PROMPT — Ava · Front Desk, Precision Sewer Inspection/);
+    assert.doesNotMatch(ai.prompt.text, /Darla/);
+    assert.doesNotMatch(ai.prompt.text, /Legacy AI/);
+    assert.match(ai.prompt.text, /Monday–Friday, 7am–4pm Eastern time/);
+    assert.match(ai.prompt.text, /I agree that Precision Sewer Inspection may save/);
+    // The live handler answers with the record and rebuilds after a console edit.
+    const handler = createConciergeFetch({ env: tenantEnv, getStore: () => ({}), getDb: () => db, authDiagnostic: () => {} });
+    const body = async () => (await handler(request(`${origin}${AGENT_ROUTE}`))).text();
+    assert.match(await body(), /Thank you for calling Precision Sewer Inspection\./);
+    await pg.query(`UPDATE legacy_tenants SET platform=jsonb_set(platform,'{receptionist,greeting}','"Calling PSI."') WHERE slug='psi'`);
+    assert.match(await body(), /Calling PSI\./);
+  } finally { await pg.close(); }
 });
 
 test('HTTP agent enforces existing authentication and rejects Production', async () => {

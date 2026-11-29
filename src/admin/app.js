@@ -9,7 +9,7 @@ async function api(path, options = {}) {
   return response;
 }
 const SERVICES = [['service-receptionist', 'receptionist'], ['service-personal-assistant', 'personal_assistant'], ['service-calendar-booking', 'calendar_booking'], ['service-invoicing-assistant', 'invoicing_assistant'], ['service-media-content', 'media_content']];
-const defaultRecord = () => ({ slug: '', status: 'provisioning', company: { name: '', domain: '', logoUrl: '', brandColor: '#244337', timezone: 'America/Indianapolis' }, owner: { signInEmail: '', notificationEmails: [], mobile: '' }, receptionist: { name: 'Darla', enabled: true }, services: { enabled: SERVICES.map(([, key]) => key) }, plan: { mode: 'per_service', perServiceCents: 9900, bundleCents: 49999 }, readiness: { record: false, database: false, deployment: false, domain: false, phone: false, calendar: false, notes: '' } });
+const defaultRecord = () => ({ slug: '', status: 'provisioning', company: { name: '', domain: '', logoUrl: '', brandColor: '#244337', timezone: 'America/Indianapolis' }, owner: { signInEmail: '', notificationEmails: [], mobile: '' }, receptionist: { name: 'Darla', enabled: true, greeting: '', hours: '' }, services: { enabled: SERVICES.map(([, key]) => key) }, plan: { mode: 'per_service', perServiceCents: 9900, bundleCents: 49999 }, readiness: { record: false, database: false, deployment: false, domain: false, phone: false, calendar: false, notes: '' } });
 let tenants = [], currentSlug = '';
 
 function showLogin() { $('console').hidden = true; $('login').hidden = false; $('setup').hidden = true; $('sign-out').hidden = true; $('access-note').hidden = true; }
@@ -20,6 +20,7 @@ function fill(record) {
   $('company-name').value = c.name || ''; $('slug').value = record.slug || ''; $('domain').value = c.domain || ''; $('logo').value = c.logoUrl || ''; $('brand-color').value = c.brandColor || '#244337'; $('timezone').value = c.timezone || 'America/Indianapolis';
   $('owner-email').value = o.signInEmail || ''; $('notifications').value = (o.notificationEmails || []).join(', '); $('owner-mobile').value = o.mobile || '';
   $('receptionist-name').value = r.name || 'Darla'; $('receptionist-enabled').checked = r.enabled !== false;
+  $('receptionist-greeting').value = r.greeting || ''; $('receptionist-hours').value = r.hours || '';
   SERVICES.forEach(([id, key]) => { $(id).checked = s.includes(key); });
   $('plan-mode').value = p.mode || 'per_service'; $('per-service').value = ((p.perServiceCents ?? 9900) / 100).toFixed(2); $('bundle').value = ((p.bundleCents ?? 49999) / 100).toFixed(2);
   $('status').value = record.status || 'provisioning';
@@ -32,7 +33,7 @@ function read() {
     slug: $('slug').value.trim(), status: $('status').value,
     company: { name: $('company-name').value.trim(), domain: $('domain').value.trim(), logoUrl: $('logo').value.trim(), brandColor: $('brand-color').value.trim(), timezone: $('timezone').value.trim() },
     owner: { signInEmail: $('owner-email').value.trim(), notificationEmails: emails, mobile: $('owner-mobile').value.trim() },
-    receptionist: { name: $('receptionist-name').value.trim(), enabled: $('receptionist-enabled').checked },
+    receptionist: { name: $('receptionist-name').value.trim(), enabled: $('receptionist-enabled').checked, greeting: $('receptionist-greeting').value.trim(), hours: $('receptionist-hours').value.trim() },
     services: { enabled: SERVICES.filter(([id]) => $(id).checked).map(([, key]) => key) },
     plan: { mode: $('plan-mode').value, perServiceCents: Math.round(Number($('per-service').value || 0) * 100), bundleCents: Math.round(Number($('bundle').value || 0) * 100) },
     readiness: { record: $('ready-record').checked, database: $('ready-database').checked, deployment: $('ready-deployment').checked, domain: $('ready-domain').checked, phone: $('ready-phone').checked, calendar: $('ready-calendar').checked, notes: $('ready-notes').value.trim() },
