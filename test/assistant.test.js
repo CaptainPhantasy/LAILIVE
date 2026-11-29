@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAssistantHandlers, similarQuestions, questionTokens, localParts, digestSlot, composeDigest, composeAlert, createOwnerMailer } from '../lib/assistant.js';
 import { HttpError } from '../lib/concierge/contracts.js';
+import { NOTIFICATION_SETTINGS, writeOwnerSetting } from '../lib/owner-settings.js';
 
 const env = { ASSISTANT_TOOL_SECRET: 'tool-secret', CRON_SECRET: 'cron-secret' };
 // Fake drizzle handle: answers the handful of statements the assistant store issues.
@@ -80,6 +81,21 @@ test('digests run only at noon and 6 pm Indianapolis time, once each, with a sec
   assert.equal((await (await h.digest(req('cron-secret'))).json()).skipped, 'Already sent.');
   assert.equal(sent.length, 1); assert.match(sent[0].subject, /6 pm update: quiet/);
   assert.match(sent[0].body, /ELEVENLABS_API_KEY/);
+});
+
+test('the scheduled digest respects the owner choice while a manual send still works', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  try {
+    await writeOwnerSetting(db, NOTIFICATION_SETTINGS.digest, 'off');
+    const sent = [], store = limiter();
+    const h = createAssistantHandlers({ getDb: () => db, getStore: () => store, mail: async m => sent.push(m), env, fetcher: async () => { throw new Error('no network in tests'); }, now: () => new Date('2026-07-01T22:03:00Z') });
+    const scheduled = await (await h.digest(new Request('https://legacyai.space/api/owner/digest', { headers: { authorization: 'Bearer cron-secret' } }))).json();
+    assert.equal(scheduled.skipped, 'Daily updates are turned off in the owner workspace.');
+    assert.equal(sent.length, 0);
+    const manual = await (await h.digest(new Request('https://legacyai.space/api/owner/digest?force=1&slot=evening', { headers: { authorization: 'Bearer cron-secret' } }))).json();
+    assert.equal(manual.sent, true);
+    assert.equal(sent.length, 1);
+  } finally { await pg.close(); }
 });
 
 test('the digest reads the legacy ElevenLabs key name and includes conversations', async () => {
