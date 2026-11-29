@@ -6,7 +6,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { buildStationeryPdf } from '../lib/document-stationery.js';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { loadCompanyRecord, companyBrand } from '../lib/company-record.js';
+import { loadCompanyRecord, companyBrand, ownerFacts, DEFAULT_COMPANY } from '../lib/company-record.js';
 
 // Text runs are drawn with subset glyphs (no ToUnicode map), so assertions read
 // the decoded content stream: every drawn string has a distinct position, size,
@@ -119,6 +119,13 @@ test('the company record falls back to Legacy AI and reads a provisioned platfor
     assert.equal(psi.company.name, 'Precision Sewer Inspection');
     assert.equal(companyBrand(psi).color, '#123456');
   } finally { await pg.close(); }
+});
+
+test('a provisioned company never borrows Legacy AI notification recipients', () => {
+  assert.deepEqual(ownerFacts(DEFAULT_COMPANY).addresses, DEFAULT_COMPANY.owner.notificationEmails);
+  assert.deepEqual(ownerFacts({ source: 'record', owner: { notificationEmails: [], signInEmail: 'a@b.example', mobile: '' } }).addresses, ['a@b.example']);
+  assert.deepEqual(ownerFacts({ source: 'record', owner: { notificationEmails: [], signInEmail: '', mobile: '' } }).addresses, []);
+  assert.equal(ownerFacts({ source: 'record', owner: { notificationEmails: [], signInEmail: 'a@b.example', mobile: '' } }).mobile, '');
 });
 
 test('the stationery uses the company brand when a record provides one', async () => {
