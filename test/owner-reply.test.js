@@ -27,6 +27,26 @@ const replyRequest = (payload, secret = 'inbound-secret') => new Request('https:
   body: JSON.stringify(payload),
 });
 
+test('a provisioned owner can reply to a review email and Legacy AI cannot', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async message => { sent.push(message); return true; };
+  const docs = createOwnerDocumentHandler({ getDb: () => db, mail, env });
+  const replies = createOwnerReplyHandler({ getDb: () => db, mail, env });
+  try {
+    await pg.query(`CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL, status text, updated_at timestamptz DEFAULT now(), platform jsonb)`);
+    await pg.query(`INSERT INTO legacy_tenants(slug,config,status,platform) VALUES ('legacy-ai','{}'::jsonb,'ready',$1::jsonb)`, [JSON.stringify({ company: { name: 'PSI Test', domain: 'psi.example', brandColor: '#123456' }, owner: { signInEmail: 'o@psi.example', notificationEmails: ['o@psi.example'], mobile: '+18123405761' } })]);
+    const verified = await (await docs.owner(req({ call: { call_id: 'call-reply-psi', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+    const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
+    const draft = { call_id: 'call-reply-psi', arguments: { kind: 'field_report', title: 'PSI reply', content: 'Line one.', recipient: 'customer@example.test' } };
+    await (await docs.owner(req(draft, tool.web_hook_url, false))).json();
+    assert.equal(sent[0].to, 'o@psi.example');
+    const row = (await pg.query('SELECT id FROM legacy_owner_documents')).rows[0];
+    const payload = (from, messageId) => ({ To: `reply+${row.id}@legacyai.space`, From: from, MessageID: messageId, TextBody: 'Change "Line one." to "Line two."' });
+    assert.equal((await replies(replyRequest(payload('douglas@legacyai.space', 'psi-denied')))).status, 403);
+    assert.equal((await replies(replyRequest(payload('o@psi.example', 'psi-allowed')))).status, 200);
+  } finally { await pg.close(); }
+});
+
 test('an owner email reply updates the draft and emails a fresh review link', async () => {
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   const mail = async message => { sent.push(message); return true; };
