@@ -15,8 +15,8 @@ async function api(path,options={}){
 function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();status('');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
 async function refresh(){
   status('Loading your private records…');
-  const keys=['contacts','inquiries','jobs','documents','invoices','status','activity'];
-  const paths={contacts:'/api/owner/contacts',inquiries:'/api/owner/inquiries',jobs:'/api/owner/jobs',documents:'/api/owner/documents',invoices:'/api/owner/invoices',status:'/api/owner/status',activity:'/api/owner/activity'};
+  const keys=['contacts','inquiries','jobs','documents','invoices','status','preferences','activity'];
+  const paths={contacts:'/api/owner/contacts',inquiries:'/api/owner/inquiries',jobs:'/api/owner/jobs',documents:'/api/owner/documents',invoices:'/api/owner/invoices',status:'/api/owner/status',preferences:'/api/owner/preferences',activity:'/api/owner/activity'};
   const results=await Promise.allSettled(keys.map(key=>api(paths[key]).then(r=>r.json())));
   const data={}, failed=[];
   results.forEach((result,index)=>{const key=keys[index];if(result.status==='fulfilled')data[key]=result.value;else failed.push(key);});
@@ -100,6 +100,15 @@ async function refresh(){
     $('updates').append(node('p',data.status.assistant.conversationsConnected?`Assistant conversations: connected through ${data.status.assistant.keyName}.`:'Assistant conversations: not connected. Add the ElevenLabs key and agent ID in Vercel.'));
     $('updates').append(node('p',`PA model: ${data.status.assistant.model}.`));
   } else fail('updates','Daily updates');
+  if(data.preferences){
+    const choices=data.preferences.choices||{};
+    $('notify-digest').checked=choices.digest!==false;
+    $('notify-chase').checked=choices.chase!==false;
+    $('notify-status').textContent='';$('notify-status').classList.remove('error');
+  } else {
+    $('notify-status').textContent='Notification choices could not be loaded. Use Refresh records to retry.';
+    $('notify-status').classList.add('error');
+  }
   const loaded=[];
   if(data.contacts)loaded.push(`${data.contacts.contacts.length} visitor contacts`);
   if(data.inquiries)loaded.push(`${data.inquiries.inquiries.length} inquiries`);
@@ -123,6 +132,8 @@ paHistory.forEach(message=>paMessage(message.role,message.content));
 function savePaHistory(){try{sessionStorage.setItem('ownerPaHistory',JSON.stringify(paHistory));}catch{}}
 $('pa-form').onsubmit=async event=>{event.preventDefault();const question=$('pa-question').value.trim();if(!question)return;$('pa-ask').disabled=true;paMessage('user',question);status('Your PA is reviewing the saved records…');try{const data=await api('/api/owner/assistant',{method:'POST',body:JSON.stringify({question,history:paHistory})}).then(r=>r.json());const text=[data.answer.summary,...data.answer.nextSteps.map(s=>'• '+s),`Based on ${data.coverage.contacts} recent contacts and ${data.coverage.inquiries} recent inquiries.`].join('\n\n');paMessage('assistant',text);const historyText=text.length>1200?text.slice(0,1200)+'…':text;paHistory.push({role:'user',content:question},{role:'assistant',content:historyText});paHistory=paHistory.slice(-8);savePaHistory();$('pa-question').value='';status('');}catch(e){status(e.message,true);}finally{$('pa-ask').disabled=false;}};
 $('pa-clear').onclick=()=>{paHistory=[];try{sessionStorage.removeItem('ownerPaHistory');}catch{}$('pa-answer').replaceChildren();status('New conversation started.');};
+$('notify-form').onsubmit=async event=>{event.preventDefault();const button=$('notify-save');button.disabled=true;$('notify-status').classList.remove('error');$('notify-status').textContent='Saving…';try{await api('/api/owner/preferences',{method:'POST',body:JSON.stringify({digest:$('notify-digest').checked,chase:$('notify-chase').checked})});$('notify-status').textContent='Notification choices saved.';}catch(e){$('notify-status').textContent=e.message;$('notify-status').classList.add('error');}finally{button.disabled=false;}};
+$('digest-now').onclick=async()=>{const button=$('digest-now');button.disabled=true;$('notify-status').classList.remove('error');$('notify-status').textContent='Sending the digest…';try{const data=await api('/api/owner/digest-now',{method:'POST'}).then(r=>r.json());$('notify-status').textContent=data.sent?'Digest sent to your owner email.':data.skipped||'The digest was not sent.';}catch(e){$('notify-status').textContent=e.message;$('notify-status').classList.add('error');}finally{button.disabled=false;}};
 $('refresh').onclick=()=>refresh().catch(e=>status(e.message,true));
 $('export').onclick=async()=>{try{const r=await api('/api/owner/contacts?format=csv');const url=URL.createObjectURL(await r.blob());const a=node('a','');a.href=url;a.download='legacy-visitor-contacts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Contact sheet prepared: up to 10,000 recent visitor records and 10,000 submitted inquiries, with their separate sources and permissions.');}catch(e){status(e.message,true);}};
 $('login-form').onsubmit=async event=>{

@@ -7,6 +7,7 @@ import { createInvoiceHandler } from '../lib/invoices.js';
 import { createOwnerInvoicesHandler } from '../lib/owner-invoices.js';
 import { signOwnerToken } from '../lib/owner-documents-core.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
+import { NOTIFICATION_SETTINGS, writeOwnerSetting } from '../lib/owner-settings.js';
 
 const env = {
   RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', // steward:allow
@@ -220,5 +221,17 @@ test('the owner invoice list is empty on a fresh database instead of failing', a
     const response = await handler(new Request('https://legacyai.space/api/owner/invoices'));
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).invoices, []);
+  } finally { await pg.close(); }
+});
+
+test('invoice due notices honor the owner choice', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  try {
+    await writeOwnerSetting(db, NOTIFICATION_SETTINGS.chase, 'off');
+    const sent = [];
+    const handler = createInvoiceHandler({ getDb: () => db, mail: async message => sent.push(message), env });
+    const response = await handler(post({ action: 'chase' }));
+    assert.equal((await response.json()).skipped, 'Invoice due notices are turned off in the owner workspace.');
+    assert.equal(sent.length, 0);
   } finally { await pg.close(); }
 });
