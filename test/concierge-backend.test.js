@@ -58,6 +58,14 @@ test('inquiry SQL transaction records separate permission choices and replays on
   ]);
 });
 
+test('a receptionist inquiry records the notice the caller actually approved', async t => {
+  const { client, store } = await database(t), key = randomUUID();
+  const notice = 'I agree that Precision Sewer Inspection may save the details and service interests in this inquiry and email me about this inquiry.';
+  await store.saveInquiry(inquiry(), key, { replyNoticeText: notice });
+  const event = (await client.query("SELECT notice_text FROM legacy_consent_events WHERE purpose='inquiry-reply'")).rows[0];
+  assert.equal(event.notice_text, notice);
+});
+
 test('SQL failure rolls back the receipt, contact and inquiry together, allowing a corrected retry', async t => {
   const { client, store } = await database(t), key = randomUUID(), input = inquiry();
   // This deliberately violates the actual interests table primary key after the

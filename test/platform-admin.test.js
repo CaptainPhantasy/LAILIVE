@@ -13,7 +13,7 @@ const record = {
   slug: 'legacy-ai', status: 'ready',
   company: { name: 'Legacy AI', domain: 'legacyai.space', logoUrl: '', brandColor: '#244337', timezone: 'America/Indianapolis' },
   owner: { signInEmail: 'owner@example.test', notificationEmails: ['owner@example.test'], mobile: '+18123405761' },
-  receptionist: { name: 'Darla', enabled: true },
+  receptionist: { name: 'Darla', enabled: true, greeting: 'Thank you for calling Legacy AI.', hours: 'Monday–Friday, 8am–5pm Indiana time' },
   services: { enabled: ['receptionist', 'invoicing_assistant'] },
   plan: { mode: 'bundle_six', perServiceCents: 9900, bundleCents: 49999 },
   readiness: { record: true, database: true, deployment: true, domain: false, phone: false, calendar: false, notes: 'Needs a domain.' },
@@ -88,6 +88,8 @@ test('the console validates and saves company records', async () => {
     const stored = (await pg.query('SELECT config, platform FROM legacy_tenants WHERE slug=$1', ['legacy-ai'])).rows[0];
     assert.equal(stored.config.business.legal_name, 'Legacy AI');
     assert.equal(stored.platform.company.name, 'Legacy AI');
+    assert.equal(stored.platform.receptionist.greeting, 'Thank you for calling Legacy AI.');
+    assert.equal(stored.platform.receptionist.hours, 'Monday–Friday, 8am–5pm Indiana time');
     const denied = createAdminTenantsHandler({ getDb: () => db, requireAdmin: async () => { const error = new Error('Sign in to the platform console.'); error.status = 401; throw error; } });
     assert.equal((await denied(new Request('https://legacyai.space/api/admin/tenants'))).status, 401);
   } finally { await pg.close(); }
@@ -98,6 +100,10 @@ test('the record schema fails closed on missing company and owner facts', () => 
   assert.equal(tenantRecordSchema.safeParse({ ...record, owner: { ...record.owner, signInEmail: '' } }).success, false);
   assert.equal(tenantRecordSchema.safeParse({ ...record, services: { enabled: ['unknown_service'] } }).success, false);
   assert.equal(tenantRecordSchema.safeParse(record).success, true);
+  assert.equal(tenantRecordSchema.safeParse({ ...record, receptionist: { ...record.receptionist, greeting: 'x'.repeat(301) } }).success, false);
+  const defaults = tenantRecordSchema.parse({ ...record, receptionist: { name: 'Darla', enabled: true } });
+  assert.equal(defaults.receptionist.greeting, '');
+  assert.equal(defaults.receptionist.hours, '');
 });
 
 test('the console page is wired to the admin endpoints and the working title', () => {
@@ -107,7 +113,11 @@ test('the console page is wired to the admin endpoints and the working title', (
   assert.match(html, /id="tenant-form"/);
   assert.match(html, /id="setup-form"/);
   assert.match(html, /id="access-note"/);
+  assert.match(html, /id="receptionist-greeting"/);
+  assert.match(html, /id="receptionist-hours"/);
   assert.match(js, /access-note/);
+  assert.match(js, /receptionist-greeting/);
+  assert.match(js, /receptionist-hours/);
   assert.match(js, /\/api\/admin\/login/);
   assert.match(js, /\/api\/admin\/setup/);
   assert.match(js, /\/api\/admin\/tenants/);
