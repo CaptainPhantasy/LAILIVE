@@ -21,6 +21,10 @@ test('leading decimals and fractions keep their meaning aloud', () => {
   assert.equal(speakable('About 1/2 of buyers; 3/4 of them; 2/3; 1 1/2 cups; 5/16 inch; 24/7 support.'), 'About one half of buyers; three quarters of them; two thirds; one and one half cups; five sixteenths inch; twenty four seven support.');
   assert.equal(speakable('$.50 each, $3 million'), 'zero dollars and fifty cents each, three million dollars');
   assert.equal(speakable('a ratio of 12/25'), 'a ratio of twelve over twenty five');
+  assert.equal(speakable('it costs $1,250 per month, or $3.5 billion, or $3.5'), 'it costs one thousand two hundred fifty dollars per month, or three point five billion dollars, or three point five dollars');
+  const linked = speakable('Rates eased (https://news.test/a) and www.example.test/b says so.');
+  assert.deepEqual(scriptProblems(linked), []);
+  assert.equal(linked, 'Rates eased and says so.');
 });
 
 test('a repair is kept only when it is still the same script', () => {
