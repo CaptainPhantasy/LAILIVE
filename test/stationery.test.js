@@ -163,3 +163,22 @@ test('the owner mailer sends the branded page and the attachment link with the p
   await other({ to: 'o@example.test', subject: 'S', body: 'B' });
   assert.equal(bodies[3].html, undefined, 'another company never inherits the Legacy AI page');
 });
+
+test('ledger cells keep to their columns and refuse a line too long for a page', async () => {
+  const src = await example('quote');
+  src.items[0].unit = 'consulting-hours';
+  src.items[0].qty = 1234.5;
+  await renderStationery(normalizeDocument(src));
+  src.items[0].detail = Array.from({ length: 80 }, () => 'x').join('\n');
+  await renderStationery(normalizeDocument(src)); // line breaks inside a cell become spaces
+  src.items[0].detail = 'word '.repeat(3000);
+  await assert.rejects(renderStationery(normalizeDocument(src)), /too long to fit on one page/);
+});
+
+test('the customer email prints the same wording as the PDF', async () => {
+  const doc = { kind: 'field_report', title: 'Visit', content: 'Dictated words.', recipient: 'c@example.test', fields: { intro: 'Structured opening.', sections: [{ heading: 'Findings', body: ['Roots at 42 feet.'] }] } };
+  const { data } = await renderOwnerDocument(doc, { issued: '2026-12-02' });
+  const email = customerDocumentEmail({ doc, data, pdfUrl: 'https://legacyai.space/p', signoffUrl: 'https://legacyai.space/s', origin: 'https://legacyai.space' });
+  assert.match(email.body, /Structured opening\.\n\nFindings\n\nRoots at 42 feet\./);
+  assert.doesNotMatch(email.body, /Dictated words/);
+});
