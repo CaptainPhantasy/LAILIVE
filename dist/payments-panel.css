@@ -30,7 +30,7 @@
 .pay-muted{color:var(--pay-muted);font-size:14px}
 .pay-live{min-height:1.5em;margin:16px 0 0;font-weight:600}
 .pay-live:empty{margin:0}
-.pay-actions[hidden]{display:none}
+.pay [hidden]{display:none!important}
 .pay-live.pay-good{color:var(--pay-good)}.pay-live.pay-bad{color:var(--pay-bad)}
 .pay-checklink{margin:12px 0 0}.pay-checklink:empty{display:none}
 .pay-side{border-left:1px solid var(--pay-line);padding-left:24px}
