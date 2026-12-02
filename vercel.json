@@ -69,6 +69,10 @@
     "api/frontdesk/quote-photo.js": {
       "maxDuration": 60,
       "includeFiles": "lib/stationery/**"
+    },
+    "api/frontdesk/intake.js": {
+      "maxDuration": 120,
+      "includeFiles": "lib/stationery/**"
     }
   },
   "headers": [

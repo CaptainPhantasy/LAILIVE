@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
+import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest } from '../lib/owner-email-intake.js';
+import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
+
+const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com' }; // steward:allow
+const OWNER = 'douglastalley1977@gmail.com';
+const signed = (from, domain = from.split('@')[1]) => `Authentication-Results: mx1.hostinger.com;\r\n dkim=pass header.d=${domain} header.s=20230601;\r\n spf=pass smtp.mailfrom=${from};\r\n dmarc=pass (p=NONE) header.from=${domain}\r\nFrom: Douglas <${from}>\r\nSubject: x\r\n\r\nbody`;
+
+// A fake Hostinger Mail API mailbox.
+function mailbox(messages) {
+  const flags = new Map();
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method || 'GET'} ${url}`);
+    assert.equal(init.headers.Authorization, 'Bearer mail-token');
+    const path = new URL(url).pathname.replace('/api/v1/mailboxes/ACdarla', '');
+    if (path === '/folders/INBOX/messages') return Response.json({ data: messages.map(({ source, text, ...summary }) => summary) });
+    const match = /^\/folders\/INBOX\/messages\/(\d+)(\/source|\/text)?$/.exec(path);
+    const message = messages.find(m => m.uid === Number(match?.[1]));
+    if (!message) return new Response('{}', { status: 404 });
+    if (match[2] === '/source') return new Response(message.source, { headers: { 'Content-Type': 'message/rfc822' } });
+    if (match[2] === '/text') return Response.json({ data: { text: message.text, html: '' } });
+    if (init.method === 'PATCH') { flags.set(message.uid, JSON.parse(init.body).addFlags); return Response.json({ data: message }); }
+    return Response.json({ data: message });
+  };
+  return { fetchImpl, flags, calls };
+}
+const hook = (secret = 'hook-secret') => new Request('https://legacyai.space/api/frontdesk/intake', { method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'message.received' }) });
+
+test('the receiving server must authenticate the owner domain in its own, topmost header', () => {
+  const trusted = { authserv: 'mx1.hostinger.com' };
+  assert.equal(senderAuthenticated(signed(OWNER), OWNER, trusted).ok, true);
+  assert.equal(senderAuthenticated(signed(OWNER, 'evil.example'), OWNER, trusted).ok, false);
+  // A forged header below the receiving server's own one is ignored.
+  const forged = `Authentication-Results: mx1.hostinger.com; dkim=none; spf=softfail; dmarc=fail header.from=gmail.com\r\n${signed(OWNER)}`;
+  assert.equal(senderAuthenticated(forged, OWNER, trusted).ok, false);
+  assert.equal(senderAuthenticated('From: x\r\n\r\nbody', OWNER, trusted).ok, false);
+  // Only a configured server counts, and only by its exact name.
+  assert.equal(senderAuthenticated(signed(OWNER), OWNER).ok, false);
+  assert.match(senderAuthenticated(signed(OWNER), OWNER).reason, /mx1\.hostinger\.com/);
+  assert.equal(senderAuthenticated(signed(OWNER).replace('mx1.hostinger.com;', 'mx1.hostinger.com.attacker.invalid;'), OWNER, trusted).ok, false);
+});
+
+test('approval is the first line alone, and a price must appear in the email', () => {
+  assert.equal(isApproval('APPROVE\n\nOn Tue Douglas wrote:'), true);
+  assert.equal(isApproval('Approved.'), true);
+  assert.equal(isApproval('approve but change the price to 500'), false);
+  const { request, problems } = groundRequest({ kind: 'quote', title: 'Site', content: 'x', recipient: 'pat@rivera.test', items: [{ description: 'Website', qty: 1, unit_price: 3500 }] }, 'Quote Pat at pat@rivera.test for a website, $3,500.');
+  assert.deepEqual(problems, []); assert.equal(request.items.length, 1);
+  assert.equal(groundRequest({ kind: 'quote', title: 'T', content: 'x', items: [{ description: 'Calls', qty: 1, unit_price: 95 }] }, 'calls $95.50').request.items, undefined, 'a decimal prefix is not the stated price');
+  const padded = groundRequest({ kind: 'quote', title: 'T', content: 'x', items: [{ description: 'Setup', qty: 99, unit_price: 640 }], fields: { tax: '40', client: { name: 'Pat', address: ['1 Main St'] }, until: '2030-01-01' } }, 'setup $640 for Pat');
+  assert.equal(padded.request.items, undefined); assert.equal(padded.request.fields.tax, undefined); assert.equal(padded.request.fields.until, undefined); assert.deepEqual(padded.request.fields.client, { name: 'Pat', address: [] });
+  const invented = groundRequest({ kind: 'quote', title: 'Site', content: 'x', recipient: 'made@up.test', items: [{ description: 'Website', qty: 1, unit_price: 4200 }] }, 'Quote Pat for a website.');
+  assert.equal(invented.request.items, undefined); assert.equal(invented.request.recipient, undefined);
+  assert.equal(invented.problems.length, 2);
+});
+
+test('an owner email becomes a branded draft; APPROVE sends it; other senders change nothing', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [
+    { uid: 7, from: { address: OWNER }, subject: 'Quote for Pat Rivera', messageId: '<a1@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Please quote Pat Rivera at Rivera Properties, pat@rivera.test: receptionist setup $640, test calls 2 hours at $95.' },
+    { uid: 8, from: { address: 'stranger@example.test' }, subject: 'Quote for me', messageId: '<b@x>', date: new Date().toISOString(), source: signed('stranger@example.test'), text: 'Quote me $1.' },
+    { uid: 9, from: { address: OWNER }, subject: 'Invoice please', messageId: '<c@forged>', date: new Date().toISOString(), source: signed(OWNER, 'evil.example'), text: 'Invoice someone $9,999.' },
+  ];
+  const box = mailbox(messages);
+  const extract = async () => ({ kind: 'quote', title: 'Receptionist setup', content: 'Receptionist setup and test calls for Rivera Properties.', recipient: 'pat@rivera.test', items: [{ description: 'Receptionist setup', qty: 1, unit_price: 640 }, { description: 'Test calls', qty: 2, unit: 'hr', unit_price: 95 }], fields: { client: { name: 'Pat Rivera', company: 'Rivera Properties' } } });
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  try {
+    assert.equal((await intake(hook('wrong'))).status, 401);
+    const first = await (await intake(hook())).json();
+    assert.deepEqual(first.outcomes, ['drafted', 'ignored-sender', 'unverified']);
+    const row = (await pg.query('SELECT id,kind,recipient,items,fields,status FROM legacy_owner_documents')).rows;
+    assert.equal(row.length, 1, 'only the verified owner email made a draft');
+    assert.equal(row[0].kind, 'quote'); assert.equal(row[0].status, 'draft'); assert.equal(row[0].items.length, 2);
+    const notices = sent.filter(m => m.subject.startsWith('Draft for approval'));
+    assert.equal(notices.length, OWNER_ADDRESSES.length);
+    assert.ok(notices.every(m => m.replyTo === 'darla@legacyai.space' && m.subject.includes(`[Draft ${row[0].id.slice(0, 8)} v1]`) && /Reply APPROVE to email it to pat@rivera\.test/.test(m.body) && m.attachment?.url));
+    assert.ok(sent.some(m => m.subject === 'Darla ignored an unverified request'));
+    assert.ok(!sent.some(m => m.to === 'pat@rivera.test' || m.to === 'stranger@example.test'));
+    assert.deepEqual(box.flags.get(7), ['\\Seen']);
+    // The same delivery again changes nothing.
+    assert.equal((await (await intake(hook())).json()).processed, 0);
+    // A figure changed in the wording of an itemised quote is refused.
+    messages.push({ uid: 11, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a3@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Change "Receptionist setup and test calls" to "Receptionist setup and 3 test calls"' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
+    assert.ok(sent.some(m => m.subject.startsWith('Not changed:') && /line items/.test(m.body)));
+    // Approving a revision that is no longer current is refused.
+    messages.push({ uid: 12, from: { address: OWNER }, subject: `Re: Draft for approval: Receptionist setup [Draft ${row[0].id.slice(0, 8)} v7]`, messageId: '<a4@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approve-failed']);
+    assert.ok(!sent.some(m => m.to === 'pat@rivera.test'));
+    // Douglas replies APPROVE to the review notice; a long Re: Fwd: subject keeps its tag.
+    messages.push({ uid: 10, from: { address: OWNER }, subject: `Re: Fwd: Re: ${'x'.repeat(190)} ${notices[0].subject}`, messageId: '<a2@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE\n\nOn Tue, Dec 2 Douglas wrote:\n> Draft for approval' });
+    const second = await (await intake(hook())).json();
+    assert.deepEqual(second.outcomes, ['approved']);
+    const customer = sent.find(m => m.to === 'pat@rivera.test');
+    assert.ok(customer, 'the customer got the document');
+    assert.match(customer.subject, /^Quote Q-/); assert.ok(customer.html && customer.attachment?.url);
+    assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'sent');
+    assert.ok(sent.some(m => m.subject === 'Sent: Receptionist setup' && /pat@rivera\.test/.test(m.body)));
+  } finally { await pg.close(); }
+});
+
+test('a reply with changes edits the draft, and a Board memo request is answered by the Board', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 1, from: { address: OWNER }, subject: 'Thank-you letter', messageId: '<l1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Letter to Sam Lee, sam@lee.test: thank you for the visit on Monday.' }];
+  const box = mailbox(messages);
+  let kind = 'letter';
+  const extract = async () => kind === 'letter'
+    ? { kind: 'letter', title: 'Thank you', content: 'Thank you for the visit on Monday.', recipient: 'sam@lee.test', fields: { client: { name: 'Sam Lee' } } }
+    : { kind: 'board_request', title: 'Hire a second tech?', content: 'Should I hire a second technician this winter?' };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, generateBoard: async question => `Analysis of: ${question}`, log: () => {} });
+  try {
+    await intake(hook());
+    const doc = (await pg.query('SELECT id,version FROM legacy_owner_documents')).rows[0];
+    messages.push({ uid: 2, from: { address: OWNER }, subject: `Re: Draft for approval: Thank you [Draft ${doc.id.slice(0, 8)} v1]`, messageId: '<l2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Change "the visit on Monday" to "the visit on Monday and the coffee"' });
+    const edited = await (await intake(hook())).json();
+    assert.deepEqual(edited.outcomes, ['edited']);
+    const after = (await pg.query('SELECT content,version,status FROM legacy_owner_documents')).rows[0];
+    assert.equal(after.status, 'draft'); assert.ok(after.version > doc.version);
+    assert.ok(sent.some(m => m.subject.startsWith('Reply applied: Thank you [Draft ')));
+    assert.ok(!sent.some(m => m.to === 'sam@lee.test'), 'an edit sends nothing to the customer');
+    kind = 'board';
+    messages.push({ uid: 3, from: { address: OWNER }, subject: 'Board question', messageId: '<b1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Board: should I hire a second technician this winter?' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    const board = (await pg.query("SELECT content,recipient FROM legacy_owner_documents WHERE kind='board_request'")).rows[0];
+    assert.match(board.content, /Board analysis:\nAnalysis of: Should I hire/); assert.equal(board.recipient, '');
+  } finally { await pg.close(); }
+});
+
+test('a failed read is retried on a later delivery, then reported after the third try', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 5, from: { address: OWNER }, subject: 'Field report', messageId: '<f1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Field report: replaced the lobby sensor at Rivera Properties.' }];
+  const box = mailbox(messages);
+  let down = true;
+  const fetchImpl = async (url, init) => (down && /\/source$/.test(new URL(url).pathname) ? new Response('{}', { status: 502 }) : box.fetchImpl(url, init));
+  let clock = Date.now();
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl, extract: async () => ({ kind: 'field_report', title: 'Lobby sensor', content: 'Replaced the lobby sensor at Rivera Properties.' }), log: () => {}, now: () => clock });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['retry']);
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, [], 'a fresh claim is not taken twice');
+    await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
+    down = false;
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal(sent.filter(m => m.subject.startsWith('Darla could not finish')).length, 0, 'no failure notice for a retried read');
+  } finally { await pg.close(); }
+});

@@ -75,7 +75,7 @@ test('an owner email reply updates the draft and emails a fresh review link', as
     assert.equal(updated.content, 'Line two.');
     assert.doesNotMatch(updated.content, /old text/);
     assert.equal(updated.version, 2);
-    assert.ok(sent.some(message => message.subject === 'Reply applied: Reply test' && /https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=/.test(message.body)));
+    assert.ok(sent.some(message => message.subject.startsWith('Reply applied: Reply test [Draft ') && /https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=/.test(message.body)));
     assert.equal(sent.at(-1).replyTo, `reply+${row.id}@legacyai.space`);
 
     const token = signOwnerToken({ id: row.id, scope: 'review', exp: Date.now() + 60000 }, env.RECEPTIONIST_SESSION_SECRET);
