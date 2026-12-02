@@ -765,3 +765,20 @@ test('the workspace form refuses misplaced details, keeps one draft per form, an
     assert.equal(stored?.terms, undefined);
   } finally { await pg.close(); }
 });
+
+test('a failed claim on one owner address releases the others, so a retry emails both', async () => {
+ const pg = new PGlite(); const real = drizzle(pg); const sent = []; let appends = 0; let breakOnce = true;
+ const text = query => (query?.queryChunks || []).map(chunk => Array.isArray(chunk?.value) ? chunk.value.join('') : '').join('');
+ const db = new Proxy(real, { get: (target, prop) => prop === 'execute' ? async query => { if (/array_append\(notified_to/.test(text(query)) && ++appends === 2 && breakOnce) { breakOnce = false; throw new Error('db hiccup'); } return target.execute(query); } : target[prop] });
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
+ try {
+  const verified = await (await handlers.owner(req({ call: { call_id: 'call-claim', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+  const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
+  const draft = { call_id: 'call-claim', arguments: { kind: 'letter', title: 'Claim test', content: 'Hello.', recipient: 'customer@example.test' } };
+  assert.match((await (await handlers.owner(req(draft, tool.web_hook_url, false))).json()).response, /email is incomplete/);
+  assert.equal(sent.length, 0);
+  assert.deepEqual([...(await pg.query('SELECT notified_to FROM legacy_owner_documents')).rows[0].notified_to], []);
+  assert.match((await (await handlers.owner(req(draft, tool.web_hook_url, false))).json()).response, /review link was emailed/);
+  assert.deepEqual(sent[0].to, OWNER_ADDRESSES);
+ } finally { await pg.close(); }
+});

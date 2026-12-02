@@ -31,3 +31,12 @@ test('a refused Resend send falls back to the webhook; without a key the webhook
   assert.equal(plain.calls.length, 1);
   assert.equal(plain.calls[0].body.to, 'a@one.test, b@two.test');
 });
+
+test('a caller key keeps the idempotency key stable when links change, and a 409 counts as already sent', async () => {
+  const first = recorder(); const second = recorder(409);
+  const env = { ...base, RESEND_API_KEY: 're_test' };
+  await createOwnerMailer({ env, fetcher: first.fetcher })({ to: 'a@one.test', subject: 'S', body: 'link ?exp=1', idempotencyKey: 'draft-notice:x:v1' });
+  await createOwnerMailer({ env, fetcher: second.fetcher })({ to: 'a@one.test', subject: 'S', body: 'link ?exp=2', idempotencyKey: 'draft-notice:x:v1' });
+  assert.equal(first.calls[0].init.headers['Idempotency-Key'], second.calls[0].init.headers['Idempotency-Key']);
+  assert.equal(second.calls.length, 1, 'no webhook resend after a 409');
+});
