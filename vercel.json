@@ -71,7 +71,7 @@
       "includeFiles": "lib/stationery/**"
     },
     "api/frontdesk/intake.js": {
-      "maxDuration": 120,
+      "maxDuration": 300,
       "includeFiles": "lib/stationery/**"
     }
   },
