@@ -14,8 +14,9 @@ repository, so what answers the phone is reviewed, tested and versioned with the
   (signalwire.com/docs/swml/reference/ai/prompt, read 2026-12-02). On that list gpt-5-mini/nano shut
   down 2026-12-11 and gpt-4o-mini 2027-01-14; gpt-5.4-mini has no shutdown announced. SignalWire's
   AI agent rate is flat per minute with LLM tokens included, so the model does not change the bill.
-  DeepSeek Flash (via the Vercel AI Gateway) does the writing behind her tools: Board, content,
-  reviews, voice reports.
+  DeepSeek Flash (via the Vercel AI Gateway) is the default writer behind the Board, content and
+  review-response tools; voice reports and email intake use whatever `VOICE_REPORT_MODEL` /
+  `OWNER_EMAIL_MODEL` name.
 - **Owner door.** A call from the owner's mobile hears a keypad-only prompt (no speech settings, so
   digits are never transcribed or given to a model). Digits and `#` transfer to `/api/frontdesk/owner`,
   which checks the PIN (3 tries a call, 20 a day) and returns owner mode. Silence or `*` goes to
