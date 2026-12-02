@@ -234,10 +234,20 @@ test('the SWAIG schema offers optional items while the prompt stays small and se
     assert.deepEqual(items.items.required, ['description', 'qty', 'unit_price']);
     assert.deepEqual(tool.parameters.required, ['kind', 'title', 'content'], 'items stay optional');
     assert.match(tool.parameters.properties.items.items.properties.qty.type, /^number$/);
-    const prompt = verified.sections.main.find(step => step.ai).ai.prompt.text;
-    assert.match(prompt, /list the confirmed line items exactly as Douglas stated them; never invent prices/);
-    assert.match(prompt, /Invoices are MANUAL/);
-    assert.ok(prompt.length < 700, `the dictated prompt stays minimal (${prompt.length} chars)`);
+    // Owner mode is rendered by the SignalWire SDK (lib/darla-owner-agent.js):
+    // a sectioned prompt, a named model that is not retired on 2026-12-11, and
+    // no internal agent URL or generated credentials.
+    const ai = verified.sections.main.find(step => step.ai).ai;
+    const prompt = JSON.stringify(ai.prompt.pom);
+    assert.match(prompt, /line items exactly as he states them/);
+    assert.match(prompt, /Never invent a price/);
+    assert.match(prompt, /MANUAL draft only/);
+    assert.equal(ai.params.ai_model, 'gpt-4o-mini');
+    assert.doesNotMatch(ai.params.ai_model, /^gpt-5-(mini|nano)/);
+    assert.equal(ai.SWAIG.defaults, undefined);
+    assert.doesNotMatch(JSON.stringify(verified), /localhost|darla-owner:/);
+    assert.equal(tool.web_hook_url.startsWith('https://'), true);
+    assert.ok(prompt.length < 4000, `the owner prompt stays focused (${prompt.length} chars)`);
     // Letters and the kit's document details are reachable from the phone.
     assert.ok(tool.parameters.properties.kind.enum.includes('letter'));
     assert.match(prompt, /letter/);
