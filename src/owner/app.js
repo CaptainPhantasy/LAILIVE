@@ -1,3 +1,4 @@
+import { mountPaymentsPanel } from '../shared/payments-panel.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
 let auth;
@@ -21,7 +22,7 @@ async function refresh(){
   const data={}, failed=[];
   results.forEach((result,index)=>{const key=keys[index];if(result.status==='fulfilled')data[key]=result.value;else failed.push(key);});
   const unauthorized=results.some(result=>result.status==='rejected'&&String(result.reason?.message||'').includes('owner password'));
-  if(!unauthorized){$('login').hidden=true;$('workspace').hidden=false;}
+  if(!unauthorized){$('login').hidden=true;$('workspace').hidden=false;if(!$('payments').dataset.mounted){$('payments').dataset.mounted='1';mountPaymentsPanel($('payments'),{endpoint:'/api/owner/payments'});}}
   const fail=(container,label)=>{$(container).replaceChildren();$(container).append(node('p',`${label} could not be loaded. Use Refresh records to retry.`));};
   if(data.contacts){
     $('contacts').replaceChildren();
