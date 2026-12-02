@@ -1,0 +1,44 @@
+# Darla on the code-built agent (SignalWire SDK 3.18.0)
+
+Recorded 2026-12-02. This replaces the SignalWire dashboard script with the agent in this
+repository, so what answers the phone is reviewed, tested and versioned with the app.
+
+## What the code serves
+
+- `POST https://legacyai.space/api/receptionist-agent` (SignalWire basic auth `receptionist:RECEPTIONIST_WEBHOOK_SECRET`)
+  renders Darla: the prompt in `lib/receptionist-darla-config.js`, the knowledge search, `save_request`,
+  `check_availability` and `book_appointment`, on the model named by `ai_model`.
+- **Model.** `gpt-4o-mini` (SignalWire's documented default) unless `DARLA_AI_MODEL` names another.
+  SignalWire's SWML schema in SDK 3.18.0 lists `gpt-4o-mini`, `gpt-4.1-mini` and `gpt-4.1-nano`;
+  none is `gpt-5-mini` or `gpt-5-nano`, which OpenAI shuts down on 2026-12-11. OpenAI lists the
+  `gpt-4o-mini-2024-07-18` snapshot for shutdown on 2027-01-14; watch SignalWire's model list before then.
+- **Owner door.** A call from the owner's mobile hears a keypad-only prompt (no speech settings, so
+  digits are never transcribed or given to a model). Digits and `#` transfer to `/api/frontdesk/owner`,
+  which checks the PIN (3 tries a call, 20 a day) and returns owner mode. Silence or `*` goes to
+  the receptionist. Caller ID alone never opens owner mode.
+- **Owner mode** is rendered by the SDK (`lib/darla-owner-agent.js`): a sectioned prompt, the named
+  model, and `save_owner_draft` with its full schema (kind, wording, recipient, line items, kit fields)
+  posting to a call-bound 10-minute session URL.
+- **Call reports.** The end-of-call summary posts to `/api/frontdesk/message`, the handler the
+  dashboard agent used, so the owner keeps getting the call report email and text.
+
+## Switches
+
+| Setting | Effect |
+|---|---|
+| `DARLA_LIVE_AGENT_ENABLED=true` (production) | The route answers. Unset, it returns 503 and nothing changes. |
+| `DARLA_AI_MODEL` | Optional model override; malformed values fall back to the default. |
+| `FRONTDESK_PUBLIC_ORIGIN` | Public origin, default `https://legacyai.space`. |
+| `RECEPTIONIST_WEBHOOK_SECRET`, `RECEPTIONIST_SESSION_SECRET` | Existing; at least 32 characters each. |
+
+## Cutover (needs the owner's yes; changes the live phone number)
+
+1. Set `DARLA_LIVE_AGENT_ENABLED=true` for production and redeploy.
+2. Check the route renders: a signed POST returns 200 with `answer, ai` and `ai_model`.
+3. In SignalWire, point (812) 412-3454's call handler at an external SWML URL:
+   `https://legacyai.space/api/receptionist-agent` with basic auth `receptionist` and the webhook secret.
+   Keep the dashboard script as it is, so step 5 is one setting.
+4. Acceptance calls (the owner places them): one from another phone (greeting, a question, a saved
+   request, a call report email); one from the owner's mobile (PIN prompt, a short field report, the
+   review email).
+5. Rollback: point the number back at the dashboard script, then set the flag back to false.
