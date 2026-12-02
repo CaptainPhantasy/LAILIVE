@@ -41,11 +41,12 @@
       "maxDuration": 30
     },
     "api/frontdesk/owner.js": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "lib/stationery/**"
     },
     "api/frontdesk/document.js": {
       "maxDuration": 60,
-      "includeFiles": "lib/voice-report-fonts/**"
+      "includeFiles": "{lib/voice-report-fonts/**,lib/stationery/**}"
     },
     "api/frontdesk/booking.js": {
       "maxDuration": 60
@@ -59,6 +60,14 @@
     "api/voice-report-pdf.js": {
       "maxDuration": 30,
       "includeFiles": "lib/voice-report-fonts/**"
+    },
+    "api/frontdesk/signoff.js": {
+      "maxDuration": 60,
+      "includeFiles": "lib/stationery/**"
+    },
+    "api/frontdesk/quote-photo.js": {
+      "maxDuration": 60,
+      "includeFiles": "lib/stationery/**"
     }
   },
   "headers": [

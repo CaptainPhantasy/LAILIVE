@@ -580,10 +580,13 @@ test('both owner addresses receive the full message and the gateway receives the
   assert.deepEqual(bodies.map(sent => sent.to), [...OWNER_ADDRESSES, OWNER_VTEXT_ADDRESS], 'the two owner addresses are unchanged and the gateway is added');
   const full = composeFrontdeskMessage(readFrontdeskMessage(callPayload(), new Date('2026-10-13T18:05:00.000Z')));
   for (const to of OWNER_ADDRESSES) {
-    assert.deepEqual(bodies.find(sent => sent.to === to), { to, subject: full.subject, body: full.body }, 'each owner address gets the full composed message');
+    const { html, ...words } = bodies.find(sent => sent.to === to);
+    assert.deepEqual(words, { to, subject: full.subject, body: full.body }, 'each owner address gets the full composed message');
+    assert.match(html, /<!doctype html>/, 'with its branded page');
   }
   const gateway = bodies[2];
   assert.equal(gateway.to, OWNER_VTEXT_ADDRESS);
+  assert.equal(gateway.html, undefined, 'the text gateway gets plain text only');
   assert.equal(gateway.subject, 'Front desk message');
   assert.equal(gateway.body, texts[0].body, 'the gateway carries the same short text as the SignalWire message');
   assert.match(gateway.body, /^Front desk message from \+18125550123 \(Jane Caller\)\./);

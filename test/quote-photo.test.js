@@ -92,7 +92,20 @@ test('a priced quote is sent to the customer once, then locks', async () => {
     assert.equal(page.status, 200);
     assert.match(html, /Quote sent to customer@example\.com/);
     assert.equal(sent.filter(message => message.to === 'customer@example.com').length, 1);
-    assert.match(sent.find(message => message.to === 'customer@example.com').body, /Total: \$300\.00/);
+    const customer = sent.find(message => message.to === 'customer@example.com');
+    // The customer gets a numbered quote on the letterhead with the PDF attached,
+    // never the photo's file name.
+    assert.match(customer.body, /Quote total \(USD\): \$300\.00/);
+    assert.match(customer.body, /Replace the trap and dry the shelf\./);
+    assert.equal(customer.subject, 'Quote Q-001 from Legacy AI: Replace the trap and dry the shelf');
+    assert.doesNotMatch(customer.subject, /send\.png/);
+    assert.match(customer.html, /<!doctype html>/);
+    const pdf = await handler(new Request(customer.attachment.url));
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+    const ownerView = await handler(new Request(customer.attachment.url.replace('&pdf=1', '')));
+    assert.equal(ownerView.status, 401, 'the customer link opens only the PDF, never the pricing page');
     const again = await handler(sendQuote(created.id, 'customer@example.com'));
     assert.match(await again.text(), /already sent/);
     assert.equal(sent.filter(message => message.to === 'customer@example.com').length, 1);
