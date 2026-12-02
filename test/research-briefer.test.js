@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createResearchBriefer, speakable, scriptProblems, numberToWords, briefDepth, wantsNoSources, composeBrief, retrievedResults, repairKeeps } from '../lib/research-briefer.js';
+import { createResearchBriefer, speakable, scriptProblems, numberToWords, briefDepth, wantsNoSources, composeBrief, retrievedResults, repairKeeps, wholeSentences } from '../lib/research-briefer.js';
 import { RESEARCH_BRIEFER_PROMPT } from '../lib/research-briefer-prompt.js';
 
 const gateway = Object.assign(model => ({ model }), { tools: { perplexitySearch: config => ({ type: 'provider', id: 'gateway.perplexity_search', config }) } });
@@ -33,6 +33,23 @@ test('a script cut off mid-sentence ends at its last whole sentence, and the ann
   assert.match(cut, /^<script>\nFirst, prices fell\. Next, demand rose\.\n<\/script>/);
   const announced = composeBrief({ text: '<script>First, prices fell. The sources section begins.</script>\n\nSOURCES\nhttps://a.test/one', retrieved, noSources: false });
   assert.equal(announced, '<script>\nFirst, prices fell.\n</script>\n\nSOURCES\nThe sources section begins.\nA: https://a.test/one');
+});
+
+test('a cut-off script keeps whole sentences only, past abbreviations', () => {
+  assert.equal(wholeSentences('First, prices fell. Next, U.S. demand is expected to'), 'First, prices fell.');
+  assert.equal(wholeSentences('First, Dr. Lee spoke. Next, the U.S. Census Bureau said that'), 'First, Dr. Lee spoke.');
+  assert.equal(wholeSentences('Is it real? It is. And then'), 'Is it real? It is.');
+  assert.equal(wholeSentences('Because nearly nine in ten consumers'), '');
+  assert.equal(wholeSentences('A whole script ends here.'), 'A whole script ends here.');
+  assert.equal(composeBrief({ text: '<script>Because nearly nine in ten consumers', retrieved: [], noSources: true }), null);
+});
+
+test('an unclosed script tag is not itself a reason to repair', async () => {
+  const calls = [];
+  const generate = async options => { calls.push(options); return { steps: [searchStep([{ url: 'https://news.test/a', title: 'News A' }])], text: '<script>First, rates eased this week across the country.\n\nSOURCES\nhttps://news.test/a' }; };
+  const result = await createResearchBriefer({ env: {}, generate, gateway, now, log: () => {} })({ topic: 'Rates' });
+  assert.equal(calls.length, 1, 'no repair call');
+  assert.match(result.text, /^<script>\nFirst, rates eased this week across the country\.\n<\/script>/);
 });
 
 test('a repair is kept only when it is still the same script', () => {
