@@ -72,9 +72,10 @@ test('the owner mobile gets a keypad-only PIN step that hands digits to the serv
 });
 
 test('DARLA_AI_MODEL may name another model; anything malformed keeps the default', () => {
-  assert.equal(darlaModel({}), 'gpt-4o-mini');
-  assert.equal(darlaModel({ DARLA_AI_MODEL: 'gpt-4.1-mini' }), 'gpt-4.1-mini');
-  assert.equal(darlaModel({ DARLA_AI_MODEL: 'x"; drop' }), 'gpt-4o-mini');
+  assert.equal(darlaModel({}), 'gpt-5.4-mini', 'no shutdown announced, unlike gpt-4o-mini (2027-01-14)');
+  assert.equal(darlaModel({ DARLA_AI_MODEL: 'gpt-6-luna' }), 'gpt-6-luna');
+  assert.equal(darlaModel({ DARLA_AI_MODEL: 'gpt-6-luna@azure-openai' }), 'gpt-6-luna@azure-openai');
+  assert.equal(darlaModel({ DARLA_AI_MODEL: 'x"; drop' }), 'gpt-5.4-mini');
 });
 
 test('a changed owner mobile in the company record moves the keypad door on a warm instance', async () => {

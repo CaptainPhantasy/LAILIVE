@@ -8,10 +8,15 @@ repository, so what answers the phone is reviewed, tested and versioned with the
 - `POST https://legacyai.space/api/receptionist-agent` (SignalWire basic auth `receptionist:RECEPTIONIST_WEBHOOK_SECRET`)
   renders Darla: the prompt in `lib/receptionist-darla-config.js`, the knowledge search, `save_request`,
   `check_availability` and `book_appointment`, on the model named by `ai_model`.
-- **Model.** `gpt-4o-mini` (SignalWire's documented default) unless `DARLA_AI_MODEL` names another.
-  SignalWire's SWML schema in SDK 3.18.0 lists `gpt-4o-mini`, `gpt-4.1-mini` and `gpt-4.1-nano`;
-  none is `gpt-5-mini` or `gpt-5-nano`, which OpenAI shuts down on 2026-12-11. OpenAI lists the
-  `gpt-4o-mini-2024-07-18` snapshot for shutdown on 2027-01-14; watch SignalWire's model list before then.
+- **Model.** `gpt-5.4-mini` unless `DARLA_AI_MODEL` names another (`model@provider` allowed).
+  SignalWire runs the conversation on its own supported models and has no setting for a customer
+  endpoint or API key; an unlisted name (DeepSeek included) silently runs as `gpt-4o-mini`
+  (signalwire.com/docs/swml/reference/ai/prompt, read 2026-12-02). On that list gpt-5-mini/nano shut
+  down 2026-12-11 and gpt-4o-mini 2027-01-14; gpt-5.4-mini has no shutdown announced. SignalWire's
+  AI agent rate is flat per minute with LLM tokens included, so the model does not change the bill.
+  DeepSeek Flash (via the Vercel AI Gateway) is the default writer behind the Board, content and
+  review-response tools; voice reports and email intake use whatever `VOICE_REPORT_MODEL` /
+  `OWNER_EMAIL_MODEL` name.
 - **Owner door.** A call from the owner's mobile hears a keypad-only prompt (no speech settings, so
   digits are never transcribed or given to a model). Digits and `#` transfer to `/api/frontdesk/owner`,
   which checks the PIN (3 tries a call, 20 a day) and returns owner mode. Silence or `*` goes to
