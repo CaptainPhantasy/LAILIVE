@@ -73,14 +73,22 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     assert.equal(row[0].kind, 'quote'); assert.equal(row[0].status, 'draft'); assert.equal(row[0].items.length, 2);
     const notices = sent.filter(m => m.subject.startsWith('Draft for approval'));
     assert.equal(notices.length, OWNER_ADDRESSES.length);
-    assert.ok(notices.every(m => m.replyTo === 'darla@legacyai.space' && m.subject.includes(`[Draft ${row[0].id.slice(0, 8)}]`) && /Reply APPROVE to email it to pat@rivera\.test/.test(m.body) && m.attachment?.url));
+    assert.ok(notices.every(m => m.replyTo === 'darla@legacyai.space' && m.subject.includes(`[Draft ${row[0].id.slice(0, 8)} v1]`) && /Reply APPROVE to email it to pat@rivera\.test/.test(m.body) && m.attachment?.url));
     assert.ok(sent.some(m => m.subject === 'Darla ignored an unverified request'));
     assert.ok(!sent.some(m => m.to === 'pat@rivera.test' || m.to === 'stranger@example.test'));
     assert.deepEqual(box.flags.get(7), ['\\Seen']);
     // The same delivery again changes nothing.
     assert.equal((await (await intake(hook())).json()).processed, 0);
-    // Douglas replies APPROVE to the review notice.
-    messages.push({ uid: 10, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a2@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE\n\nOn Tue, Dec 2 Douglas wrote:\n> Draft for approval' });
+    // A figure changed in the wording of an itemised quote is refused.
+    messages.push({ uid: 11, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a3@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Change "Receptionist setup and test calls" to "Receptionist setup and 3 test calls"' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
+    assert.ok(sent.some(m => m.subject.startsWith('Not changed:') && /line items/.test(m.body)));
+    // Approving a revision that is no longer current is refused.
+    messages.push({ uid: 12, from: { address: OWNER }, subject: `Re: Draft for approval: Receptionist setup [Draft ${row[0].id.slice(0, 8)} v7]`, messageId: '<a4@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approve-failed']);
+    assert.ok(!sent.some(m => m.to === 'pat@rivera.test'));
+    // Douglas replies APPROVE to the review notice; a long Re: Fwd: subject keeps its tag.
+    messages.push({ uid: 10, from: { address: OWNER }, subject: `Re: Fwd: Re: ${'x'.repeat(190)} ${notices[0].subject}`, messageId: '<a2@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE\n\nOn Tue, Dec 2 Douglas wrote:\n> Draft for approval' });
     const second = await (await intake(hook())).json();
     assert.deepEqual(second.outcomes, ['approved']);
     const customer = sent.find(m => m.to === 'pat@rivera.test');
@@ -105,7 +113,7 @@ test('a reply with changes edits the draft, and a Board memo request is answered
   try {
     await intake(hook());
     const doc = (await pg.query('SELECT id,version FROM legacy_owner_documents')).rows[0];
-    messages.push({ uid: 2, from: { address: OWNER }, subject: `Re: Draft for approval: Thank you [Draft ${doc.id.slice(0, 8)}]`, messageId: '<l2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Change "the visit on Monday" to "the visit on Monday and the coffee"' });
+    messages.push({ uid: 2, from: { address: OWNER }, subject: `Re: Draft for approval: Thank you [Draft ${doc.id.slice(0, 8)} v1]`, messageId: '<l2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Change "the visit on Monday" to "the visit on Monday and the coffee"' });
     const edited = await (await intake(hook())).json();
     assert.deepEqual(edited.outcomes, ['edited']);
     const after = (await pg.query('SELECT content,version,status FROM legacy_owner_documents')).rows[0];
@@ -117,5 +125,25 @@ test('a reply with changes edits the draft, and a Board memo request is answered
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
     const board = (await pg.query("SELECT content,recipient FROM legacy_owner_documents WHERE kind='board_request'")).rows[0];
     assert.match(board.content, /Board analysis:\nAnalysis of: Should I hire/); assert.equal(board.recipient, '');
+  } finally { await pg.close(); }
+});
+
+test('a failed read is retried on a later delivery, then reported after the third try', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 5, from: { address: OWNER }, subject: 'Field report', messageId: '<f1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Field report: replaced the lobby sensor at Rivera Properties.' }];
+  const box = mailbox(messages);
+  let down = true;
+  const fetchImpl = async (url, init) => (down && /\/source$/.test(new URL(url).pathname) ? new Response('{}', { status: 502 }) : box.fetchImpl(url, init));
+  let clock = Date.now();
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl, extract: async () => ({ kind: 'field_report', title: 'Lobby sensor', content: 'Replaced the lobby sensor at Rivera Properties.' }), log: () => {}, now: () => clock });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['retry']);
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, [], 'a fresh claim is not taken twice');
+    await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
+    down = false;
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal(sent.filter(m => m.subject.startsWith('Darla could not finish')).length, 0, 'no failure notice for a retried read');
   } finally { await pg.close(); }
 });
