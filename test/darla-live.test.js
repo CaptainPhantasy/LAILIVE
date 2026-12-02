@@ -72,3 +72,20 @@ test('DARLA_AI_MODEL may name another model; anything malformed keeps the defaul
   assert.equal(darlaModel({ DARLA_AI_MODEL: 'gpt-4.1-mini' }), 'gpt-4.1-mini');
   assert.equal(darlaModel({ DARLA_AI_MODEL: 'x"; drop' }), 'gpt-4o-mini');
 });
+
+test('a changed owner mobile in the company record moves the keypad door on a warm instance', async () => {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const { drizzle } = await import('drizzle-orm/pglite');
+  const pg = new PGlite(); const db = drizzle(pg);
+  const record = { company: { name: 'Legacy AI' }, owner: { signInEmail: 'owner@legacyai.space', notificationEmails: [], mobile: '+18125550101' }, receptionist: { enabled: true } };
+  try {
+    await pg.query(`CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL, status text NOT NULL DEFAULT 'ready', updated_at timestamptz DEFAULT now(), platform jsonb)`);
+    await pg.query(`INSERT INTO legacy_tenants(slug,config,status,platform) VALUES ('legacy','{}'::jsonb,'ready',$1::jsonb)`, [JSON.stringify(record)]);
+    const fetcher = createConciergeFetch({ env: { ...env, TENANT_SLUG: 'legacy' }, getStore: () => ({}), getDb: () => db, booking: { configured: false }, authDiagnostic: () => {} });
+    const verbs = async (from, id) => (await (await call(fetcher, from, id)).json()).sections.main.map(verb => Object.keys(verb)[0]);
+    assert.ok((await verbs('+18125550101', '11111111-1111-4111-8111-111111111121')).includes('prompt'));
+    await pg.query(`UPDATE legacy_tenants SET platform=jsonb_set(platform,'{owner,mobile}','"+18125550202"') WHERE slug='legacy'`);
+    assert.ok((await verbs('+18125550202', '11111111-1111-4111-8111-111111111122')).includes('prompt'), 'the new mobile hears the PIN step');
+    assert.ok(!(await verbs('+18125550101', '11111111-1111-4111-8111-111111111123')).includes('prompt'), 'the old mobile no longer does');
+  } finally { await pg.close(); }
+});
