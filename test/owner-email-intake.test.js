@@ -43,6 +43,10 @@ test('the receiving server must authenticate the owner domain in its own, topmos
   assert.equal(senderAuthenticated(signed(OWNER), OWNER).ok, false);
   assert.match(senderAuthenticated(signed(OWNER), OWNER).reason, /mx1\.hostinger\.com/);
   assert.equal(senderAuthenticated(signed(OWNER).replace('mx1.hostinger.com;', 'mx1.hostinger.com.attacker.invalid;'), OWNER, trusted).ok, false);
+  const provider = { authserv: '*.hostinger.io' };
+  assert.equal(senderAuthenticated(signed(OWNER).replace('mx1.hostinger.com;', 'de-fra-smtpin13.hostinger.io;'), OWNER, provider).ok, true);
+  assert.equal(senderAuthenticated(signed(OWNER).replace('mx1.hostinger.com;', 'smtpin.hostinger.io.attacker.invalid;'), OWNER, provider).ok, false);
+  assert.equal(senderAuthenticated(signed(OWNER).replace('mx1.hostinger.com;', 'evilhostinger.io;'), OWNER, provider).ok, false);
 });
 
 test('approval is the first line alone, and a price must appear in the email', () => {
