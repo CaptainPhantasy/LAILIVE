@@ -26,6 +26,7 @@ function fakeStripe({ fail = false } = {}) {
   const fetcher = async (url, init) => {
     calls.push({ url, method: init.method, headers: init.headers, body: new URLSearchParams(init.body || '') });
     if (fail) return Response.json({ error: { message: 'Invalid API Key provided' } }, { status: 401 });
+    if (url.endsWith('/prices')) return Response.json({ id: 'price_TEST1' });
     if (url.endsWith('/payment_links')) return Response.json({ id: 'plink_TEST123', url: 'https://buy.stripe.com/test_abc123' });
     if (/\/payment_links\/plink_/.test(url)) return Response.json({ id: 'plink_TEST123', active: false });
     return Response.json({ error: { message: 'unexpected' } }, { status: 404 });
@@ -87,16 +88,21 @@ test('approving an invoice creates one single-use pay link for its balance and p
   const { pg, sent, handlers, link, response } = await approvedInvoice({ stripe });
   try {
     assert.equal(response.status, 303);
-    assert.equal(stripe.calls.length, 1);
-    const call = stripe.calls[0];
+    assert.equal(stripe.calls.length, 2);
+    const [priceCall, call] = stripe.calls;
+    assert.equal(priceCall.url, 'https://api.stripe.com/v1/prices');
+    assert.equal(priceCall.body.get('unit_amount'), '34000');
+    assert.equal(priceCall.body.get('currency'), 'usd');
+    assert.equal(priceCall.body.get('product_data[name]'), 'Cabinet invoice');
     assert.equal(call.url, 'https://api.stripe.com/v1/payment_links');
     assert.equal(call.headers.Authorization, 'Bearer rk_test_fixture123');
     assert.match(call.headers['Idempotency-Key'], /^lailive-invoice-[a-f0-9-]{36}-34000$/);
-    assert.equal(call.body.get('line_items[0][price_data][unit_amount]'), '34000');
-    assert.equal(call.body.get('line_items[0][price_data][currency]'), 'usd');
+    assert.equal(call.body.get('line_items[0][price]'), 'price_TEST1');
+    assert.equal(call.body.get('payment_method_types[0]'), 'card');
     assert.equal(call.body.get('restrictions[completed_sessions][limit]'), '1');
     const doc = (await pg.query('SELECT id, fields FROM legacy_owner_documents')).rows[0];
     assert.equal(call.body.get('metadata[lailive_document]'), doc.id);
+    assert.equal(priceCall.body.get('metadata[lailive_document]'), doc.id);
     assert.equal(doc.fields.payment, 'Pay online by card: https://buy.stripe.com/test_abc123');
     const invoice = (await pg.query('SELECT stripe_link_id, stripe_link_url, status FROM legacy_invoices')).rows[0];
     assert.deepEqual(invoice, { stripe_link_id: 'plink_TEST123', stripe_link_url: 'https://buy.stripe.com/test_abc123', status: 'open' });
@@ -188,5 +194,16 @@ test('marking an invoice paid by hand closes its pay link so it cannot be paid t
     assert.equal(close.url, 'https://api.stripe.com/v1/payment_links/plink_TEST123');
     assert.equal(close.body.get('active'), 'false');
     assert.equal((await pg.query("SELECT count(*)::int AS n FROM legacy_invoice_events WHERE event='pay_link_closed'")).rows[0].n, 1);
+  } finally { await pg.close(); }
+});
+
+test('another company\'s invoice carries the pay link in its email too', async () => {
+  const stripe = fakeStripe();
+  const { pg, sent, handlers, link, response } = await approvedInvoice({ stripe, envOverride: { TENANT_SLUG: 'acme' } });
+  try {
+    assert.equal(response.status, 303);
+    assert.match(sent.at(-1).body, /Pay this invoice online by card:\nhttps:\/\/buy\.stripe\.com\/test_abc123/);
+    const pdf = Buffer.from(await (await handlers.document(new Request(link + '&pdf=1'))).arrayBuffer());
+    assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   } finally { await pg.close(); }
 });
