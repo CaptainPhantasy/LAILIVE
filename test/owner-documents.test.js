@@ -722,3 +722,36 @@ test('the workspace form saves the same draft the phone does, for the owner only
     assert.equal(crossSite.status, 403);
   } finally { await pg.close(); }
 });
+
+test('the workspace form refuses misplaced details, keeps one draft per form, and offers an email retry', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  let failMail = true;
+  const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => { if (failMail) throw new Error('mail down'); sent.push(value); }, requireOwner: async () => ({ subject: 'owner' }) });
+  const url = 'https://legacyai.space/api/owner/new-document';
+  const post = form => handlers.create(new Request(url, { method: 'POST', body: form, headers: { origin: 'https://legacyai.space' } }));
+  try {
+    const page = await (await handlers.create(new Request(url))).text();
+    const key = page.match(/name="form_key" value="([0-9a-f-]{36})"/)?.[1];
+    assert.ok(key, 'each served form carries its own key');
+    const letter = new FormData();
+    for (const [k, v] of Object.entries({ form_key: key, kind: 'letter', title: 'Thank you', content: 'Thank you for the visit.', f_terms: 'Net 7' })) letter.set(k, v);
+    const refused = await post(letter);
+    assert.equal(refused.status, 400);
+    assert.match(await refused.text(), /Terms is not printed on a/);
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 0);
+    letter.delete('f_terms');
+    const unsent = await post(letter);
+    assert.equal(unsent.status, 400, 'a saved draft whose review email failed says so');
+    const text = await unsent.text();
+    assert.match(text, /review email did not reach/);
+    assert.match(text, /Retry the review email/);
+    assert.ok(text.includes(`value="${key}"`), 'the retry keeps the same form key');
+    failMail = false;
+    const retried = await post(letter);
+    assert.equal(retried.status, 303);
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1, 'the retry reuses the saved draft');
+    assert.equal(sent.length, OWNER_ADDRESSES.length);
+    const stored = (await pg.query('SELECT fields FROM legacy_owner_documents')).rows[0].fields;
+    assert.equal(stored?.terms, undefined);
+  } finally { await pg.close(); }
+});
