@@ -96,7 +96,7 @@ test('approving an invoice creates one single-use pay link for its balance and p
     assert.equal(priceCall.body.get('product_data[name]'), 'Cabinet invoice');
     assert.equal(call.url, 'https://api.stripe.com/v1/payment_links');
     assert.equal(call.headers.Authorization, 'Bearer rk_test_fixture123');
-    assert.match(call.headers['Idempotency-Key'], /^lailive-invoice-[a-f0-9-]{36}-34000$/);
+    assert.match(call.headers['Idempotency-Key'], /^lailive-link-[a-f0-9-]{36}-[a-f0-9]{16}$/);
     assert.equal(call.body.get('line_items[0][price]'), 'price_TEST1');
     assert.equal(call.body.get('payment_method_types[0]'), 'card');
     assert.equal(call.body.get('restrictions[completed_sessions][limit]'), '1');
@@ -156,6 +156,8 @@ test('a signed paid event marks the invoice paid once, stops reminders, and than
     // A session from another link, or for less than the balance, changes nothing.
     assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_x' }, { payment_link: 'plink_OTHER' })))).json()).ignored, 'different payment link');
     assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_y' }, { amount_total: 100 })))).json()).ignored, 'amount mismatch');
+    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_o' }, { amount_total: 99999 })))).json()).ignored, 'amount mismatch', 'an overpayment is not this invoice either');
+    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_n' }, { payment_link: null })))).json()).ignored, 'different payment link', 'a session must come from the invoice\'s own link');
     assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_z', livemode: true })))).json()).ignored, 'mode mismatch');
     assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'open');
     // The real payment.
@@ -205,5 +207,23 @@ test('another company\'s invoice carries the pay link in its email too', async (
     assert.match(sent.at(-1).body, /Pay this invoice online by card:\nhttps:\/\/buy\.stripe\.com\/test_abc123/);
     const pdf = Buffer.from(await (await handlers.document(new Request(link + '&pdf=1'))).arrayBuffer());
     assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  } finally { await pg.close(); }
+});
+
+test('a failed link close keeps the payment and can be retried', async () => {
+  const stripe = fakeStripe();
+  const { pg, db } = await approvedInvoice({ stripe });
+  try {
+    const document = (await pg.query('SELECT id FROM legacy_owner_documents')).rows[0].id;
+    const down = async () => Response.json({ error: { message: 'down' } }, { status: 500 });
+    const post = fetcher => createInvoiceHandler({ getDb: () => db, mail: async () => true, env, stripeFetch: fetcher })(new Request('https://legacyai.space/api/frontdesk/invoices', { method: 'POST', headers: { 'content-type': 'application/json', 'x-frontdesk-secret': 'invoice-secret' }, body: JSON.stringify({ action: 'paid', document_id: document }) }));
+    const first = await post(down);
+    assert.equal(first.status, 200);
+    assert.match((await first.json()).warning, /still open/);
+    assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'paid');
+    const retry = await post(stripe.fetcher);
+    assert.equal(retry.status, 200);
+    assert.equal((await pg.query('SELECT stripe_link_url FROM legacy_invoices')).rows[0].stripe_link_url, null);
+    assert.equal((await post(stripe.fetcher)).status, 409, 'nothing left to do');
   } finally { await pg.close(); }
 });
