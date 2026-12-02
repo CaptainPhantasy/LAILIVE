@@ -158,3 +158,39 @@ test('a failed read is retried on a later delivery, then reported after the thir
     assert.equal(sent.filter(m => m.subject.startsWith('Darla could not finish')).length, 0, 'no failure notice for a retried read');
   } finally { await pg.close(); }
 });
+
+test('a reading that copies the request into the document wording is read again once', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([{ uid: 4, from: { address: OWNER }, subject: 'Quote', messageId: '<q@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Darla, please make a quote for Pat at pat@rivera.test: website refresh $3,500.' }]);
+  const problems = [];
+  const extract = async (email, problem) => {
+    problems.push(problem || null);
+    return problem
+      ? { kind: 'quote', title: 'Website refresh', content: 'A refresh of your website, built from the pages you have today.', recipient: 'pat@rivera.test', items: [{ description: 'Website refresh', qty: 1, unit_price: 3500 }] }
+      : { kind: 'quote', title: 'Website refresh', content: 'Darla, please make a quote for Pat: Website refresh $3,500.', recipient: 'pat@rivera.test', items: [{ description: 'Website refresh', qty: 1, unit_price: 3500 }] };
+  };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal(problems.length, 2); assert.match(problems[1], /request to Darla/);
+    assert.equal((await pg.query('SELECT content FROM legacy_owner_documents')).rows[0].content, 'A refresh of your website, built from the pages you have today.');
+  } finally { await pg.close(); }
+});
+
+test('wording checks catch notes to Darla but not a customer request, whatever the case of a ledger line', async () => {
+  const { contentProblem } = await import('../lib/owner-email-intake.js');
+  assert.match(contentProblem({ kind: 'quote', content: 'Please make a quote for the website.' }), /request to Darla/);
+  assert.match(contentProblem({ kind: 'letter', content: 'Darla, write this up.' }), /request to Darla/);
+  assert.equal(contentProblem({ kind: 'letter', content: 'Please send the signed agreement by Friday.' }), '');
+  assert.match(contentProblem({ kind: 'quote', content: 'Website refresh: $3,500.', items: [{ description: 'website refresh', qty: 1, unit_price: 3500 }] }), /line items/);
+});
+
+test('a quote with no priced lines keeps his terms, end date and payment wording in the document', () => {
+  const email = 'Quote Pat for a website refresh, price to follow. Valid until 2030-01-15. 50% deposit to start. Pay by bank transfer.';
+  const { request } = groundRequest({ kind: 'quote', title: 'Website refresh', content: 'A refresh of your website.', fields: { terms: ['50% deposit to start.'], until: '2030-01-15', payment: 'pay by bank transfer.', tax: '40', client: { name: 'Pat' } } }, email);
+  assert.equal(request.content, 'A refresh of your website.\n\n50% deposit to start.\nThis quote is valid through 2030-01-15.\nPay by bank transfer.');
+  assert.equal(request.fields.client.name, 'Pat', 'names are kept as written');
+  assert.equal(request.fields.tax, undefined, 'a tax figure he did not give is dropped');
+});
