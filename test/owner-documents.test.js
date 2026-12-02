@@ -766,10 +766,10 @@ test('the workspace form refuses misplaced details, keeps one draft per form, an
   } finally { await pg.close(); }
 });
 
-test('a failed claim on one owner address releases the others, so a retry emails both', async () => {
+test('a failed claim sends nothing and marks no address, so a retry emails both', async () => {
  const pg = new PGlite(); const real = drizzle(pg); const sent = []; let appends = 0; let breakOnce = true;
  const text = query => (query?.queryChunks || []).map(chunk => Array.isArray(chunk?.value) ? chunk.value.join('') : '').join('');
- const db = new Proxy(real, { get: (target, prop) => prop === 'execute' ? async query => { if (/array_append\(notified_to/.test(text(query)) && ++appends === 2 && breakOnce) { breakOnce = false; throw new Error('db hiccup'); } return target.execute(query); } : target[prop] });
+ const db = new Proxy(real, { get: (target, prop) => prop === 'execute' ? async query => { if (/notified_to \|\|/.test(text(query)) && ++appends === 1 && breakOnce) { breakOnce = false; throw new Error('db hiccup'); } return target.execute(query); } : target[prop] });
  const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
  try {
   const verified = await (await handlers.owner(req({ call: { call_id: 'call-claim', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();

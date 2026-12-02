@@ -11,7 +11,7 @@ const base = { OWNER_NOTIFY_WEBHOOK_URL: 'https://hooks.example.test/zap' };
 test('with a Resend key, one email goes to every listed owner address from darla@, with the PDF by URL', async () => {
   const { calls, fetcher } = recorder();
   const mail = createOwnerMailer({ env: { ...base, RESEND_API_KEY: 're_test' }, fetcher });
-  await mail({ to: ['a@one.test', 'b@two.test'], subject: 'Draft', body: 'Hello', replyTo: 'darla@legacyai.space', attachment: { url: 'https://site.test/doc.pdf', filename: 'Quote.pdf' } });
+  await mail({ to: ['a@one.test', 'b@two.test'], subject: 'Draft', body: 'Hello', idempotencyKey: 'draft-notice:1', replyTo: 'darla@legacyai.space', attachment: { url: 'https://site.test/doc.pdf', filename: 'Quote.pdf' } });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://api.resend.com/emails');
   assert.deepEqual(calls[0].body.to, ['a@one.test', 'b@two.test']);
@@ -39,4 +39,15 @@ test('a caller key keeps the idempotency key stable when links change, and a 409
   await createOwnerMailer({ env, fetcher: second.fetcher })({ to: 'a@one.test', subject: 'S', body: 'link ?exp=2', idempotencyKey: 'draft-notice:x:v1' });
   assert.equal(first.calls[0].init.headers['Idempotency-Key'], second.calls[0].init.headers['Idempotency-Key']);
   assert.equal(second.calls.length, 1, 'no webhook resend after a 409');
+});
+
+test('without a caller key no idempotency key is sent, and a send still in progress at Resend is not resent through Zapier', async () => {
+  const env = { ...base, RESEND_API_KEY: 're_test' };
+  const plain = recorder();
+  await createOwnerMailer({ env, fetcher: plain.fetcher })({ to: 'a@one.test', subject: 'S', body: 'B' });
+  assert.equal(plain.calls[0].init.headers['Idempotency-Key'], undefined);
+  const calls = [];
+  const busy = async (url, init) => { calls.push(url); return new Response(JSON.stringify({ name: 'concurrent_idempotent_requests' }), { status: 409 }); };
+  await assert.rejects(createOwnerMailer({ env, fetcher: busy })({ to: 'a@one.test', subject: 'S', body: 'B', idempotencyKey: 'k' }), /still sending/);
+  assert.deepEqual(calls, ['https://api.resend.com/emails']);
 });
