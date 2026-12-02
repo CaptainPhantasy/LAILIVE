@@ -30,6 +30,7 @@
 .pay-muted{color:var(--pay-muted);font-size:14px}
 .pay-live{min-height:1.5em;margin:16px 0 0;font-weight:600}
 .pay-live:empty{margin:0}
+.pay-actions[hidden]{display:none}
 .pay-live.pay-good{color:var(--pay-good)}.pay-live.pay-bad{color:var(--pay-bad)}
 .pay-checklink{margin:12px 0 0}.pay-checklink:empty{display:none}
 .pay-side{border-left:1px solid var(--pay-line);padding-left:24px}
@@ -52,6 +53,6 @@
 @keyframes pay-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.pay *,.pay{animation:none!important;transition:none!important}}
 /* Tablet: steps and status stack; the three steps stay side by side. */
-@media (max-width:1024px){.pay-grid{grid-template-columns:1fr}.pay-side{border-left:0;border-top:1px solid var(--pay-line);padding:20px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:0 28px}.pay-side h3,.pay-log{grid-column:2}.pay-side h3{grid-row:1}.pay-log{grid-row:2 / span 2}}
+@media (max-width:1024px){.pay-grid{grid-template-columns:1fr}.pay-side{border-left:0;border-top:1px solid var(--pay-line);padding:20px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:0 28px;align-items:start}}
 /* Phone: one column, steps as a vertical list, full-width actions. */
 @media (max-width:600px){.pay-flow{grid-template-columns:1fr;gap:8px}.pay-flow li{display:grid;grid-template-columns:22px 1fr;column-gap:8px;border-top:0;border-left:2px solid var(--pay-line);padding:2px 0 2px 10px}.pay[data-state="saved"] .pay-flow li:nth-child(1),.pay[data-state="failed"] .pay-flow li:nth-child(1),.pay[data-state="tested"] .pay-flow li:nth-child(-n+2),.pay[data-state="on"] .pay-flow li{border-left-color:var(--pay-good)}.pay-flow li::before{grid-row:span 2;margin:2px 0 0}.pay-actions{flex-direction:column}.pay-actions button{width:100%}.pay-side{display:block}.pay-log li{flex-direction:column;gap:2px}}

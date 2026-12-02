@@ -41,6 +41,7 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
   const check = el('button', { type: 'button', text: 'Make a $1 test payment' });
   const remove = el('button', { type: 'button', class: 'pay-danger', text: 'Remove key' });
   const checkOut = el('p', { class: 'pay-checklink' });
+  const stateRow = el('div', { class: 'pay-actions' }, on, off, check, remove);
   let busy = false;
 
   async function call(body, waiting, done = '') {
@@ -71,6 +72,7 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
     on.hidden = state !== 'tested'; off.hidden = state !== 'on';
     check.hidden = !(state === 'on' && root.dataset.mode === 'test');
     save.textContent = hasKey ? 'Replace key and test' : 'Save and test';
+    stateRow.hidden = ![on, off, check, remove].some(button => !button.hidden);
   }
   function render(data) {
     const [label, tone] = STATES[data.state] || STATES.none;
@@ -116,7 +118,7 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
     el('label', { for: keyInput.id, text: 'Stripe secret or restricted key' }),
     el('div', { class: 'pay-keyrow' }, keyInput, show),
     el('p', { class: 'pay-muted', text: 'Best: a restricted key with Payment Links, Prices, Products and Webhook Endpoints set to Write. Find it in Stripe under Developers, then API keys. It is stored encrypted and never shown again.' }),
-    el('div', { class: 'pay-actions' }, save, test, remove));
+    el('div', { class: 'pay-actions' }, save, test));
   test.addEventListener('click', () => call({ action: 'test' }, 'Testing the key with Stripe…'));
   on.addEventListener('click', () => call({ action: 'enable' }, 'Registering payment notices with Stripe…', 'Payments are on. New invoices carry a pay link, and LAILIVE hears each payment.'));
   off.addEventListener('click', () => call({ action: 'disable' }, 'Switching payments off…', 'Payments are off. New invoices go out without a pay link.'));
@@ -140,9 +142,9 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
           el('li', {}, el('b', { text: 'Test it' }), el('span', { text: 'LAILIVE asks Stripe what the key may do.' })),
           el('li', {}, el('b', { text: 'Switch on' }), el('span', { text: 'LAILIVE registers its own payment notices.' }))),
         form,
-        el('div', { class: 'pay-actions' }, on, off, check),
+        stateRow,
         checkOut,
         live),
-      el('div', { class: 'pay-side' }, facts, checks, el('h3', { text: 'Recent changes' }), log)));
+      el('div', { class: 'pay-side' }, el('div', { class: 'pay-status' }, facts, checks), el('div', { class: 'pay-history' }, el('h3', { text: 'Recent changes' }), log))));
   call(null, 'Loading payment settings…');
 }
