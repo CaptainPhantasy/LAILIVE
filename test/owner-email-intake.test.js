@@ -199,6 +199,7 @@ test('a quote with no priced lines keeps his terms, end date and payment wording
 test('a letter greeting he did not write is dropped so the letter uses its own', () => {
   const { request } = groundRequest({ kind: 'letter', title: 'Launch', content: 'Hello.', fields: { salutation: 'Dear Douglas Talley,', client: { name: 'Douglas Talley' } } }, 'Write a letter to Douglas Talley about the launch.');
   assert.equal(request.fields.salutation, undefined);
+  assert.equal(groundRequest({ kind: 'letter', title: 'L', content: 'x', fields: { subject: 'Your line goes live on December 8.' } }, 'x').request.fields.subject, 'Your line goes live on December 8');
   const kept = groundRequest({ kind: 'letter', title: 'Launch', content: 'Hello.', fields: { salutation: 'Hi Doug,' } }, 'Start it with Hi Doug, then say hello.');
   assert.equal(kept.request.fields.salutation, 'Hi Doug,');
 });
