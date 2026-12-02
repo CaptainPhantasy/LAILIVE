@@ -12,7 +12,7 @@
 .pay-flow li{counter-increment:step;border-top:2px solid var(--pay-line);padding-top:10px;font-size:14px;line-height:1.4}
 .pay-flow li::before{content:counter(step);display:block;font:600 12px/1 ui-monospace,monospace;color:var(--pay-muted);margin-bottom:6px}
 .pay-flow b{display:block}.pay-flow span{color:var(--pay-muted)}
-.pay[data-state="saved"] .pay-flow li:nth-child(1),.pay[data-state="failed"] .pay-flow li:nth-child(1),.pay[data-state="tested"] .pay-flow li:nth-child(-n+2),.pay[data-state="on"] .pay-flow li{border-top-color:var(--pay-good)}
+.pay[data-state="saved"] .pay-flow li:nth-child(1),.pay[data-state="failed"] .pay-flow li:nth-child(1),.pay[data-state="tested"] .pay-flow li:nth-child(-n+2),.pay[data-state="on"] .pay-flow li,.pay[data-state="paused"] .pay-flow li:nth-child(-n+2){border-top-color:var(--pay-good)}
 .pay-form label{font-weight:600}
 .pay-keyrow{display:flex;gap:8px;margin:6px 0}
 .pay-keyrow input{flex:1;min-width:0;font:15px/1.4 ui-monospace,monospace;padding:12px 14px;border:1px solid #b6b8ab;background:#fff;color:inherit;border-radius:4px;transition:border-color 180ms var(--pay-ease),box-shadow 180ms var(--pay-ease)}

@@ -8,6 +8,7 @@ const STATES = {
   failed: ['Test did not pass', 'bad'],
   tested: ['Ready to switch on', 'ready'],
   on: ['On', 'good'],
+  paused: ['Off for new invoices', 'idle'],
   reenter: ['Enter the key again', 'bad'],
   environment: ['Set by the server', 'good'],
 };
@@ -67,9 +68,9 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
     }
   }
   function sync(state) {
-    const hasKey = ['saved', 'failed', 'tested', 'on'].includes(state);
+    const hasKey = ['saved', 'failed', 'tested', 'on', 'paused'].includes(state);
     test.hidden = !hasKey; remove.hidden = !hasKey;
-    on.hidden = state !== 'tested'; off.hidden = state !== 'on';
+    on.hidden = !['tested', 'paused'].includes(state); off.hidden = state !== 'on';
     check.hidden = !(state === 'on' && root.dataset.mode === 'test');
     save.textContent = hasKey ? 'Replace key and test' : 'Save and test';
     stateRow.hidden = ![on, off, check, remove].some(button => !button.hidden);
@@ -121,7 +122,7 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
     el('div', { class: 'pay-actions' }, save, test));
   test.addEventListener('click', () => call({ action: 'test' }, 'Testing the key with Stripe…'));
   on.addEventListener('click', () => call({ action: 'enable' }, 'Registering payment notices with Stripe…', 'Payments are on. New invoices carry a pay link, and LAILIVE hears each payment.'));
-  off.addEventListener('click', () => call({ action: 'disable' }, 'Switching payments off…', 'Payments are off. New invoices go out without a pay link.'));
+  off.addEventListener('click', () => call({ action: 'disable' }, 'Switching payments off…', 'Payments are off for new invoices. Invoices already sent can still be paid, and those payments are still recorded.'));
   check.addEventListener('click', () => call({ action: 'test_link' }, 'Making a $1 test payment link…'));
   remove.addEventListener('click', () => { if (confirmRemove()) call({ action: 'remove' }, 'Removing the key…', 'The key is removed. Its ending stays in the log.'); });
   let armed = false, armTimer;

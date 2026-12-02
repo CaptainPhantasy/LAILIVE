@@ -13,14 +13,17 @@ const WHSEC = 'whsec_fixturesigningsecret'; // steward:allow (fixture)
 const ok = async () => true;
 const denied = async () => { throw Object.assign(new Error('Sign in to the owner workspace.'), { status: 401 }); };
 
-function fakeStripe({ refuse = {} } = {}) {
+function fakeStripe({ refuse = {}, revoked = null } = {}) {
   const calls = [];
   const fetcher = async (url, init) => {
     const path = url.replace('https://api.stripe.com/v1', '');
     calls.push({ path, method: init.method, auth: init.headers.Authorization, body: new URLSearchParams(init.body || '') });
     for (const [prefix, status] of Object.entries(refuse)) if (path.startsWith(prefix)) return Response.json({ error: { message: 'The provided key does not have the required permissions' } }, { status });
-    if (init.method === 'GET') return Response.json({ object: 'list', data: [] });
+    if (revoked && init.headers.Authorization === `Bearer ${revoked}`) return Response.json({ error: { message: 'Invalid API Key provided' } }, { status: 401 });
+    // An empty create request: the key may write, the parameters are missing.
+    if (init.method === 'POST' && !init.body) return Response.json({ error: { type: 'invalid_request_error', message: 'Missing required param: x.' } }, { status: 400 });
     if (path === '/webhook_endpoints' && init.method === 'POST') return Response.json({ id: 'we_TEST1', secret: WHSEC });
+    if (/^\/payment_links\/plink_/.test(path)) return Response.json({ id: path.split('/').pop(), active: false });
     if (path.startsWith('/webhook_endpoints/') && init.method === 'DELETE') return Response.json({ id: 'we_TEST1', deleted: true });
     if (path === '/prices') return Response.json({ id: 'price_T1' });
     if (path === '/payment_links') return Response.json({ id: 'plink_CHECK1', url: 'https://buy.stripe.com/test_check' });
@@ -64,7 +67,7 @@ test('adding a key tests it at once and reports in plain words; the key never co
     assert.equal(body.mode, 'test');
     assert.equal(body.result.passed, true);
     assert.match(body.result.summary, /Connected to Stripe in test mode/);
-    assert.ok(stripe.calls.every(call => call.auth === `Bearer ${KEY}` && call.method === 'GET'), 'the test only reads');
+    assert.ok(stripe.calls.every(call => call.auth === `Bearer ${KEY}` && call.method === 'POST' && [...call.body.keys()].length === 0), 'the test sends only empty create requests, so nothing is created');
     const view = JSON.stringify(await (await handler(get())).json());
     assert.ok(!view.includes(KEY), 'the full key is never sent back');
     const stored = (await pg.query('SELECT secret_sealed FROM legacy_payment_settings')).rows[0].secret_sealed;
@@ -91,21 +94,25 @@ test('switching on registers the webhook itself; LAILIVE then uses these setting
     await handler(post({ action: 'save', key: KEY }));
     const on = await (await handler(post({ action: 'enable' }))).json();
     assert.equal(on.state, 'on');
-    const create = stripe.calls.find(call => call.path === '/webhook_endpoints' && call.method === 'POST');
+    const create = stripe.calls.find(call => call.path === '/webhook_endpoints' && call.method === 'POST' && call.body.get('url'));
     assert.equal(create.body.get('url'), 'https://legacyai.space/api/stripe/webhook');
     assert.deepEqual(create.body.getAll('enabled_events[0]').concat(create.body.getAll('enabled_events[1]')), ['checkout.session.completed', 'checkout.session.async_payment_succeeded']);
     assert.ok(!JSON.stringify(on).includes(WHSEC), 'the signing secret is never sent back');
     const config = await loadStripeConfig(db, env);
-    assert.deepEqual(config, { secretKey: KEY, webhookSecret: WHSEC, mode: 'test', source: 'settings' });
+    assert.deepEqual(config, { secretKey: KEY, webhookSecret: WHSEC, mode: 'test', source: 'settings', creating: true });
     // Under a changed server secret the panel asks for the key again.
     const other = { ...env, RECEPTIONIST_SESSION_SECRET: 'a-changed-secret-of-24-characters' };
     const reenter = createPaymentSettingsHandler({ getDb: () => db, requireAuth: ok, env: other, fetcher: stripe.fetcher });
     assert.equal((await (await reenter(get())).json()).state, 'reenter');
-    // Switching off closes the webhook in Stripe.
+    // Switching off stops new links but keeps payment notices for invoices already sent.
     const off = await (await handler(post({ action: 'disable' }))).json();
-    assert.equal(off.state, 'tested');
-    assert.ok(stripe.calls.some(call => call.path === '/webhook_endpoints/we_TEST1' && call.method === 'DELETE'));
-    assert.equal(await loadStripeConfig(db, env), null);
+    assert.equal(off.state, 'paused');
+    assert.ok(!stripe.calls.some(call => call.method === 'DELETE'), 'the webhook stays');
+    assert.equal((await loadStripeConfig(db, env)).creating, false);
+    // Switching back on reuses the same webhook.
+    const before = stripe.calls.length;
+    assert.equal((await (await handler(post({ action: 'enable' }))).json()).state, 'on');
+    assert.equal(stripe.calls.length, before, 'no second webhook');
   } finally { await pg.close(); }
 });
 
@@ -167,5 +174,40 @@ test('an invoice approved after switching on gets its pay link from the panel se
     assert.equal((await docs.document(new Request(link, { method: 'POST', body: approve }))).status, 303);
     assert.ok(used.length === 2 && used.every(auth => auth === `Bearer ${KEY}`), 'the panel key made the link');
     assert.match(sent.at(-1).body, /https:\/\/buy\.stripe\.com\/test_x/);
+  } finally { await pg.close(); }
+});
+
+test('once the panel is used, environment keys never silently take over', async () => {
+  const { pg, db, handler } = await setup();
+  const withEnv = { ...env, STRIPE_SECRET_KEY: 'rk_live_environmentkey123', STRIPE_WEBHOOK_SECRET: 'whsec_envsecret' }; // steward:allow (fixtures)
+  try {
+    assert.equal((await loadStripeConfig(db, withEnv)).source, 'environment', 'a deployment set up the older way keeps working');
+    await handler(post({ action: 'save', key: KEY }));
+    await handler(post({ action: 'remove' }));
+    assert.equal(await loadStripeConfig(db, withEnv), null);
+  } finally { await pg.close(); }
+});
+
+test('removing a key closes the pay links already sent with it; a revoked key can still be replaced', async () => {
+  const { pg, db, handler, stripe } = await setup({ revoked: KEY });
+  try {
+    // Stored while the key still worked.
+    const healthy = createPaymentSettingsHandler({ getDb: () => db, requireAuth: ok, env, fetcher: fakeStripe().fetcher });
+    await healthy(post({ action: 'save', key: KEY }));
+    await healthy(post({ action: 'enable' }));
+    await pg.query(`CREATE TABLE IF NOT EXISTS legacy_invoices (document uuid PRIMARY KEY, amount_cents integer NOT NULL, due_date date NOT NULL, status text NOT NULL DEFAULT 'open', stripe_link_id text, stripe_link_url text)`);
+    await pg.query(`INSERT INTO legacy_invoices VALUES ('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 5000, '2026-12-09', 'open', 'plink_OLD1', 'https://buy.stripe.com/old')`);
+    // The key is then revoked in Stripe; replacing it must still work.
+    const replaced = await (await handler(post({ action: 'save', key: 'rk_test_replacementkey99' }))).json(); // steward:allow (fixture)
+    assert.equal(replaced.keyHint, 'rk_test_…ey99');
+    assert.equal(replaced.state, 'tested');
+    assert.match(replaced.result.summary, /1 could not be closed because the old key no longer works/);
+    assert.ok(stripe.calls.some(call => call.method === 'DELETE' && call.auth === 'Bearer rk_test_replacementkey99'), 'the new key tried to remove the old notices');
+    // With a working key, remove closes the open links.
+    await pg.query(`UPDATE legacy_invoices SET stripe_link_url='https://buy.stripe.com/old'`);
+    const removed = await (await handler(post({ action: 'remove' }))).json();
+    assert.equal(removed.state, 'none');
+    assert.ok(stripe.calls.some(call => call.path === '/payment_links/plink_OLD1' && call.body.get('active') === 'false'));
+    assert.equal((await pg.query('SELECT stripe_link_url FROM legacy_invoices')).rows[0].stripe_link_url, null);
   } finally { await pg.close(); }
 });
