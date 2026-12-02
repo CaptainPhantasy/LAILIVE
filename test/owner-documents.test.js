@@ -692,3 +692,33 @@ test('clearing line items and approving without saving is refused', async () => 
   assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
  } finally { await pg.close(); }
 });
+
+test('the workspace form saves the same draft the phone does, for the owner only', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  let signedIn = false;
+  const requireOwner = async () => { if (!signedIn) throw Object.assign(new Error('Sign in'), { status: 401 }); return { subject: 'owner' }; };
+  const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value), requireOwner });
+  const url = 'https://legacyai.space/api/owner/new-document';
+  try {
+    const anonymous = await handlers.create(new Request(url));
+    assert.equal(anonymous.status, 303);
+    assert.match(anonymous.headers.get('location'), /\/owner\/$/);
+    signedIn = true;
+    assert.match(await (await handlers.create(new Request(url))).text(), /Save draft and open review/);
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ kind: 'invoice', title: 'Receptionist setup', recipient: 'Customer@Example.test', content: 'Setup and test calls as quoted.', f_client_name: 'Pat Rivera', f_client_company: 'Rivera Properties', f_paid: '250', f_payment: 'Check to Legacy AI LLC.' })) form.set(key, value);
+    for (const [d, q, u, p] of [['Receptionist setup', '1', '', '640'], ['Test calls', '2', 'hr', '95'], ['', '', '', '']]) { form.append('item_description', d); form.append('item_detail', ''); form.append('item_qty', q); form.append('item_unit', u); form.append('item_unit_price', p); }
+    const saved = await handlers.create(new Request(url, { method: 'POST', body: form, headers: { origin: 'https://legacyai.space' } }));
+    assert.equal(saved.status, 303);
+    assert.match(saved.headers.get('location'), /\/api\/frontdesk\/document\?token=/);
+    const row = (await pg.query('SELECT kind,title,recipient,items,fields,status FROM legacy_owner_documents')).rows[0];
+    assert.equal(row.kind, 'invoice'); assert.equal(row.status, 'draft'); assert.equal(row.recipient, 'customer@example.test');
+    assert.equal(row.items.length, 2); assert.equal(row.items[1].unit, 'hr');
+    assert.deepEqual(row.fields.client, { name: 'Pat Rivera', company: 'Rivera Properties' });
+    assert.equal(row.fields.paid, '250');
+    assert.equal(sent.length, OWNER_ADDRESSES.length, 'each owner address gets the review link');
+    assert.ok(sent.every(message => message.attachment?.url), 'with the draft PDF attached');
+    const crossSite = await handlers.create(new Request(url, { method: 'POST', body: form, headers: { origin: 'https://evil.example' } }));
+    assert.equal(crossSite.status, 403);
+  } finally { await pg.close(); }
+});
