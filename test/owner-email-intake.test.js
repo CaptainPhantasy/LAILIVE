@@ -224,3 +224,45 @@ test('a letter read without its customer is read again with that pointed out', a
     assert.deepEqual((await pg.query('SELECT fields FROM legacy_owner_documents')).rows[0].fields.client, { name: 'Pat Rivera', company: 'Rivera Properties' });
   } finally { await pg.close(); }
 });
+
+test('a question is answered by email: briefed when it needs current facts, direct when not, and The Board only when named', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [];
+  const box = mailbox(messages);
+  const readings = {
+    '<q1@g>': { kind: 'question', research: true, title: 'Mortgage rates', content: 'Where are thirty year mortgage rates this week?' },
+    '<q2@g>': { kind: 'question', research: false, title: 'Deposit math', content: 'What is a 50% deposit on $4,330?' },
+    '<q3@g>': { kind: 'board_request', title: 'Raise prices?', content: 'Should I raise my prices next year?' },
+    '<q4@g>': { kind: 'board_request', title: 'Hire?', content: 'Should I hire a second technician?' },
+  };
+  let current;
+  const extract = async () => readings[current];
+  const briefs = []; const answers = []; const boards = [];
+  const research = async args => { briefs.push(args); return { text: '<script>First, rates eased.</script>\n\nSOURCES\nThe sources section begins.\nhttps://news.test/a', abstained: false }; };
+  const answer = async question => { answers.push(question); return 'It is $2,165.'; };
+  const generateBoard = async question => { boards.push(question); return `Analysis of ${question}`; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, research, answer, generateBoard, log: () => {} });
+  const ask = async (uid, messageId, subject, text) => {
+    current = messageId;
+    messages.push({ uid, from: { address: OWNER }, subject, messageId, date: new Date().toISOString(), source: signed(OWNER), text });
+    return (await (await intake(hook())).json()).outcomes;
+  };
+  try {
+    assert.deepEqual(await ask(1, '<q1@g>', 'Mortgage rates', 'DEPTH: short. Where are thirty year mortgage rates this week? No links.'), ['briefed']);
+    assert.deepEqual(briefs, [{ topic: 'Where are thirty year mortgage rates this week?', depth: 'short', noSources: true }]);
+    assert.equal(sent.at(-1).subject, 'Research brief: Mortgage rates');
+    assert.match(sent.at(-1).body, /^<script>/);
+    assert.deepEqual(await ask(2, '<q2@g>', 'Quick math', 'What is a 50% deposit on $4,330?'), ['answered']);
+    assert.deepEqual(answers, ['What is a 50% deposit on $4,330?']);
+    assert.equal(sent.at(-1).subject, 'Re: Deposit math'); assert.equal(sent.at(-1).body, 'It is $2,165.');
+    // Read as a Board request, but the email never asks for The Board.
+    assert.deepEqual(await ask(3, '<q3@g>', 'Pricing', 'Should I raise my prices next year?'), ['briefed']);
+    assert.equal(boards.length, 0);
+    assert.deepEqual(await ask(4, '<q4@g>', 'Hiring', 'Ask The Board: should I hire a second technician?'), ['drafted']);
+    assert.deepEqual(boards, ['Should I hire a second technician?']);
+    assert.equal((await pg.query("SELECT count(*)::int AS n FROM legacy_owner_documents")).rows[0].n, 1, 'only the Board memo is saved as a document');
+    assert.ok(sent.every(m => [].concat(m.to).every(to => OWNER_ADDRESSES.map(a => a.toLowerCase()).includes(String(to).toLowerCase()))), 'answers go only to the owner');
+  } finally { await pg.close(); }
+});
