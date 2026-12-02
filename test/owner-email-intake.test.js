@@ -121,7 +121,7 @@ test('a reply with changes edits the draft, and a Board memo request is answered
   const extract = async () => kind === 'letter'
     ? { kind: 'letter', title: 'Thank you', content: 'Thank you for the visit on Monday.', recipient: 'sam@lee.test', fields: { client: { name: 'Sam Lee' } } }
     : { kind: 'board_request', title: 'Hire a second tech?', content: 'Should I hire a second technician this winter?' };
-  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, generateBoard: async question => `Analysis of: ${question}`, log: () => {} });
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, generateBoard: async question => `Analysis of: ${question} \u2014 break-even \u2248 20 clients \u2192 pilot`, log: () => {} });
   try {
     await intake(hook());
     const doc = (await pg.query('SELECT id,version FROM legacy_owner_documents')).rows[0];
@@ -136,7 +136,7 @@ test('a reply with changes edits the draft, and a Board memo request is answered
     messages.push({ uid: 3, from: { address: OWNER }, subject: 'Board question', messageId: '<b1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Board: should I hire a second technician this winter?' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
     const board = (await pg.query("SELECT content,recipient FROM legacy_owner_documents WHERE kind='board_request'")).rows[0];
-    assert.match(board.content, /Board analysis:\nAnalysis of: Should I hire/); assert.equal(board.recipient, '');
+    assert.match(board.content, /Board analysis:\nAnalysis of: Should I hire/); assert.match(board.content, /\u2014 break-even about 20 clients -> pilot/); assert.equal(board.recipient, '');
   } finally { await pg.close(); }
 });
 
