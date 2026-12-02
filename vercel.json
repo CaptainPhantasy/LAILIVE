@@ -20,7 +20,8 @@
       "maxDuration": 60
     },
     "api/owner/*.js": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "lib/stationery/**"
     },
     "api/receptionist.js": {
       "maxDuration": 60
