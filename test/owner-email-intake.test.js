@@ -6,7 +6,7 @@ import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest } from '../lib/owner-email-intake.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
-const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com' }; // steward:allow
+const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com', CRON_SECRET: 'cron-secret' }; // steward:allow
 const OWNER = 'douglastalley1977@gmail.com';
 const signed = (from, domain = from.split('@')[1]) => `Authentication-Results: mx1.hostinger.com;\r\n dkim=pass header.d=${domain} header.s=20230601;\r\n spf=pass smtp.mailfrom=${from};\r\n dmarc=pass (p=NONE) header.from=${domain}\r\nFrom: Douglas <${from}>\r\nSubject: x\r\n\r\nbody`;
 
@@ -83,7 +83,8 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     assert.equal(row.length, 1, 'only the verified owner email made a draft');
     assert.equal(row[0].kind, 'quote'); assert.equal(row[0].status, 'draft'); assert.equal(row[0].items.length, 2);
     const notices = sent.filter(m => m.subject.startsWith('Draft for approval'));
-    assert.equal(notices.length, OWNER_ADDRESSES.length);
+    assert.equal(notices.length, 1, 'one review email to both owner addresses');
+    assert.deepEqual(notices[0].to, OWNER_ADDRESSES);
     assert.ok(notices.every(m => m.replyTo === 'darla@legacyai.space' && m.subject.includes(`[Draft ${row[0].id.slice(0, 8)} v1]`) && /Reply APPROVE to email it to pat@rivera\.test/.test(m.body) && m.attachment?.url));
     assert.ok(sent.some(m => m.subject === 'Darla ignored an unverified request'));
     assert.ok(!sent.some(m => m.to === 'pat@rivera.test' || m.to === 'stranger@example.test'));
@@ -154,7 +155,10 @@ test('a failed read is retried on a later delivery, then reported after the thir
     assert.deepEqual((await (await intake(hook())).json()).outcomes, [], 'a fresh claim is not taken twice');
     await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
     down = false;
-    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    // The scheduled sweep retries it with no new mail; it needs the cron secret, not the webhook's.
+    const sweep = secret => new Request('https://legacyai.space/api/frontdesk/intake', { headers: { Authorization: `Bearer ${secret}` } });
+    assert.equal((await intake(sweep('hook-secret'))).status, 401);
+    assert.deepEqual((await (await intake(sweep('cron-secret'))).json()).outcomes, ['drafted']);
     assert.equal(sent.filter(m => m.subject.startsWith('Darla could not finish')).length, 0, 'no failure notice for a retried read');
   } finally { await pg.close(); }
 });
@@ -193,4 +197,12 @@ test('a quote with no priced lines keeps his terms, end date and payment wording
   assert.equal(request.content, 'A refresh of your website.\n\n50% deposit to start.\nThis quote is valid through 2030-01-15.\nPay by bank transfer.');
   assert.equal(request.fields.client.name, 'Pat', 'names are kept as written');
   assert.equal(request.fields.tax, undefined, 'a tax figure he did not give is dropped');
+});
+
+test('a letter greeting he did not write is dropped so the letter uses its own', () => {
+  const { request } = groundRequest({ kind: 'letter', title: 'Launch', content: 'Hello.', fields: { salutation: 'Dear Douglas Talley,', client: { name: 'Douglas Talley' } } }, 'Write a letter to Douglas Talley about the launch.');
+  assert.equal(request.fields.salutation, undefined);
+  assert.equal(groundRequest({ kind: 'letter', title: 'L', content: 'x', fields: { subject: 'Your line goes live on December 8.' } }, 'x').request.fields.subject, 'Your line goes live on December 8');
+  const kept = groundRequest({ kind: 'letter', title: 'Launch', content: 'Hello.', fields: { salutation: 'Hi Doug,' } }, 'Start it with Hi Doug, then say hello.');
+  assert.equal(kept.request.fields.salutation, 'Hi Doug,');
 });

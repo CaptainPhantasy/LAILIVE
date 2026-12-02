@@ -55,7 +55,8 @@ test('the chase notifies owners once per week and stops when the invoice is paid
     await handler(post({ action: 'register', document_id: docId, amount_cents: 10000, due_date: due }));
     const first = await (await handler(post({ action: 'chase' }))).json();
     assert.equal(first.pending, 1);
-    assert.equal(sent.length, OWNER_ADDRESSES.length);
+    assert.equal(sent.length, 1, 'one email to both owner addresses');
+    assert.deepEqual(sent[0].to, OWNER_ADDRESSES);
     assert.match(sent[0].body, /Nothing was sent to a customer/);
     assert.ok(!sent.some(message => message.to === 'customer@example.com'));
     assert.equal((await (await handler(post({ action: 'chase' }))).json()).pending, 0);
