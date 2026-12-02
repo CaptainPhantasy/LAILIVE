@@ -6,7 +6,7 @@ import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest } from '../lib/owner-email-intake.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
-const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com' }; // steward:allow
+const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com', CRON_SECRET: 'cron-secret' }; // steward:allow
 const OWNER = 'douglastalley1977@gmail.com';
 const signed = (from, domain = from.split('@')[1]) => `Authentication-Results: mx1.hostinger.com;\r\n dkim=pass header.d=${domain} header.s=20230601;\r\n spf=pass smtp.mailfrom=${from};\r\n dmarc=pass (p=NONE) header.from=${domain}\r\nFrom: Douglas <${from}>\r\nSubject: x\r\n\r\nbody`;
 
@@ -155,7 +155,10 @@ test('a failed read is retried on a later delivery, then reported after the thir
     assert.deepEqual((await (await intake(hook())).json()).outcomes, [], 'a fresh claim is not taken twice');
     await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
     down = false;
-    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    // The scheduled sweep retries it with no new mail; it needs the cron secret, not the webhook's.
+    const sweep = secret => new Request('https://legacyai.space/api/frontdesk/intake', { headers: { Authorization: `Bearer ${secret}` } });
+    assert.equal((await intake(sweep('hook-secret'))).status, 401);
+    assert.deepEqual((await (await intake(sweep('cron-secret'))).json()).outcomes, ['drafted']);
     assert.equal(sent.filter(m => m.subject.startsWith('Darla could not finish')).length, 0, 'no failure notice for a retried read');
   } finally { await pg.close(); }
 });

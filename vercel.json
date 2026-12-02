@@ -156,6 +156,10 @@
     {
       "path": "/api/owner/seasonal",
       "schedule": "29 12 * * *"
+    },
+    {
+      "path": "/api/frontdesk/intake",
+      "schedule": "*/10 * * * *"
     }
   ]
 }
