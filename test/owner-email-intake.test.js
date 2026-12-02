@@ -158,3 +158,23 @@ test('a failed read is retried on a later delivery, then reported after the thir
     assert.equal(sent.filter(m => m.subject.startsWith('Darla could not finish')).length, 0, 'no failure notice for a retried read');
   } finally { await pg.close(); }
 });
+
+test('a reading that copies the request into the document wording is read again once', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([{ uid: 4, from: { address: OWNER }, subject: 'Quote', messageId: '<q@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Darla, please make a quote for Pat at pat@rivera.test: website refresh $3,500.' }]);
+  const problems = [];
+  const extract = async (email, problem) => {
+    problems.push(problem || null);
+    return problem
+      ? { kind: 'quote', title: 'Website refresh', content: 'A refresh of your website, built from the pages you have today.', recipient: 'pat@rivera.test', items: [{ description: 'Website refresh', qty: 1, unit_price: 3500 }] }
+      : { kind: 'quote', title: 'Website refresh', content: 'Darla, please make a quote for Pat: Website refresh $3,500.', recipient: 'pat@rivera.test', items: [{ description: 'Website refresh', qty: 1, unit_price: 3500 }] };
+  };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal(problems.length, 2); assert.match(problems[1], /request to Darla/);
+    assert.equal((await pg.query('SELECT content FROM legacy_owner_documents')).rows[0].content, 'A refresh of your website, built from the pages you have today.');
+  } finally { await pg.close(); }
+});
