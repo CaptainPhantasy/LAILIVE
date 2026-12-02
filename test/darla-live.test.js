@@ -58,8 +58,12 @@ test('the owner mobile gets a keypad-only PIN step that hands digits to the serv
   for (const key of Object.keys(prompt)) assert.doesNotMatch(key, /^speech/, 'no speech settings, so keypad digits are never transcribed');
   assert.equal(prompt.max_digits, 12);
   const step = document.sections.main.find(verb => verb.switch).switch;
-  assert.equal(step.variable, 'prompt_result');
-  const dest = new URL(step.case.match_digits[0].transfer.dest);
+  // Only a PIN ended with # is submitted; * (even after partial digits), a timeout or silence goes to the receptionist.
+  assert.equal(step.variable, 'prompt_digit_terminator');
+  assert.deepEqual(Object.keys(step.case), ['#']);
+  assert.equal(step.default, undefined);
+  assert.equal(prompt.terminators, '#*');
+  const dest = new URL(step.case['#'][0].transfer.dest);
   assert.equal(dest.origin, 'https://legacyai.space');
   assert.equal(dest.pathname, '/api/frontdesk/owner');
   assert.equal(decodeURIComponent(dest.password), secret);
