@@ -27,6 +27,14 @@ test('leading decimals and fractions keep their meaning aloud', () => {
   assert.equal(linked, 'Rates eased and says so.');
 });
 
+test('a script cut off mid-sentence ends at its last whole sentence, and the announcement is not repeated', () => {
+  const retrieved = [{ url: 'https://a.test/one', title: 'A' }];
+  const cut = composeBrief({ text: '<script>First, prices fell. Next, demand rose. Because nearly nine in ten consumers', retrieved, noSources: false });
+  assert.match(cut, /^<script>\nFirst, prices fell\. Next, demand rose\.\n<\/script>/);
+  const announced = composeBrief({ text: '<script>First, prices fell. The sources section begins.</script>\n\nSOURCES\nhttps://a.test/one', retrieved, noSources: false });
+  assert.equal(announced, '<script>\nFirst, prices fell.\n</script>\n\nSOURCES\nThe sources section begins.\nA: https://a.test/one');
+});
+
 test('a repair is kept only when it is still the same script', () => {
   const draft = '<script>Sales grew 5% in 2024 across the whole region this year.</script>';
   assert.equal(repairKeeps(draft, '<script>Sales grew five percent in twenty twenty four across the whole region this year.</script>'), true);
