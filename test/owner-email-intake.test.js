@@ -6,7 +6,7 @@ import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest } from '../lib/owner-email-intake.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
-const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space' }; // steward:allow
+const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com' }; // steward:allow
 const OWNER = 'douglastalley1977@gmail.com';
 const signed = (from, domain = from.split('@')[1]) => `Authentication-Results: mx1.hostinger.com;\r\n dkim=pass header.d=${domain} header.s=20230601;\r\n spf=pass smtp.mailfrom=${from};\r\n dmarc=pass (p=NONE) header.from=${domain}\r\nFrom: Douglas <${from}>\r\nSubject: x\r\n\r\nbody`;
 
@@ -32,13 +32,17 @@ function mailbox(messages) {
 const hook = (secret = 'hook-secret') => new Request('https://legacyai.space/api/frontdesk/intake', { method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'message.received' }) });
 
 test('the receiving server must authenticate the owner domain in its own, topmost header', () => {
-  assert.equal(senderAuthenticated(signed(OWNER), OWNER).ok, true);
-  assert.equal(senderAuthenticated(signed(OWNER, 'evil.example'), OWNER).ok, false);
+  const trusted = { authserv: 'mx1.hostinger.com' };
+  assert.equal(senderAuthenticated(signed(OWNER), OWNER, trusted).ok, true);
+  assert.equal(senderAuthenticated(signed(OWNER, 'evil.example'), OWNER, trusted).ok, false);
   // A forged header below the receiving server's own one is ignored.
   const forged = `Authentication-Results: mx1.hostinger.com; dkim=none; spf=softfail; dmarc=fail header.from=gmail.com\r\n${signed(OWNER)}`;
-  assert.equal(senderAuthenticated(forged, OWNER).ok, false);
-  assert.equal(senderAuthenticated('From: x\r\n\r\nbody', OWNER).ok, false);
-  assert.equal(senderAuthenticated(signed(OWNER), OWNER, { authserv: 'mx9.other' }).ok, false);
+  assert.equal(senderAuthenticated(forged, OWNER, trusted).ok, false);
+  assert.equal(senderAuthenticated('From: x\r\n\r\nbody', OWNER, trusted).ok, false);
+  // Only a configured server counts, and only by its exact name.
+  assert.equal(senderAuthenticated(signed(OWNER), OWNER).ok, false);
+  assert.match(senderAuthenticated(signed(OWNER), OWNER).reason, /mx1\.hostinger\.com/);
+  assert.equal(senderAuthenticated(signed(OWNER).replace('mx1.hostinger.com;', 'mx1.hostinger.com.attacker.invalid;'), OWNER, trusted).ok, false);
 });
 
 test('approval is the first line alone, and a price must appear in the email', () => {
@@ -47,6 +51,9 @@ test('approval is the first line alone, and a price must appear in the email', (
   assert.equal(isApproval('approve but change the price to 500'), false);
   const { request, problems } = groundRequest({ kind: 'quote', title: 'Site', content: 'x', recipient: 'pat@rivera.test', items: [{ description: 'Website', qty: 1, unit_price: 3500 }] }, 'Quote Pat at pat@rivera.test for a website, $3,500.');
   assert.deepEqual(problems, []); assert.equal(request.items.length, 1);
+  assert.equal(groundRequest({ kind: 'quote', title: 'T', content: 'x', items: [{ description: 'Calls', qty: 1, unit_price: 95 }] }, 'calls $95.50').request.items, undefined, 'a decimal prefix is not the stated price');
+  const padded = groundRequest({ kind: 'quote', title: 'T', content: 'x', items: [{ description: 'Setup', qty: 99, unit_price: 640 }], fields: { tax: '40', client: { name: 'Pat', address: ['1 Main St'] }, until: '2030-01-01' } }, 'setup $640 for Pat');
+  assert.equal(padded.request.items, undefined); assert.equal(padded.request.fields.tax, undefined); assert.equal(padded.request.fields.until, undefined); assert.deepEqual(padded.request.fields.client, { name: 'Pat', address: [] });
   const invented = groundRequest({ kind: 'quote', title: 'Site', content: 'x', recipient: 'made@up.test', items: [{ description: 'Website', qty: 1, unit_price: 4200 }] }, 'Quote Pat for a website.');
   assert.equal(invented.request.items, undefined); assert.equal(invented.request.recipient, undefined);
   assert.equal(invented.problems.length, 2);
