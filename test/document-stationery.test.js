@@ -184,10 +184,10 @@ test('a Board memo prints its Markdown analysis as sections, for the owner, with
   assert.ok(!JSON.stringify(kit).match(/\*\*|`|##|Customer to be confirmed/));
 });
 
-test('a Board memo drops single-mark emphasis but keeps snake_case, bullets and maths', async () => {
+test('a Board memo drops single-mark emphasis but keeps snake_case, code, bullets and maths', async () => {
   const { boardMemoLayout } = await import('../lib/stationery/owner-documents.js');
-  const content = "Question:\nShould we offer *24-hour* cover?\n\nBoard analysis:\n## Recommendation\nNot whether clients *like* it, but whether they _pay_ for it.\n- Keep owner_notify and 2 * 3 = 6 as written.\n* Second point.";
+  const content = "Question:\nShould we offer *24-hour* cover?\n\nBoard analysis:\n## Recommendation\nNot whether clients *like* it, but whether they _pay_ for it.\nClients *pay*ing today and _owner_notify_ stay readable.\n- Keep owner_notify and 2 * 3 = 6 as written.\n- Search for `*invoice*` and `_private_` files.\n* Second point.";
   const layout = boardMemoLayout(content);
   assert.equal(layout.intro, 'Should we offer 24-hour cover?');
-  assert.deepEqual(layout.sections[0].body, ['Not whether clients like it, but whether they pay for it.', '- Keep owner_notify and 2 * 3 = 6 as written.', '- Second point.']);
+  assert.deepEqual(layout.sections[0].body, ['Not whether clients like it, but whether they pay for it.', 'Clients paying today and owner_notify stay readable.', '- Keep owner_notify and 2 * 3 = 6 as written.', '- Search for *invoice* and _private_ files.', '- Second point.']);
 });
