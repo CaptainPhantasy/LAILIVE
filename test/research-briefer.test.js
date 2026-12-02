@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createResearchBriefer, speakable, scriptProblems, numberToWords, briefDepth, wantsNoSources, composeBrief, retrievedResults } from '../lib/research-briefer.js';
+import { createResearchBriefer, speakable, scriptProblems, numberToWords, briefDepth, wantsNoSources, composeBrief, retrievedResults, repairKeeps } from '../lib/research-briefer.js';
 import { RESEARCH_BRIEFER_PROMPT } from '../lib/research-briefer-prompt.js';
 
 const gateway = Object.assign(model => ({ model }), { tools: { perplexitySearch: config => ({ type: 'provider', id: 'gateway.perplexity_search', config }) } });
@@ -14,6 +14,38 @@ test('numbers and symbols become spoken words; hyphenated words stay', () => {
   assert.match(out, /twenty twenty four/); assert.match(out, /three point five percent/); assert.match(out, /one thousand two hundred fifty dollars/);
   assert.match(out, /twelfth/); assert.match(out, /well-known/); assert.match(out, / and the /);
   assert.deepEqual(scriptProblems('Rates rose 3% (see https://x.test)'), ['digits', 'symbols', 'a web address']);
+});
+
+test('leading decimals and fractions keep their meaning aloud', () => {
+  assert.equal(speakable('Growth was .5%.'), 'Growth was zero point five percent.');
+  assert.equal(speakable('About 1/2 of buyers; 3/4 of them; 2/3; 1 1/2 cups; 5/16 inch; 24/7 support.'), 'About one half of buyers; three quarters of them; two thirds; one and one half cups; five sixteenths inch; twenty four seven support.');
+  assert.equal(speakable('$.50 each, $3 million'), 'zero dollars and fifty cents each, three million dollars');
+  assert.equal(speakable('a ratio of 12/25'), 'a ratio of twelve over twenty five');
+});
+
+test('a repair is kept only when it is still the same script', () => {
+  const draft = '<script>Sales grew 5% in 2024 across the whole region this year.</script>';
+  assert.equal(repairKeeps(draft, '<script>Sales grew five percent in twenty twenty four across the whole region this year.</script>'), true);
+  assert.equal(repairKeeps(draft, '<script>I could not retrieve current information on this topic.</script>'), false);
+  assert.equal(repairKeeps(draft, 'no tags at all'), false);
+  assert.equal(repairKeeps(draft, '<script>Sales grew.</script>'), false);
+});
+
+test('the digit repair is a copy edit with no search, and a refusing repair is not used', async () => {
+  const calls = [];
+  const generate = async options => {
+    calls.push(options);
+    if (options.tools) return { steps: [searchStep([{ url: 'https://news.test/a', title: 'News A' }])], text: '<script>First, rates hit 4.5% in 2026 across the country.</script>\n\nSOURCES\nhttps://news.test/a' };
+    return { text: '<script>I could not retrieve current information, so I cannot verify this.</script>' };
+  };
+  const result = await createResearchBriefer({ env: {}, generate, gateway, now, log: () => {} })({ topic: 'Rates' });
+  assert.equal(calls.length, 2);
+  assert.notEqual(calls[1].instructions, RESEARCH_BRIEFER_PROMPT);
+  assert.match(calls[1].instructions, /copy editor/);
+  assert.equal(calls[1].tools, undefined);
+  assert.match(calls[1].prompt, /4\.5% in 2026/);
+  assert.equal(result.abstained, false);
+  assert.match(result.text, /four point five percent in twenty twenty six across the country/);
 });
 
 test('depth and the no-sources ask are read from the email', () => {

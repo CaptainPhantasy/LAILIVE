@@ -266,3 +266,32 @@ test('a question is answered by email: briefed when it needs current facts, dire
     assert.ok(sent.every(m => [].concat(m.to).every(to => OWNER_ADDRESSES.map(a => a.toLowerCase()).includes(String(to).toLowerCase()))), 'answers go only to the owner');
   } finally { await pg.close(); }
 });
+
+test('a lost answer email is retried, and a corrected reading that is a question is answered', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  let failNext = true;
+  const mail = async value => { if (failNext && /^Re: /.test(value.subject)) { failNext = false; throw new Error('Resend 503'); } sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [];
+  const box = mailbox(messages);
+  const readings = [];
+  const extract = async (_email, problem) => readings.shift() ?? (problem ? { kind: 'question', research: false, title: 'Deposit', content: 'What deposit do I take?' } : null);
+  const answer = async () => 'Take half up front.';
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, research: async () => { throw new Error('not expected'); }, answer, log: () => {} });
+  const run = async () => (await (await intake(hook())).json()).outcomes;
+  try {
+    readings.push({ kind: 'question', research: false, title: 'Deposit math', content: 'What is half of $4,330?' });
+    messages.push({ uid: 1, from: { address: OWNER }, subject: 'Quick math', messageId: '<r1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'What is half of $4,330?' });
+    assert.deepEqual(await run(), ['retry'], 'a failed answer email leaves the email to be tried again');
+    await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '1 hour'");
+    readings.push({ kind: 'question', research: false, title: 'Deposit math', content: 'What is half of $4,330?' });
+    assert.deepEqual(await run(), ['answered']);
+    assert.equal(sent.filter(m => m.subject === 'Re: Deposit math').length, 1);
+    // First read as a letter with no customer; the corrected reading is a question.
+    readings.push({ kind: 'letter', title: 'Deposit', content: 'About deposits on large jobs.' });
+    messages.push({ uid: 2, from: { address: OWNER }, subject: 'Deposits', messageId: '<r2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'What deposit do I take on a big job?' });
+    assert.deepEqual(await run(), ['answered']);
+    const table = (await pg.query("SELECT to_regclass('legacy_owner_documents') AS t")).rows[0].t;
+    assert.ok(!table || (await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n === 0, 'nothing was saved as a document');
+  } finally { await pg.close(); }
+});
