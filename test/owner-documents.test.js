@@ -238,6 +238,12 @@ test('the SWAIG schema offers optional items while the prompt stays small and se
     assert.match(prompt, /list the confirmed line items exactly as Douglas stated them; never invent prices/);
     assert.match(prompt, /Invoices are MANUAL/);
     assert.ok(prompt.length < 700, `the dictated prompt stays minimal (${prompt.length} chars)`);
+    // Letters and the kit's document details are reachable from the phone.
+    assert.ok(tool.parameters.properties.kind.enum.includes('letter'));
+    assert.match(prompt, /letter/);
+    assert.equal(tool.parameters.properties.fields.type, 'object');
+    assert.ok(tool.parameters.properties.fields.properties.client);
+    assert.equal(items.items.properties.unit.type, 'string');
   } finally { await pg.close(); }
 });
 
@@ -317,7 +323,7 @@ test('approving a quote creates one contact and inquiry pair and reuses the cont
   } finally { await pg.close(); }
 });
 
-test('a prose-only invoice registers nothing; the review copy stays unbranded until delivery', async () => {
+test('a prose-only invoice registers nothing; the review copy is already the branded draft', async () => {
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
   try {
@@ -328,7 +334,9 @@ test('a prose-only invoice registers nothing; the review copy stays unbranded un
     await handlers.owner(req(draft, tool.web_hook_url, false));
     const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
     const reviewCopy = Buffer.from(await (await handlers.document(new Request(link + '&pdf=1'))).arrayBuffer());
-    assert.ok(reviewCopy.length < 5000, 'the draft PDF is the small Courier review copy');
+    // On Legacy AI's stationery the review copy is the branded draft page.
+    assert.equal(reviewCopy.subarray(0, 5).toString(), '%PDF-');
+    assert.ok(reviewCopy.length > 20000, 'the draft PDF is the branded review copy');
     const approve = new FormData(); approve.set('action', 'approve'); approve.set('version', '1'); approve.set('title', 'Service invoice'); approve.set('content', 'Labor and materials as discussed on the call.');
     assert.equal((await handlers.document(new Request(link, { method: 'POST', body: approve }))).status, 303);
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_invoices')).rows[0].n, 0, 'a prose-only invoice never fabricates an amount');
