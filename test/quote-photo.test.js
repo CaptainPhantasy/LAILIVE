@@ -155,3 +155,16 @@ test('a failed inquiry record never breaks the send', async () => {
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_inquiries')).rows[0].n, 0);
   } finally { await pg.close(); }
 });
+
+test('a quote the letterhead cannot print stays editable instead of being marked sent', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const handler = createQuotePhotoHandler({ getDb: () => db, mail: async message => { sent.push(message); return true; }, env, describe: failing });
+  try {
+    const created = await (await handler(upload({ mime: 'image/png', data: photo, filename: 'cjk.png' }))).json();
+    await handler(save(created.id, { quote: 'Replace the \u90e8\u4ef6 under the sink.', price: '120.00' }));
+    const response = await handler(sendQuote(created.id, 'customer@example.com'));
+    assert.match(await response.text(), /cannot be printed on the letterhead/);
+    assert.equal((await pg.query('SELECT status,sent_at FROM legacy_quote_photos')).rows[0].status, 'priced');
+    assert.equal(sent.filter(message => message.to === 'customer@example.com').length, 0);
+  } finally { await pg.close(); }
+});

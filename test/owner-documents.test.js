@@ -238,6 +238,12 @@ test('the SWAIG schema offers optional items while the prompt stays small and se
     assert.match(prompt, /list the confirmed line items exactly as Douglas stated them; never invent prices/);
     assert.match(prompt, /Invoices are MANUAL/);
     assert.ok(prompt.length < 700, `the dictated prompt stays minimal (${prompt.length} chars)`);
+    // Letters and the kit's document details are reachable from the phone.
+    assert.ok(tool.parameters.properties.kind.enum.includes('letter'));
+    assert.match(prompt, /letter/);
+    assert.equal(tool.parameters.properties.fields.type, 'object');
+    assert.ok(tool.parameters.properties.fields.properties.client);
+    assert.equal(items.items.properties.unit.type, 'string');
   } finally { await pg.close(); }
 });
 
