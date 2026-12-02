@@ -24,7 +24,7 @@ test('PIN owner draft PDF edit and explicit approval use durable records with no
   assert.ok(!JSON.stringify(verified).includes('123456'));
   const draft = { call_id: 'call-owner', argument: { kind: 'field_report', title: 'Test report', content: 'Inspected the entrance. No damage observed.', recipient: 'customer@example.test' } };
   const saved = await (await handlers.owner(req(draft, tool.web_hook_url, false))).json();
-  assert.match(saved.response, /saved/); assert.equal(sent.length, 2);
+  assert.match(saved.response, /saved/); assert.equal(sent.length, 1); assert.deepEqual(sent[0].to, OWNER_ADDRESSES, 'both owner addresses share one review email');
   assert.ok(sent.every(mail => mail.to !== 'customer@example.test'));
   const link = sent[0].body.match(/https:\/\/legacyai.space\/api\/frontdesk\/document\?token=\S+/)[0];
   assert.equal((await handlers.document(new Request(link))).status, 200);
@@ -37,9 +37,9 @@ test('PIN owner draft PDF edit and explicit approval use durable records with no
   assert.equal((await handlers.document(new Request(link, { method: 'POST', body: stale }))).status, 409);
   const approve = new FormData(); approve.set('action', 'approve'); approve.set('version', '2'); approve.set('title', 'Test report'); approve.set('content', 'Corrected report.');
   assert.equal((await handlers.document(new Request(link, { method: 'POST', body: approve }))).status, 303);
-  assert.equal(sent[2].to, 'customer@example.test'); assert.match(sent[2].body, /Corrected report/);
+  assert.equal(sent[1].to, 'customer@example.test'); assert.match(sent[1].body, /Corrected report/);
   assert.equal((await handlers.document(new Request(link, { method: 'POST', body: approve }))).status, 409);
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 2);
  } finally { await pg.close(); }
 });
 
@@ -76,7 +76,7 @@ test('a saved Board question generates an analysis, PDF, and owner email from th
 
 test('failed owner review emails retry for the existing draft and PDF validation leaves it editable', async () => {
  const pg = new PGlite(); const db = drizzle(pg); const attempts = [];
- const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => { attempts.push(value); if (attempts.length <= 2) throw new Error('mail unavailable'); } });
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => { attempts.push(value); if (attempts.length <= 1) throw new Error('mail unavailable'); } });
  try {
   const verified = await (await handlers.owner(req({ call: { call_id: 'call-review', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
   const tool = verified.sections.main.find(step=>step.ai).ai.SWAIG.functions[0];
@@ -87,9 +87,9 @@ test('failed owner review emails retry for the existing draft and PDF validation
   assert.match(first.response, /email is incomplete/);
   const retry = await (await handlers.owner(req(draft, tool.web_hook_url, false))).json();
   assert.match(retry.response, /review link was emailed/);
-  assert.deepEqual(attempts.map(email => email.to), [...OWNER_ADDRESSES, ...OWNER_ADDRESSES]);
+  assert.deepEqual(attempts.map(email => email.to), [OWNER_ADDRESSES, OWNER_ADDRESSES]);
   assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1);
-  const link = attempts[2].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+  const link = attempts[1].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
   const row = (await pg.query('SELECT title,content FROM legacy_owner_documents')).rows[0];
   assert.equal(row.content, 'Price: 部件');
   const pdf = await handlers.document(new Request(link + '&pdf=1'));
@@ -121,7 +121,7 @@ test('multiline drafts approve across CRLF and LF line endings while unsaved edi
   assert.equal((await handlers.document(new Request(link, { method: 'POST', body: stale }))).status, 409);
   const approve = new FormData(); approve.set('action', 'approve'); approve.set('version', '2'); approve.set('title', 'Multiline report'); approve.set('content', 'Line one.\r\nLine three.');
   assert.equal((await handlers.document(new Request(link, { method: 'POST', body: approve }))).status, 303);
-  assert.equal(sent[2].to, 'customer@example.test'); assert.ok(sent[2].body.includes('Line one.\nLine three.'));
+  assert.equal(sent[1].to, 'customer@example.test'); assert.ok(sent[1].body.includes('Line one.\nLine three.'));
  } finally { await pg.close(); }
 });
 
@@ -134,8 +134,8 @@ test('concurrent identical owner drafts notify each owner address exactly once',
   const draft = { call_id: 'call-race', arguments: { kind: 'quote', title: 'Race report', content: 'Concurrent save.', recipient: 'customer@example.test' } };
   const responses = await Promise.all([handlers.owner(req(draft, tool.web_hook_url, false)), handlers.owner(req(draft, tool.web_hook_url, false))]);
   assert.ok(responses.every(response => response.status === 200));
-  assert.deepEqual(sent.map(mail => mail.to).sort(), [...OWNER_ADDRESSES].sort());
-  assert.equal(new Set(sent.map(mail => mail.to)).size, sent.length);
+  assert.equal(sent.length, 1, 'one review email, shared by both owner addresses');
+  assert.deepEqual([sent[0].to].flat().sort(), [...OWNER_ADDRESSES].sort());
   assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1);
   assert.deepEqual([...(await pg.query('SELECT notified_to FROM legacy_owner_documents')).rows[0].notified_to].sort(), [...OWNER_ADDRESSES].sort());
  } finally { await pg.close(); }
@@ -726,7 +726,7 @@ test('the workspace form saves the same draft the phone does, for the owner only
     assert.equal(row.items.length, 2); assert.equal(row.items[1].unit, 'hr');
     assert.deepEqual(row.fields.client, { name: 'Pat Rivera', company: 'Rivera Properties' });
     assert.equal(row.fields.paid, '250');
-    assert.equal(sent.length, OWNER_ADDRESSES.length, 'each owner address gets the review link');
+    assert.equal(sent.length, 1, 'the owner addresses share one review email'); assert.deepEqual(sent[0].to, OWNER_ADDRESSES);
     assert.ok(sent.every(message => message.attachment?.url), 'with the draft PDF attached');
     const crossSite = await handlers.create(new Request(url, { method: 'POST', body: form, headers: { origin: 'https://evil.example' } }));
     assert.equal(crossSite.status, 403);
@@ -760,7 +760,7 @@ test('the workspace form refuses misplaced details, keeps one draft per form, an
     const retried = await post(letter);
     assert.equal(retried.status, 303);
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1, 'the retry reuses the saved draft');
-    assert.equal(sent.length, OWNER_ADDRESSES.length);
+    assert.equal(sent.length, 1);
     const stored = (await pg.query('SELECT fields FROM legacy_owner_documents')).rows[0].fields;
     assert.equal(stored?.terms, undefined);
   } finally { await pg.close(); }

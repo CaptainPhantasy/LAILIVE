@@ -83,7 +83,8 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     assert.equal(row.length, 1, 'only the verified owner email made a draft');
     assert.equal(row[0].kind, 'quote'); assert.equal(row[0].status, 'draft'); assert.equal(row[0].items.length, 2);
     const notices = sent.filter(m => m.subject.startsWith('Draft for approval'));
-    assert.equal(notices.length, OWNER_ADDRESSES.length);
+    assert.equal(notices.length, 1, 'one review email to both owner addresses');
+    assert.deepEqual(notices[0].to, OWNER_ADDRESSES);
     assert.ok(notices.every(m => m.replyTo === 'darla@legacyai.space' && m.subject.includes(`[Draft ${row[0].id.slice(0, 8)} v1]`) && /Reply APPROVE to email it to pat@rivera\.test/.test(m.body) && m.attachment?.url));
     assert.ok(sent.some(m => m.subject === 'Darla ignored an unverified request'));
     assert.ok(!sent.some(m => m.to === 'pat@rivera.test' || m.to === 'stranger@example.test'));
