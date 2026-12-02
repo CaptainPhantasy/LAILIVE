@@ -172,3 +172,14 @@ test('long dictated bodies paginate with footers on every page', async () => {
     assert.ok(pageMarker && near(pageMarker.x, RIGHT - await measure(pagination, 8)) && pageMarker.glyphs === pagination.length, `page ${index + 1} shows '${pagination}'`);
   }
 });
+
+test('a Board memo prints its Markdown analysis as sections, for the owner, with no raw marks', async () => {
+  const { boardMemoLayout, ownerDocumentToKit } = await import('../lib/stationery/owner-documents.js');
+  const content = 'Question:\nShould we move email to Resend?\n\nBoard analysis:\n# YOUR BOARD REPORT\n## Recommendation\nYes — send from `darla@legacyai.space`.\n## Risks and safeguards\n- **Silent non-delivery.** Protection: webhooks.\n1. **Verify.** Pilot first.';
+  const layout = boardMemoLayout(content);
+  assert.equal(layout.intro, 'Should we move email to Resend?');
+  assert.deepEqual(layout.sections, [{ heading: 'Recommendation', body: ['Yes — send from darla@legacyai.space.'] }, { heading: 'Risks and safeguards', body: ['- Silent non-delivery. Protection: webhooks.', '1. Verify. Pilot first.'] }]);
+  const kit = ownerDocumentToKit({ kind: 'board_request', title: 'Email', content, fields: {} }, { issued: '2026-12-02' });
+  assert.deepEqual([kit.client.name, kit.client.company], ['Douglas Talley', 'Legacy AI']);
+  assert.ok(!JSON.stringify(kit).match(/\*\*|`|##|Customer to be confirmed/));
+});
