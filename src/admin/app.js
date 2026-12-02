@@ -1,3 +1,4 @@
+import { mountPaymentsPanel } from '../shared/payments-panel.js';
 const $ = id => document.getElementById(id);
 const status = (id, text, error = false) => { const el = $(id); el.textContent = text; el.classList.toggle('error', error); };
 async function api(path, options = {}) {
@@ -13,7 +14,7 @@ const defaultRecord = () => ({ slug: '', status: 'provisioning', company: { name
 let tenants = [], currentSlug = '';
 
 function showLogin() { $('console').hidden = true; $('login').hidden = false; $('setup').hidden = true; $('sign-out').hidden = true; $('access-note').hidden = true; }
-function showConsole() { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; $('access-note').hidden = true; }
+function showConsole() { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; $('access-note').hidden = true; if (!$('payments').dataset.mounted) { $('payments').dataset.mounted = '1'; mountPaymentsPanel($('payments'), { endpoint: '/api/admin/payments', who: 'the company' }); } }
 
 function fill(record) {
   const c = record.company || {}, o = record.owner || {}, r = record.receptionist || {}, s = record.services?.enabled || [], p = record.plan || {}, rd = record.readiness || {};

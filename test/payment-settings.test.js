@@ -1,0 +1,171 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac, scryptSync } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { createPaymentSettingsHandler, loadStripeConfig, seal, unseal, keyHint } from '../lib/payment-settings.js';
+import { createStripeWebhookHandler } from '../lib/stripe-payments.js';
+import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
+
+const env = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' }; // steward:allow
+const KEY = 'rk_test_abcdefghij0123456789'; // steward:allow (fixture, not a real key)
+const WHSEC = 'whsec_fixturesigningsecret'; // steward:allow (fixture)
+const ok = async () => true;
+const denied = async () => { throw Object.assign(new Error('Sign in to the owner workspace.'), { status: 401 }); };
+
+function fakeStripe({ refuse = {} } = {}) {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    const path = url.replace('https://api.stripe.com/v1', '');
+    calls.push({ path, method: init.method, auth: init.headers.Authorization, body: new URLSearchParams(init.body || '') });
+    for (const [prefix, status] of Object.entries(refuse)) if (path.startsWith(prefix)) return Response.json({ error: { message: 'The provided key does not have the required permissions' } }, { status });
+    if (init.method === 'GET') return Response.json({ object: 'list', data: [] });
+    if (path === '/webhook_endpoints' && init.method === 'POST') return Response.json({ id: 'we_TEST1', secret: WHSEC });
+    if (path.startsWith('/webhook_endpoints/') && init.method === 'DELETE') return Response.json({ id: 'we_TEST1', deleted: true });
+    if (path === '/prices') return Response.json({ id: 'price_T1' });
+    if (path === '/payment_links') return Response.json({ id: 'plink_CHECK1', url: 'https://buy.stripe.com/test_check' });
+    return Response.json({ error: { message: 'unexpected' } }, { status: 404 });
+  };
+  return { calls, fetcher };
+}
+const post = body => new Request('https://legacyai.space/api/owner/payments', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const get = () => new Request('https://legacyai.space/api/owner/payments');
+async function setup(options = {}) {
+  const pg = new PGlite(); const db = drizzle(pg); const stripe = fakeStripe(options);
+  const handler = createPaymentSettingsHandler({ getDb: () => db, requireAuth: options.auth || ok, env: options.env || env, fetcher: stripe.fetcher });
+  return { pg, db, stripe, handler };
+}
+
+test('sealed keys round-trip, differ every time, and fail closed under another server secret', () => {
+  const a = seal(env, KEY), b = seal(env, KEY);
+  assert.notEqual(a, b);
+  assert.ok(!a.includes(KEY));
+  assert.equal(unseal(env, a), KEY);
+  assert.equal(unseal({ RECEPTIONIST_SESSION_SECRET: 'a-different-secret-of-24-chars' }, a), null);
+  assert.equal(unseal(env, a.slice(0, -2) + 'AA'), null, 'tampering is detected');
+  assert.equal(keyHint(KEY), 'rk_test_…6789');
+});
+
+test('only a signed-in owner or admin reaches the panel', async () => {
+  const { pg, handler } = await setup({ auth: denied });
+  try { assert.equal((await handler(get())).status, 401); } finally { await pg.close(); }
+});
+
+test('adding a key tests it at once and reports in plain words; the key never comes back', async () => {
+  const { pg, handler, stripe } = await setup();
+  try {
+    assert.equal((await handler(post({ action: 'save', key: 'pk_test_123' }))).status, 400);
+    assert.match((await (await handler(post({ action: 'save', key: 'nonsense' }))).json()).error, /starts with rk_test_/);
+    const saved = await handler(post({ action: 'save', key: KEY }));
+    const body = await saved.json();
+    assert.equal(saved.status, 200);
+    assert.equal(body.state, 'tested');
+    assert.equal(body.keyHint, 'rk_test_…6789');
+    assert.equal(body.mode, 'test');
+    assert.equal(body.result.passed, true);
+    assert.match(body.result.summary, /Connected to Stripe in test mode/);
+    assert.ok(stripe.calls.every(call => call.auth === `Bearer ${KEY}` && call.method === 'GET'), 'the test only reads');
+    const view = JSON.stringify(await (await handler(get())).json());
+    assert.ok(!view.includes(KEY), 'the full key is never sent back');
+    const stored = (await pg.query('SELECT secret_sealed FROM legacy_payment_settings')).rows[0].secret_sealed;
+    assert.ok(!stored.includes(KEY), 'stored encrypted');
+    const log = (await pg.query('SELECT detail FROM legacy_payment_audit')).rows.map(r => r.detail || '').join(' ');
+    assert.ok(!log.includes(KEY), 'the log holds only the key ending');
+  } finally { await pg.close(); }
+});
+
+test('a key missing a permission fails the test with the exact fix', async () => {
+  const { pg, handler } = await setup({ refuse: { '/prices': 403 } });
+  try {
+    const body = await (await handler(post({ action: 'save', key: KEY }))).json();
+    assert.equal(body.state, 'failed');
+    assert.equal(body.result.passed, false);
+    assert.equal(body.result.summary, 'This key is not allowed to create prices. In Stripe, edit the key and set that to Write.');
+    assert.equal((await handler(post({ action: 'enable' }))).status, 409, 'it cannot be switched on');
+  } finally { await pg.close(); }
+});
+
+test('switching on registers the webhook itself; LAILIVE then uses these settings everywhere', async () => {
+  const { pg, db, handler, stripe } = await setup();
+  try {
+    await handler(post({ action: 'save', key: KEY }));
+    const on = await (await handler(post({ action: 'enable' }))).json();
+    assert.equal(on.state, 'on');
+    const create = stripe.calls.find(call => call.path === '/webhook_endpoints' && call.method === 'POST');
+    assert.equal(create.body.get('url'), 'https://legacyai.space/api/stripe/webhook');
+    assert.deepEqual(create.body.getAll('enabled_events[0]').concat(create.body.getAll('enabled_events[1]')), ['checkout.session.completed', 'checkout.session.async_payment_succeeded']);
+    assert.ok(!JSON.stringify(on).includes(WHSEC), 'the signing secret is never sent back');
+    const config = await loadStripeConfig(db, env);
+    assert.deepEqual(config, { secretKey: KEY, webhookSecret: WHSEC, mode: 'test', source: 'settings' });
+    // Under a changed server secret the panel asks for the key again.
+    const other = { ...env, RECEPTIONIST_SESSION_SECRET: 'a-changed-secret-of-24-characters' };
+    const reenter = createPaymentSettingsHandler({ getDb: () => db, requireAuth: ok, env: other, fetcher: stripe.fetcher });
+    assert.equal((await (await reenter(get())).json()).state, 'reenter');
+    // Switching off closes the webhook in Stripe.
+    const off = await (await handler(post({ action: 'disable' }))).json();
+    assert.equal(off.state, 'tested');
+    assert.ok(stripe.calls.some(call => call.path === '/webhook_endpoints/we_TEST1' && call.method === 'DELETE'));
+    assert.equal(await loadStripeConfig(db, env), null);
+  } finally { await pg.close(); }
+});
+
+test('the $1 check is test mode only and the webhook marks it received', async () => {
+  const { pg, db, handler } = await setup();
+  try {
+    await handler(post({ action: 'save', key: KEY }));
+    assert.equal((await handler(post({ action: 'test_link' }))).status, 409, 'switch on first');
+    await handler(post({ action: 'enable' }));
+    const made = await (await handler(post({ action: 'test_link' }))).json();
+    assert.equal(made.testLink, 'https://buy.stripe.com/test_check');
+    const body = JSON.stringify({ id: 'evt_check', type: 'checkout.session.completed', livemode: false, data: { object: { id: 'cs_check', payment_status: 'paid', payment_link: 'plink_CHECK1', amount_total: 100, currency: 'usd', metadata: { lailive_test: '1' } } } });
+    const t = Math.floor(Date.now() / 1000);
+    const signature = `t=${t},v1=${createHmac('sha256', WHSEC).update(`${t}.${body}`).digest('hex')}`;
+    const mails = [];
+    const webhook = createStripeWebhookHandler({ getDb: () => db, env, mail: async value => mails.push(value) });
+    const res = await webhook(new Request('https://legacyai.space/api/stripe/webhook', { method: 'POST', headers: { 'stripe-signature': signature }, body }));
+    assert.equal((await res.json()).test, true);
+    assert.ok((await (await handler(get())).json()).testPaidAt, 'the panel shows the test payment');
+    assert.equal(mails.length, 0, 'a check payment emails nobody');
+  } finally { await pg.close(); }
+});
+
+test('a live key cannot make the $1 check, and replacing a key closes the old webhook first', async () => {
+  const { pg, handler, stripe } = await setup();
+  try {
+    await handler(post({ action: 'save', key: KEY }));
+    await handler(post({ action: 'enable' }));
+    const live = await (await handler(post({ action: 'save', key: 'rk_live_zyxwvutsrq9876543210' }))).json(); // steward:allow (fixture)
+    assert.equal(live.mode, 'live');
+    assert.ok(stripe.calls.some(call => call.path === '/webhook_endpoints/we_TEST1' && call.method === 'DELETE'));
+    await handler(post({ action: 'enable' }));
+    assert.match((await (await handler(post({ action: 'test_link' }))).json()).error, /test mode only/);
+    const actions = (await pg.query('SELECT action FROM legacy_payment_audit ORDER BY id')).rows.map(r => r.action);
+    assert.ok(actions.includes('key_replaced'));
+    const removed = await (await handler(post({ action: 'remove' }))).json();
+    assert.equal(removed.state, 'none');
+    assert.equal((await pg.query('SELECT secret_sealed FROM legacy_payment_settings')).rows[0].secret_sealed, null);
+  } finally { await pg.close(); }
+});
+
+test('an invoice approved after switching on gets its pay link from the panel settings, with no environment keys', async () => {
+  const { pg, db, handler } = await setup();
+  const salt = '0123456789abcdef0123456789abcdef';
+  const docEnv = { ...env, RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}` }; // steward:allow
+  try {
+    await handler(post({ action: 'save', key: KEY }));
+    await handler(post({ action: 'enable' }));
+    const used = [];
+    const invoiceStripe = async (url, init) => { used.push(init.headers.Authorization); if (url.endsWith('/prices')) return Response.json({ id: 'price_X' }); return Response.json({ id: 'plink_X1', url: 'https://buy.stripe.com/test_x' }); };
+    const sent = [];
+    const docs = createOwnerDocumentHandler({ getDb: () => db, env: docEnv, mail: async value => sent.push(value), stripeFetch: invoiceStripe });
+    const req = (payload, url = 'https://legacyai.space/api/frontdesk/owner', secret = true) => new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(secret ? { 'x-frontdesk-secret': 'test-webhook' } : {}) }, body: JSON.stringify(payload) });
+    const verified = await (await docs.owner(req({ call: { call_id: 'call-p', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+    const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
+    await docs.owner(req({ call_id: 'call-p', arguments: { kind: 'invoice', title: 'Panel invoice', content: 'Work done.', recipient: 'customer@example.test', items: [{ description: 'Labor', qty: 1, unit_price: 120 }] } }, tool.web_hook_url, false));
+    const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+    const approve = new FormData(); approve.set('action', 'approve'); approve.set('version', '1'); approve.set('title', 'Panel invoice'); approve.set('content', 'Work done.');
+    assert.equal((await docs.document(new Request(link, { method: 'POST', body: approve }))).status, 303);
+    assert.ok(used.length === 2 && used.every(auth => auth === `Bearer ${KEY}`), 'the panel key made the link');
+    assert.match(sent.at(-1).body, /https:\/\/buy\.stripe\.com\/test_x/);
+  } finally { await pg.close(); }
+});
