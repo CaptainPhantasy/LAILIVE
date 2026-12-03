@@ -187,3 +187,12 @@ test('archive and restore keep the record and return it to where it was', async 
     assert.equal((await post(handler, { action: 'archive', slug: 'legacy-ai' })).status, 409, 'the live deployment company is not archived from here');
   } finally { await pg.close(); }
 });
+
+test('the owner sign-in returns only to the platform console', async () => {
+  const { nextPath } = await import('../src/owner/next.js');
+  assert.equal(nextPath('?next=/admin/'), '/admin/');
+  assert.equal(nextPath('?next=/admin'), '/admin/');
+  for (const bad of ['?next=https://evil.example/', '?next=//evil.example/admin/', '?next=/owner/', '', '?next=']) assert.equal(nextPath(bad), '', bad);
+  const html = readFileSync(new URL('../dist/owner/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="console-link" href="\/admin\/" hidden/, 'the workspace links back to the console, shown only to the platform owner');
+});
