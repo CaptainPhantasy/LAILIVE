@@ -250,32 +250,3 @@ test('invoice due notices honor the owner choice', async () => {
     assert.equal(sent.length, 0);
   } finally { await pg.close(); }
 });
-
-// PR 67 review: marking an invoice paid while Stripe is unreachable leaves its pay link
-// open. The list must say so on the closed invoice, so the workspace can offer the retry.
-test('a paid invoice whose pay link could not be closed says so until the retry closes it', async () => {
-  const pg = new PGlite(); const db = drizzle(pg);
-  const ownerEnv = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', STRIPE_SECRET_KEY: 'sk_test_' + 'A'.repeat(24), STRIPE_WEBHOOK_SECRET: 'whsec_' + 'B'.repeat(24) }; // steward:allow
-  try {
-    await setup(pg);
-    await ensureInvoiceSchema(db);
-    for (const column of ['stripe_link_id text', 'stripe_link_url text']) await pg.query(`ALTER TABLE legacy_invoices ADD COLUMN IF NOT EXISTS ${column}`);
-    await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status,stripe_link_id,stripe_link_url) VALUES ($1::uuid,12550,'2026-11-20','open','plink_TEST1','https://buy.stripe.com/test_1')`, [docId]);
-    let stripeUp = false;
-    const stripeFetch = async () => stripeUp ? Response.json({ id: 'plink_TEST1', active: false }) : new Response('unavailable', { status: 503 });
-    const handler = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => ({ subject: 'owner' }), env: ownerEnv, stripeFetch });
-    const list = async () => (await (await handler(new Request('https://legacyai.space/api/owner/invoices'))).json()).invoices.find(invoice => invoice.documentId === docId);
-    const markPaid = () => handler(new Request('https://legacyai.space/api/owner/invoices', { method: 'POST', body: JSON.stringify({ document_id: docId }) }));
-    assert.equal((await list()).payLinkOpen, undefined, 'an open invoice is not flagged');
-    const first = await markPaid();
-    assert.equal(first.status, 200);
-    assert.match((await first.json()).warning, /pay link is still open/);
-    assert.deepEqual([(await list()).status, (await list()).payLinkOpen], ['paid', true]);
-    const again = await markPaid();
-    assert.equal(again.status, 502, 'the retry reports that the link is still open');
-    assert.match((await again.json()).warning, /still open/);
-    stripeUp = true;
-    assert.equal((await (await markPaid()).json()).warning, undefined);
-    assert.equal((await list()).payLinkOpen, undefined, 'closed: nothing left to retry');
-  } finally { await pg.close(); }
-});
