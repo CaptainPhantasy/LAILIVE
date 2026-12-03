@@ -434,6 +434,11 @@ test('"Yes" then a corrected price changes the line, sends nothing, and the next
     reply(44, applied.subject, 'change 999 to 500');
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
     assert.ok(sent.some(m => m.subject.startsWith('Not changed:') && /No line on this document is priced at \$999\. Its lines are: Gutter page \$450/.test(m.body)));
+    // Asking for the price it already has changes nothing, and he is told so.
+    reply(46, applied.subject, 'Change the total to $450');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edited']);
+    assert.equal(sent.filter(m => m.subject.startsWith('No change needed:')).length, 1);
+    assert.equal((await pg.query('SELECT version FROM legacy_owner_documents')).rows[0].version, 2);
     reply(45, applied.subject, 'approve');
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved']);
     assert.equal(toCustomer().length, 1);
