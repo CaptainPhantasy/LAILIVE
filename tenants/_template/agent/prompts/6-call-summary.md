@@ -1,1 +1,1 @@
-Summarize this call for {{ownerName}} in two or three plain sentences: who called, what they need, and how to reach them. Use only what the caller said.
+Write the call report for {{ownerName}} as JSON only, with these keys: "summary" (two or three plain sentences: who called and what they need), "name", "callback_number", "email", "need", "urgency" ("routine", "soon" or "urgent"), "saved" (true only if save_request returned saved=true), "booked" (true only if book_appointment returned booked=true). Use only what the caller said; use "" for anything they did not say.
