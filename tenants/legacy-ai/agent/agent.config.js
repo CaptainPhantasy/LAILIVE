@@ -33,10 +33,27 @@ export default {
 
   // First words every caller hears.
   greeting: "Thank you for calling Legacy AI. I'm Darla, the AI receptionist. How can I help?",
+  // true: callers can't talk over the greeting, so everyone hears that she is an AI receptionist.
+  greetingNoBarge: true,
+  // The clock check_time answers in, and the zone appointments are read in.
+  timezone: 'America/Indiana/Indianapolis',
 
-  // Working hours, in the exact words she says. Live calendar booking runs only
-  // while this matches the calendar's schedule; a different value in /admin
-  // pauses booking and she takes appointment requests instead.
+  // The one sentence she says before saving a message; it is also stored with
+  // the request as what the caller heard.
+  messageNotice: "I'll pass your name, email and request along so {{company}} can get back to you.",
+
+  // What she says while a tool runs, so the caller never hears dead air.
+  // Keys are language codes from "languages" below.
+  fillers: {
+    check_availability: { 'en-US': ['Let me check the calendar.', 'One moment while I look at open times.'], 'es-US': ['Déjeme revisar el calendario.', 'Un momento, busco los horarios libres.'] },
+    book_appointment: { 'en-US': ['Booking that now.', 'Putting that on the calendar.'], 'es-US': ['Lo reservo ahora.', 'Lo anoto en el calendario.'] },
+    save_request: { 'en-US': ['Saving that for Douglas.', 'Writing that down for Douglas.'], 'es-US': ['Lo guardo para Douglas.', 'Lo anoto para Douglas.'] },
+  },
+
+  // Working hours, in the exact words she says. Live calendar booking offers
+  // one-hour appointments inside these hours ("Monday–Friday, 8am–5pm" style:
+  // one day range, one time range). Hours that don't read that way, here or in
+  // /admin, pause booking and she takes appointment requests instead.
   hours: 'Monday–Friday, 8am–5pm Indiana time',
 
   // ── How she sounds ────────────────────────────────────────────────────────
@@ -118,7 +135,7 @@ export default {
   confirmationCheck: {
     threshold: 0.8,
     save: {
-      question: 'In `conversation`, after the details were read back, did the caller clearly say yes to saving the name, email and request in `proposed_function` for Douglas?',
+      question: 'In `conversation`, after the details were read back, did the caller ask for, or clearly agree to, Douglas following up with the name, email and request in `proposed_function`?',
       onFail: 'save_request was not run: the caller has not clearly agreed yet. Read the name, email and request back and ask whether to save them. Nothing was saved (saved=false).',
     },
     book: {
