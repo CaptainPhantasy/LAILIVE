@@ -715,12 +715,15 @@ test('the workspace form saves the same draft the phone does, for the owner only
     assert.match(anonymous.headers.get('location'), /\/owner\/$/);
     signedIn = true;
     assert.match(await (await handlers.create(new Request(url))).text(), /Save draft and open review/);
+    // No dead end: the form and the review page both lead back to the workspace.
+    assert.match(await (await handlers.create(new Request(url))).text(), /<a href="\/owner\/">Back to your workspace<\/a>/);
     const form = new FormData();
     for (const [key, value] of Object.entries({ kind: 'invoice', title: 'Receptionist setup', recipient: 'Customer@Example.test', content: 'Setup and test calls as quoted.', f_client_name: 'Pat Rivera', f_client_company: 'Rivera Properties', f_paid: '250', f_payment: 'Check to Legacy AI LLC.' })) form.set(key, value);
     for (const [d, q, u, p] of [['Receptionist setup', '1', '', '640'], ['Test calls', '2', 'hr', '95'], ['', '', '', '']]) { form.append('item_description', d); form.append('item_detail', ''); form.append('item_qty', q); form.append('item_unit', u); form.append('item_unit_price', p); }
     const saved = await handlers.create(new Request(url, { method: 'POST', body: form, headers: { origin: 'https://legacyai.space' } }));
     assert.equal(saved.status, 303);
     assert.match(saved.headers.get('location'), /\/api\/frontdesk\/document\?token=/);
+    assert.match(await (await handlers.document(new Request(saved.headers.get('location')))).text(), /<a href="\/owner\/">Back to your workspace<\/a>/);
     const row = (await pg.query('SELECT kind,title,recipient,items,fields,status FROM legacy_owner_documents')).rows[0];
     assert.equal(row.kind, 'invoice'); assert.equal(row.status, 'draft'); assert.equal(row.recipient, 'customer@example.test');
     assert.equal(row.items.length, 2); assert.equal(row.items[1].unit, 'hr');

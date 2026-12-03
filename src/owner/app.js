@@ -1,11 +1,17 @@
 import { mountPaymentsPanel } from '../shared/payments-panel.js';
 import { nextPath } from './next.js';
+import { loadedNotice, signedOutNotice, sectionCounts } from './words.js';
 const NEXT=nextPath(location.search);
 const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
 let auth;
 let paHistory=[];
-function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
+// The result of the last action. It is fixed to the window (owner.css), so it is in view
+// wherever on the page the button was. A success clears itself; a problem stays until
+// the next action replaces it. The standing count of records lives in #summary.
+let statusTimer, doorConfigured;
+function status(text,error=false){const el=$('status');clearTimeout(statusTimer);el.textContent=text;el.classList.toggle('error',error);if(text&&!error)statusTimer=setTimeout(()=>{el.textContent='';},8000);}
+function summary(text,error=false){const el=$('summary');el.textContent=text;el.hidden=!text;el.classList.toggle('error',error);}
 function showLogin(){ $('workspace').hidden=true; $('login').hidden=false; }
 // The door is a password and an HttpOnly cookie now. No provider, no redirect, and the
 // browser attaches the cookie on its own, so nothing here handles a token.
@@ -15,7 +21,7 @@ async function api(path,options={}){
   if(!r.ok){let data;try{data=await r.json();}catch{}throw Object.assign(Error(data?.error||'The request could not be completed.'),{data});}
   return r;
 }
-function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();status('');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
+function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{status((await fn())||'');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
 async function refresh(){
   status('Loading your private records…');
   const keys=['contacts','inquiries','jobs','documents','invoices','status','preferences','activity'];
@@ -75,7 +81,7 @@ async function refresh(){
       const actions=node('p','');actions.className='invoice-actions';
       const link=node('a','Open customer reminder');link.href=invoice.reminderUrl;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);
       if(invoice.documentUrl){const pdf=node('a','Download invoice');pdf.href=invoice.documentUrl;pdf.target='_blank';pdf.rel='noopener noreferrer';actions.append(pdf);}
-      actions.append(action('Mark paid',async()=>{await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})});await refresh();}));
+      actions.append(action('Mark paid',async()=>{await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})});await refresh();return `${invoice.title} marked paid.`;}));
       a.append(actions);$('invoices').append(a);
     });
     if(closedInvoices.length){
@@ -100,8 +106,7 @@ async function refresh(){
   if(data.status){
     $('updates').replaceChildren();
     $('updates').append(node('p',`Daily update: noon and 6:00 pm, ${data.status.digest.timezone} (email only).`));
-    $('updates').append(node('p',data.status.assistant.conversationsConnected?`Assistant conversations: connected through ${data.status.assistant.keyName}.`:'Assistant conversations: not connected. Add the ElevenLabs key and agent ID in Vercel.'));
-    $('updates').append(node('p',`PA model: ${data.status.assistant.model}.`));
+    $('updates').append(node('p',data.status.assistant.conversationsConnected?'Assistant conversations: connected.':'Assistant conversations: not connected yet. Legacy AI connects this for you during setup.'));
   } else fail('updates','Daily updates');
   if(data.preferences){
     const choices=data.preferences.choices||{};
@@ -112,14 +117,10 @@ async function refresh(){
     $('notify-status').textContent='Notification choices could not be loaded. Use Refresh records to retry.';
     $('notify-status').classList.add('error');
   }
-  const loaded=[];
-  if(data.contacts)loaded.push(`${data.contacts.contacts.length} visitor contacts`);
-  if(data.inquiries)loaded.push(`${data.inquiries.inquiries.length} inquiries`);
-  if(data.jobs)loaded.push(`${data.jobs.jobs.length} jobs`);
-  if(data.documents)loaded.push(`${data.documents.documents.length} documents`);
-  if(data.invoices)loaded.push(`${data.invoices.invoices.filter(invoice=>invoice.status==='open').length} open invoices`);
-  if(data.activity)loaded.push(`${data.activity.calls.length+data.activity.bookings.length+data.activity.reviews.length+data.activity.followups.length} activity items`);
-  status(failed.length?`Some sections could not be loaded: ${failed.join(', ')}. Use Refresh records to retry.`:`Loaded ${loaded.join(', ')}.`);
+  // Every section answering "sign in" is the door being shut, not eight failures.
+  if(unauthorized){summary('');status(signedOutNotice(doorConfigured));return;}
+  const notice=loadedNotice(data,failed);summary(notice.text,notice.error);status('');
+  for(const [key,count] of Object.entries(sectionCounts(data))){const badge=$('count-'+key);if(badge)badge.textContent=count?String(count):'';}
 }
 async function detail(id){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());
@@ -138,6 +139,7 @@ $('pa-clear').onclick=()=>{paHistory=[];try{sessionStorage.removeItem('ownerPaHi
 $('notify-form').onsubmit=async event=>{event.preventDefault();const button=$('notify-save');button.disabled=true;$('notify-status').classList.remove('error');$('notify-status').textContent='Saving…';try{await api('/api/owner/preferences',{method:'POST',body:JSON.stringify({digest:$('notify-digest').checked,chase:$('notify-chase').checked})});$('notify-status').textContent='Notification choices saved.';}catch(e){$('notify-status').textContent=e.message;$('notify-status').classList.add('error');}finally{button.disabled=false;}};
 $('digest-now').onclick=async()=>{const button=$('digest-now');button.disabled=true;$('notify-status').classList.remove('error');$('notify-status').textContent='Sending the digest…';try{const data=await api('/api/owner/digest-now',{method:'POST'}).then(r=>r.json());$('notify-status').textContent=data.sent?'Digest sent to your owner email.':data.skipped||'The digest was not sent.';}catch(e){$('notify-status').textContent=e.message;$('notify-status').classList.add('error');}finally{button.disabled=false;}};
 $('refresh').onclick=()=>refresh().catch(e=>status(e.message,true));
+status('Checking sign-in…');
 $('export').onclick=async()=>{try{const r=await api('/api/owner/contacts?format=csv');const url=URL.createObjectURL(await r.blob());const a=node('a','');a.href=url;a.download='legacy-visitor-contacts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Contact sheet prepared: up to 10,000 recent visitor records and 10,000 submitted inquiries, with their separate sources and permissions.');}catch(e){status(e.message,true);}};
 $('login-form').onsubmit=async event=>{
   event.preventDefault();
@@ -153,18 +155,18 @@ $('login-form').onsubmit=async event=>{
     await refresh();
   }catch(e){status(e.message,true);}finally{$('sign-in').disabled=false;}
 };
-$('sign-out').onclick=async()=>{try{await fetch('/api/owner/login',{method:'DELETE',credentials:'same-origin',cache:'no-store'});}catch{}showLogin();$('contacts').replaceChildren();$('inquiries').replaceChildren();$('detail').replaceChildren();$('pa-answer').replaceChildren();paHistory=[];try{sessionStorage.removeItem('ownerPaHistory');}catch{}status('Signed out.');};
+$('sign-out').onclick=async()=>{try{await fetch('/api/owner/login',{method:'DELETE',credentials:'same-origin',cache:'no-store'});}catch{}showLogin();summary('');$('contacts').replaceChildren();$('inquiries').replaceChildren();$('detail').replaceChildren();$('pa-answer').replaceChildren();paHistory=[];try{sessionStorage.removeItem('ownerPaHistory');}catch{}status('Signed out.');};
 try{
   const r=await fetch('/api/owner/login',{credentials:'same-origin',cache:'no-store'});
   if(!r.ok) throw Error('Owner sign-in is not connected on this deployment.');
-  const {configured}=await r.json();
+  const {configured}=await r.json();doorConfigured=Boolean(configured);
   $('sign-in').disabled=false;
   $('owner-pin-row').hidden=Boolean(configured); $('owner-password-confirm-row').hidden=Boolean(configured);
   $('login-note').textContent=configured?'Enter your owner password to open your private records.':'Choose a password. Your owner PIN authorizes this once, then the password is all you need.';
   let leaving=false;
   if(NEXT){try{const a=await fetch('/api/admin/login',{credentials:'same-origin',cache:'no-store'}).then(x=>x.json());if(a.admin){leaving=true;status('Opening the platform console…');location.replace(NEXT);}}catch{}}
   if(!leaving){
-    try{await refresh();}catch{status(configured?'Enter your owner password to open your workspace.':'Choose your owner password to open the workspace.');}
+    try{await refresh();}catch{status(signedOutNotice(doorConfigured));}
     // The platform owner gets a way back to the console from the workspace header.
     try{const a=await fetch('/api/admin/login',{credentials:'same-origin',cache:'no-store'}).then(x=>x.json());$('console-link').hidden=!a.admin;}catch{}
   }
