@@ -93,7 +93,7 @@ export default {
   // sha256 pins the file: after editing it, update the hash (npm test tells you the new one).
   knowledge: {
     file: 'knowledge.md',
-    sha256: '41e7bfde3b030fe4b319505e22afff67d4a7efb0d3f0c20c28d855c4c2343d43',
+    sha256: '0059c0a7801de2d394dcd597af33e53fe7155f83791a50f3fb157608e40c1cfe',
     // The tool the receptionist calls to search it, and when to use it.
     searchTool: {
       name: 'search_legacy_ai_knowledge',

@@ -210,7 +210,7 @@ test('the profile folder: Darla is valid, mistakes are caught with the field nam
   const broken = { ...PROFILES['legacy-ai'], callLimit: { minutes: 0, wrapUp: '7-call-limit-wrap-up.md' } };
   assert.throws(() => buildAgentProfile(broken, new URL('../tenants/legacy-ai/agent/', import.meta.url), 'legacy-ai'), /callLimit\.minutes/);
   const changed = { ...PROFILES['legacy-ai'], knowledge: { ...PROFILES['legacy-ai'].knowledge, sha256: '0'.repeat(64) } };
-  assert.throws(() => buildAgentProfile(changed, new URL('../tenants/legacy-ai/agent/', import.meta.url), 'legacy-ai'), /set knowledge\.sha256 to 41e7bfde/);
+  assert.throws(() => buildAgentProfile(changed, new URL('../tenants/legacy-ai/agent/', import.meta.url), 'legacy-ai'), /set knowledge\.sha256 to 0059c0a7/);
   assert.throws(() => fillTemplate('Hi {{nobody}}', {}), /Unknown prompt placeholder \{\{nobody\}\}/);
   assert.equal(fillTemplate('Hi ${global_data.caller_number} {{name}}', { name: 'Riley' }), 'Hi ${global_data.caller_number} Riley');
   // An unknown TENANT_SLUG keeps Darla's profile, as before profiles existed.

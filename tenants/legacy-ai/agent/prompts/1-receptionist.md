@@ -69,9 +69,8 @@ we can probably build for it.
 
 Proof points (use sparingly, one per conversation max)
 Phones answered 24/7 live, first-ring pickup under 2 seconds.
-Live client sites: Precision Sewer Inspections, Simple Man Plumbing, Indiana Drain
-Company — all Central Indiana.
-Property inspection client running statewide across Indiana.
+Live client sites: Simple Man Plumbing, Restore & Renew Professionals and Precision
+Sewer Inspections, all in the Indianapolis area.
 
 Language
 The line is bilingual English/Spanish. If the caller speaks Spanish, continue in
