@@ -782,3 +782,33 @@ test('a failed claim sends nothing and marks no address, so a retry emails both'
   assert.deepEqual(sent[0].to, OWNER_ADDRESSES);
  } finally { await pg.close(); }
 });
+
+// Rigid rule 3 (2026-12-03): the review page approves a Board memo to the person he named, once analysed.
+test('the review page sends an analysed Board memo to the named person and refuses one with no recipient', async () => {
+ const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+ const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value), generateBoard: async () => 'Recommendation: hire part-time first.' });
+ try {
+  const verified = await (await handlers.owner(req({ call: { call_id: 'call-memo', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+  const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
+  const save = async (title, recipient) => {
+   const before = sent.length;
+   await handlers.owner(req({ call_id: 'call-memo', arguments: { kind: 'board_request', title, content: 'Should I hire a second technician?', recipient } }, tool.web_hook_url, false));
+   return sent[before].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+  };
+  const form = (action, version, content) => { const f = new FormData(); f.set('action', action); f.set('version', String(version)); f.set('title', 'Hiring'); if (content) f.set('content', content); return f; };
+  const link = await save('Hiring', 'sam@partner.test');
+  assert.match((await (await handlers.document(new Request(link))).text()), /Approve and email the memo<\/button>/);
+  const early = await handlers.document(new Request(link, { method: 'POST', body: form('approve', 1, 'Should I hire a second technician?') }));
+  assert.equal(early.status, 400); assert.match((await early.json()).error, /only once its Board analysis is in it/);
+  assert.equal((await handlers.document(new Request(link, { method: 'POST', body: form('board', 1) }))).status, 303);
+  const memo = (await pg.query("SELECT content FROM legacy_owner_documents WHERE title='Hiring'")).rows[0].content;
+  assert.equal((await handlers.document(new Request(link, { method: 'POST', body: form('approve', 2, memo) }))).status, 303);
+  const out = sent.find(m => m.to === 'sam@partner.test');
+  assert.ok(out); assert.match(out.subject, /^Board memo from Legacy AI/); assert.doesNotMatch(out.body, /Sign off/);
+  const lone = await save('Hiring alone', '');
+  await handlers.document(new Request(lone, { method: 'POST', body: (() => { const f = form('board', 1); f.set('title', 'Hiring alone'); return f; })() }));
+  const content = (await pg.query("SELECT content FROM legacy_owner_documents WHERE title='Hiring alone'")).rows[0].content;
+  const refused = await handlers.document(new Request(lone, { method: 'POST', body: (() => { const f = form('approve', 2, content); f.set('title', 'Hiring alone'); return f; })() }));
+  assert.equal(refused.status, 400); assert.match((await refused.json()).error, /only to a person you name/);
+ } finally { await pg.close(); }
+});
