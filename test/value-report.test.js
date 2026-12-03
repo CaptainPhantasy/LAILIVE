@@ -116,6 +116,11 @@ test('after-hours follows the company\'s own working hours, and unreadable hours
   assert.deepEqual(parseHours('Mon-Sat 7:30am to 6pm'), { days: [1, 2, 3, 4, 5, 6], start: 450, end: 1080 });
   assert.deepEqual(parseHours('weekdays 8 to 5'), { days: [1, 2, 3, 4, 5], start: 480, end: 1020 });
   assert.equal(parseHours('by appointment'), null);
+  // A second schedule is not dropped silently: the after-hours claim is left out instead.
+  assert.equal(parseHours('Mon-Fri 8am-5pm; Sat 9am-1pm'), null);
+  assert.equal(parseHours('Mon-Fri 8am-5pm and Saturday 9 to 1'), null);
+  assert.equal(parseHours('Mon-Fri, Sat 8am-5pm'), null);
+  assert.deepEqual(parseHours('Mon, Wed, Fri 9am-3pm'), { days: [1, 3, 5], start: 540, end: 900 });
   assert.equal(describeHours(parseHours('Mon-Sat 7:30am to 6pm')), 'Monday to Saturday, 7:30 AM to 6 PM');
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   try {

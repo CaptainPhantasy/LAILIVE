@@ -148,7 +148,7 @@ test('editing a short name never creates a second company; rename moves the reco
     assert.equal(sneaky.status, 400, 'an ordinary save cannot change the short name');
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_tenants')).rows[0].n, 1, 'still one company');
     await pg.query(`INSERT INTO flipspeak_access(slug, code_hash, enabled, issued_at) VALUES ('simple-man', 'abc123', true, now())`);
-    await pg.query(`UPDATE legacy_tenants SET config='{"business":{"legal_name":"Simple Man"}}'::jsonb WHERE slug='simple-man'`);
+    await pg.query(`UPDATE legacy_tenants SET config='{"slug":"simple-man","business":{"legal_name":"Simple Man"}}'::jsonb WHERE slug='simple-man'`);
     const renamed = await post(handler, { action: 'rename', from: 'simple-man', to: 'simpleman-plumbing' });
     assert.equal(renamed.status, 200);
     assert.equal((await renamed.json()).movedCode, true);
@@ -156,6 +156,7 @@ test('editing a short name never creates a second company; rename moves the reco
     assert.deepEqual(rows.map(row => row.slug), ['simpleman-plumbing'], 'the record moved; no copy was left behind');
     assert.equal(rows[0].platform.slug, 'simpleman-plumbing');
     assert.equal(rows[0].config.business.legal_name, 'Simple Man', 'trade intake settings moved with it');
+    assert.equal(rows[0].config.slug, 'simpleman-plumbing', 'the trade settings name the new short name, so saving them back updates this company');
     assert.deepEqual((await pg.query('SELECT slug, code_hash FROM flipspeak_access')).rows, [{ slug: 'simpleman-plumbing', code_hash: 'abc123' }], 'the FlipSpeak code moved with it');
     await post(handler, { action: 'create', record: { ...simple, slug: 'taken' } });
     assert.equal((await post(handler, { action: 'rename', from: 'simpleman-plumbing', to: 'taken' })).status, 409, 'rename refuses a short name in use');
@@ -195,4 +196,11 @@ test('the owner sign-in returns only to the platform console', async () => {
   for (const bad of ['?next=https://evil.example/', '?next=//evil.example/admin/', '?next=/owner/', '', '?next=']) assert.equal(nextPath(bad), '', bad);
   const html = readFileSync(new URL('../dist/owner/index.html', import.meta.url), 'utf8');
   assert.match(html, /id="console-link" href="\/admin\/" hidden/, 'the workspace links back to the console, shown only to the platform owner');
+});
+
+test('the payments form inside a company is its own: its submit and typing never save or dirty the company', async () => {
+  const source = await (await import('node:fs/promises')).readFile(new URL('../src/admin/app.js', import.meta.url), 'utf8');
+  assert.match(source, /addEventListener\('submit', async event => \{\n  if \(event\.target !== event\.currentTarget\) return;/, 'the company form ignores submits that bubble from the payments form');
+  assert.match(source, /addEventListener\('input', event => \{ if \(fromPayments\(event\)\) return;/, 'typing a payment key does not mark the company as changed');
+  assert.match(source, /state\.editing\.snapshot = submitted;/, 'what is marked Saved is what was sent, not edits made while saving');
 });

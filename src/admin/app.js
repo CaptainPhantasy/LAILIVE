@@ -233,7 +233,7 @@ function syncPlan() {
 }
 
 function onEdit() { syncPlan(); syncSaveBar(); renderMarks(); }
-$('tenant-form').addEventListener('input', event => { if (event.target.id !== 'brand-swatch') onEdit(); const id = event.target.id || event.target.name; if (id && $(`${id}-error`)?.textContent) setFieldError(id, ''); });
+$('tenant-form').addEventListener('input', event => { if (fromPayments(event)) return; if (event.target.id !== 'brand-swatch') onEdit(); const id = event.target.id || event.target.name; if (id && $(`${id}-error`)?.textContent) setFieldError(id, ''); });
 $('tenant-form').addEventListener('change', onEdit);
 
 function syncSaveBar() {
@@ -286,27 +286,43 @@ function focusField(id, { fromSummary = true } = {}) {
 }
 
 // ---------- Saving ----------
+// The payments panel mounts its own form inside this one; its submit and typing are its own.
+const fromPayments = event => Boolean(event.target.closest?.('#payments'));
+let focusBeforeLock = null;
+const lockSections = locked => {
+  if (locked) focusBeforeLock = document.activeElement;
+  for (const section of document.querySelectorAll('#tenant-form .sect')) section.inert = locked;
+  // Enter in a field submits; give that field its focus back once the save settles.
+  if (!locked && focusBeforeLock?.isConnected && focusBeforeLock.closest('.sect:not([hidden])') && document.activeElement === document.body) focusBeforeLock.focus({ preventScroll: true });
+  if (!locked) focusBeforeLock = null;
+};
 $('tenant-form').addEventListener('submit', async event => {
+  if (event.target !== event.currentTarget) return;
   event.preventDefault();
   const record = read();
+  const submitted = JSON.stringify(record);
   const taken = !state.editing.slug && state.tenants.some(t => t.slug === record.slug);
   const errors = validateRecord(record, { mobileRaw: $('owner-mobile').value, perServiceRaw: $('per-service').value, bundleRaw: $('bundle').value, taken });
   if (Object.keys(errors).length) { showErrors(errors); return; }
   const button = $('save-tenant'); button.disabled = true; button.classList.add('is-busy'); $('save-label').textContent = 'Saving…'; setStatus('');
+  // Fields hold still while the save is in flight, so what is marked Saved is what was sent.
+  lockSections(true);
   try {
     const isNew = !state.editing.slug;
     await api('/api/admin/tenants', { method: 'POST', body: JSON.stringify(isNew ? { action: 'create', record } : { action: 'update', slug: state.editing.slug, record }) });
     await loadTenants();
+    lockSections(false);
     state.savedSlug = record.slug;
     clearErrors();
     if (isNew) { state.editing = null; await go(`#/c/${encodeURIComponent(record.slug)}/flipspeak`, { replace: true }); setStatus(`${record.company.name} added. Issue its FlipSpeak crew code here.`, 'good'); }
-    else { state.editing.snapshot = JSON.stringify(read()); setStatus('Saved', 'good'); $('form-title').textContent = record.company.name; openRecordMeta(); }
+    else { state.editing.snapshot = submitted; setStatus('Saved', 'good'); $('form-title').textContent = record.company.name; openRecordMeta(); }
   } catch (error) {
+    lockSections(false);
     if (error.status === 401 || error.status === 403) { showDoor(error.status === 403 ? 'not-owner' : 'signed-out'); return; }
     const errors = {};
     for (const issue of error.issues || []) { const id = fieldForIssue(issue.path); if (id && !errors[id]) errors[id] = issue.message; }
     if (Object.keys(errors).length) showErrors(errors); else setStatus(error.message, 'error');
-  } finally { button.classList.remove('is-busy'); syncSaveBar(); renderList(); }
+  } finally { lockSections(false); button.classList.remove('is-busy'); syncSaveBar(); renderList(); }
 });
 
 function openRecordMeta() {
