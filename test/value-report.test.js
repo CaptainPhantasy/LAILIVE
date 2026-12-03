@@ -19,12 +19,13 @@ test('the previous month is bounded by local midnight in Indianapolis', () => {
 async function seed(pg) {
   await pg.query(`CREATE TABLE legacy_assistant_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, channel text NOT NULL, visitor_name text NOT NULL DEFAULT '', contact text NOT NULL DEFAULT '', question text NOT NULL DEFAULT '', summary text NOT NULL DEFAULT '', conversation_id text NOT NULL DEFAULT '', emailed boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now())`);
   // Nov 10 2026 is a Tuesday. 15:00Z = 10 AM local (business hours); 02:00Z Nov 11 = 9 PM Nov 10 local.
-  await pg.query(`INSERT INTO legacy_assistant_events(kind,channel,visitor_name,summary,created_at) VALUES
-    ('contact_request','phone','Pat','Wants a quote for a website.','2026-11-10T15:00:00Z'),
-    ('contact_request','phone','Sam','Burst pipe, asked for a callback.','2026-11-11T02:00:00Z'),
-    ('contact_request','phone','','No conversation took place.','2026-11-12T15:00:00Z'),
-    ('contact_request','web','Ann','Asked about prices.','2026-11-20T15:00:00Z'),
-    ('contact_request','phone','Old','Last month.','2026-10-20T15:00:00Z')`);
+  await pg.query(`INSERT INTO legacy_assistant_events(kind,channel,visitor_name,summary,created_at,conversation_id) VALUES
+    ('contact_request','phone','Pat','Wants a quote for a website.','2026-11-10T15:00:00Z','call-1'),
+    ('unanswered_question','phone','Pat','Asked about hosting.','2026-11-10T15:02:00Z','call-1'),
+    ('contact_request','phone','Sam','Burst pipe, asked for a callback.','2026-11-11T02:00:00Z','call-2'),
+    ('contact_request','phone','','No conversation took place.','2026-11-12T15:00:00Z','call-3'),
+    ('contact_request','web','Ann','Asked about prices.','2026-11-20T15:00:00Z','chat-1'),
+    ('contact_request','phone','Old','Last month.','2026-10-20T15:00:00Z','call-0')`);
   await pg.query(`CREATE TABLE legacy_owner_documents (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), call_id text NOT NULL DEFAULT '', kind text NOT NULL, title text NOT NULL DEFAULT '', content text NOT NULL DEFAULT '', recipient text NOT NULL DEFAULT '', status text NOT NULL, version integer NOT NULL DEFAULT 1, created_at timestamptz NOT NULL DEFAULT now(), delivered_at timestamptz)`);
   await pg.query(`INSERT INTO legacy_owner_documents(kind,status,delivered_at) VALUES ('quote','sent','2026-11-05T15:00:00Z'),('invoice','sent','2026-11-06T15:00:00Z'),('quote','draft',NULL)`);
   await pg.query(`CREATE TABLE legacy_invoices (document uuid PRIMARY KEY DEFAULT gen_random_uuid(), amount_cents integer NOT NULL, due_date date NOT NULL, status text NOT NULL, paid_at timestamptz)`);
