@@ -51,3 +51,17 @@ test('without a caller key no idempotency key is sent, and a send still in progr
   await assert.rejects(createOwnerMailer({ env, fetcher: busy })({ to: 'a@one.test', subject: 'S', body: 'B', idempotencyKey: 'k' }), /still sending/);
   assert.deepEqual(calls, ['https://api.resend.com/emails']);
 });
+
+// A preview or development deployment emails only Douglas's own addresses.
+test('a preview deployment refuses any recipient but the owner and sends nothing', async () => {
+  const calls = [];
+  const fetcher = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return Response.json({ id: 'x' }); };
+  const mail = createOwnerMailer({ env: { VERCEL_ENV: 'preview', RESEND_API_KEY: 're_test_fixture' }, fetcher }); // steward:allow (fixture)
+  await assert.rejects(mail({ to: 'jane@doe.test', subject: 'Invoice', body: 'x' }), /preview deployment emails only the owner/);
+  await assert.rejects(mail({ to: ['douglas@legacyai.space', 'jane@doe.test'], subject: 'Invoice', body: 'x' }), /1 other recipient was refused/);
+  assert.equal(calls.length, 0, 'nothing reached Resend');
+  assert.equal(await mail({ to: ['douglas@legacyai.space', 'DouglasTalley1977@gmail.com'], subject: 'Copy', body: 'x' }), true);
+  assert.deepEqual(calls[0].body.to, ['douglas@legacyai.space', 'DouglasTalley1977@gmail.com']);
+  const prod = createOwnerMailer({ env: { VERCEL_ENV: 'production', RESEND_API_KEY: 're_test_fixture' }, fetcher }); // steward:allow (fixture)
+  assert.equal(await prod({ to: 'jane@doe.test', subject: 'Invoice', body: 'x' }), true, 'production is unchanged');
+});
