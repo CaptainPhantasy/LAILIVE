@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { loadedNotice, signedOutNotice, sectionCounts } from '../src/owner/words.js';
+import { loadedNotice, signedOutNotice, sectionCounts, markPaidNotice, closeLinkNotice } from '../src/owner/words.js';
+import { JOB_STATUSES } from '../lib/jobs.js';
 
 const html = readFileSync(new URL('../dist/owner/index.html', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../src/owner/app.js', import.meta.url), 'utf8');
@@ -15,7 +16,7 @@ test('a signed-out owner is asked for the password, not told eight sections fail
 });
 
 test('the summary counts in plain words and names what failed', () => {
-  const data = { inquiries: { inquiries: [{}] }, documents: { documents: [{ status: 'draft' }, { status: 'sent' }] }, invoices: { invoices: [{ status: 'open' }, { status: 'paid' }] }, jobs: { jobs: [{ status: 'scheduled' }, { status: 'complete' }] }, activity: { calls: [{}], bookings: [], reviews: [], followups: [] }, contacts: { contacts: [] } };
+  const data = { inquiries: { inquiries: [{}] }, documents: { documents: [{ status: 'draft' }, { status: 'sent' }] }, invoices: { invoices: [{ status: 'open' }, { status: 'paid' }] }, jobs: { jobs: [{ status: 'scheduled' }, { status: 'done' }] }, activity: { calls: [{}], bookings: [], reviews: [], followups: [] }, contacts: { contacts: [] } };
   assert.deepEqual(loadedNotice(data), { text: 'Loaded 1 inquiry, 2 documents, 1 open invoice, 2 jobs, 1 activity item, 0 visitor contacts.', error: false });
   assert.deepEqual(loadedNotice({}, ['jobs', 'invoices']), { text: 'Some sections could not be loaded: jobs, invoices. Use Refresh records to retry.', error: true });
   assert.deepEqual(sectionCounts(data), { inquiries: 1, documents: 1, invoices: 1, jobs: 1 });
@@ -41,4 +42,28 @@ test('sections follow the owner\'s day and each can be reached from the jump lin
 test('the owner is not shown developer notes', () => {
   assert.doesNotMatch(js, /in Vercel/);
   assert.doesNotMatch(js, /PA model:/);
+});
+
+// PR 67 review (three threads).
+test('the Jobs badge counts only unfinished jobs, by the status the server stores', () => {
+  assert.equal(JOB_STATUSES.at(-1), 'done');
+  assert.equal(sectionCounts({ jobs: { jobs: JOB_STATUSES.map(status => ({ status })) } }).jobs, JOB_STATUSES.length - 1);
+  assert.equal(sectionCounts({ jobs: { jobs: [{ status: 'done' }, { status: 'done' }] } }).jobs, 0, 'a workspace of finished jobs shows no badge');
+});
+
+test('Mark paid keeps the pay-link warning in view and offers the retry', () => {
+  assert.deepEqual(markPaidNotice('Gutter repair', { ok: true }), { text: 'Gutter repair marked paid.', error: false });
+  const partial = markPaidNotice('Gutter repair', { ok: true, warning: 'The Stripe pay link is still open. Mark it paid again to retry closing it.' });
+  assert.equal(partial.error, true, 'shown as a problem, so it stays until the next action');
+  assert.match(partial.text, /marked paid, but its Stripe pay link is still open/);
+  assert.match(partial.text, /Close the pay link/);
+  assert.equal(closeLinkNotice('Gutter repair', { ok: true }).error, false);
+  assert.equal(closeLinkNotice('Gutter repair', { warning: 'still open' }).error, true);
+  assert.match(js, /\.then\(r=>r\.json\(\)\);await refresh\(\);return markPaidNotice\(invoice\.title,result\)/, 'the response body is read, not discarded');
+  assert.match(js, /if\(invoice\.payLinkOpen\)\{[^\n]*action\('Close the pay link'/, 'a paid invoice with an open link keeps a retry');
+  assert.match(js, /if\(said&&typeof said==='object'\)status\(said\.text,said\.error\)/);
+});
+
+test('saving a reply draft says so in the fixed status', () => {
+  assert.match(js, /action\('Prepare a reply draft',async\(\)=>\{[^\n]*return `Reply draft saved for \$\{inquiry\.name\}/);
 });

@@ -1,6 +1,6 @@
 import { mountPaymentsPanel } from '../shared/payments-panel.js';
 import { nextPath } from './next.js';
-import { loadedNotice, signedOutNotice, sectionCounts } from './words.js';
+import { loadedNotice, signedOutNotice, sectionCounts, markPaidNotice, closeLinkNotice } from './words.js';
 const NEXT=nextPath(location.search);
 const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
@@ -21,7 +21,7 @@ async function api(path,options={}){
   if(!r.ok){let data;try{data=await r.json();}catch{}throw Object.assign(Error(data?.error||'The request could not be completed.'),{data});}
   return r;
 }
-function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{status((await fn())||'');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
+function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{const said=await fn();if(said&&typeof said==='object')status(said.text,said.error);else status(said||'');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
 async function refresh(){
   status('Loading your private records…');
   const keys=['contacts','inquiries','jobs','documents','invoices','status','preferences','activity'];
@@ -81,7 +81,7 @@ async function refresh(){
       const actions=node('p','');actions.className='invoice-actions';
       const link=node('a','Open customer reminder');link.href=invoice.reminderUrl;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);
       if(invoice.documentUrl){const pdf=node('a','Download invoice');pdf.href=invoice.documentUrl;pdf.target='_blank';pdf.rel='noopener noreferrer';actions.append(pdf);}
-      actions.append(action('Mark paid',async()=>{await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})});await refresh();return `${invoice.title} marked paid.`;}));
+      actions.append(action('Mark paid',async()=>{const result=await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})}).then(r=>r.json());await refresh();return markPaidNotice(invoice.title,result);}));
       a.append(actions);$('invoices').append(a);
     });
     if(closedInvoices.length){
@@ -91,6 +91,8 @@ async function refresh(){
         a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)} · ${invoice.status}${invoice.paidAt?' · paid '+new Date(invoice.paidAt).toLocaleDateString():''} · due ${invoice.dueDate}`));
         const links=node('p','');links.className='invoice-actions';
         if(invoice.documentUrl){const l=node('a','Download invoice');l.href=invoice.documentUrl;l.target='_blank';l.rel='noopener noreferrer';links.append(l);}
+        // Paid by hand while Stripe was unreachable: the link the customer holds still works until it is closed.
+        if(invoice.payLinkOpen){a.append(node('p','The Stripe pay link for this invoice is still open.'));links.append(action('Close the pay link',async()=>{let result;try{result=await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})}).then(r=>r.json());}catch(e){if(e.data?.warning)return closeLinkNotice(invoice.title,e.data);throw e;}await refresh();return closeLinkNotice(invoice.title,result);}));}
         a.append(links);$('invoices').append(a);
       });
     }
@@ -126,7 +128,7 @@ async function detail(id){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());
   $('detail').hidden=false;$('detail').replaceChildren(node('h2',inquiry.name),node('p',inquiry.email),node('pre',inquiry.message),node('h3','Recorded consent'));
   inquiry.consent.forEach(c=>$('detail').append(node('p',`${c.purpose}: ${c.choice} · ${new Date(c.created_at).toLocaleString()} · ${c.notice_text}`)));
-  $('detail').append(action('Prepare a reply draft',async()=>{status('Preparing a draft; no email will be sent.');const {draft}=await api('/api/owner/follow-up',{method:'POST',body:JSON.stringify({inquiryId:id,instructions:''})}).then(r=>r.json());$('detail').append(node('h3',draft.subject),node('pre',draft.body),node('p','Saved as a draft. Nothing has been sent.'));}));
+  $('detail').append(action('Prepare a reply draft',async()=>{status('Preparing a draft; no email will be sent.');const {draft}=await api('/api/owner/follow-up',{method:'POST',body:JSON.stringify({inquiryId:id,instructions:''})}).then(r=>r.json());const saved=node('p','Saved as a draft. Nothing has been sent.');$('detail').append(node('h3',draft.subject),node('pre',draft.body),saved);saved.scrollIntoView({behavior:'smooth',block:'nearest'});return `Reply draft saved for ${inquiry.name}: "${draft.subject}". Nothing has been sent.`;}));
   inquiry.drafts.forEach(d=>$('detail').append(node('h3',d.subject),node('pre',d.body)));
   $('detail').scrollIntoView({behavior:'smooth'});
 }
