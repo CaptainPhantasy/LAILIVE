@@ -1,4 +1,5 @@
 import { mountPaymentsPanel } from '../shared/payments-panel.js';
+import { mountFlipspeakPanel } from './flipspeak-panel.js';
 const $ = id => document.getElementById(id);
 const status = (id, text, error = false) => { const el = $(id); el.textContent = text; el.classList.toggle('error', error); };
 async function api(path, options = {}) {
@@ -11,10 +12,10 @@ async function api(path, options = {}) {
 }
 const SERVICES = [['service-receptionist', 'receptionist'], ['service-personal-assistant', 'personal_assistant'], ['service-calendar-booking', 'calendar_booking'], ['service-invoicing-assistant', 'invoicing_assistant'], ['service-media-content', 'media_content']];
 const defaultRecord = () => ({ slug: '', status: 'provisioning', company: { name: '', domain: '', logoUrl: '', brandColor: '#244337', timezone: 'America/Indianapolis' }, owner: { signInEmail: '', notificationEmails: [], mobile: '' }, receptionist: { name: 'Darla', enabled: true, greeting: '', hours: '' }, services: { enabled: SERVICES.map(([, key]) => key) }, plan: { mode: 'per_service', perServiceCents: 9900, bundleCents: 49999 }, readiness: { record: false, database: false, deployment: false, domain: false, phone: false, calendar: false, notes: '' } });
-let tenants = [], currentSlug = '';
+let tenants = [], currentSlug = '', flipspeak = null;
 
 function showLogin() { $('console').hidden = true; $('login').hidden = false; $('setup').hidden = true; $('sign-out').hidden = true; $('access-note').hidden = true; }
-function showConsole() { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; $('access-note').hidden = true; if (!$('payments').dataset.mounted) { $('payments').dataset.mounted = '1'; mountPaymentsPanel($('payments'), { endpoint: '/api/admin/payments', who: 'the company' }); } }
+function showConsole() { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; $('access-note').hidden = true; if (!$('payments').dataset.mounted) { $('payments').dataset.mounted = '1'; mountPaymentsPanel($('payments'), { endpoint: '/api/admin/payments', who: 'the company' }); } if (!flipspeak) flipspeak = mountFlipspeakPanel($('flipspeak'), { onSignedOut: showLogin }); else flipspeak.refresh(false); }
 
 function fill(record) {
   const c = record.company || {}, o = record.owner || {}, r = record.receptionist || {}, s = record.services?.enabled || [], p = record.plan || {}, rd = record.readiness || {};
