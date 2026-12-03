@@ -1,4 +1,6 @@
 import { mountPaymentsPanel } from '../shared/payments-panel.js';
+import { nextPath } from './next.js';
+const NEXT=nextPath(location.search);
 const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
 let auth;
@@ -146,6 +148,8 @@ $('login-form').onsubmit=async event=>{
     const data=await r.json().catch(()=>({}));
     if(!r.ok) throw Error(data.error||'The password did not match.');
     $('owner-password').value=''; $('owner-password-confirm').value=''; $('owner-pin-setup').value='';
+    // Came from the platform console's door: go straight back there.
+    if(NEXT){status('Signed in. Opening the platform console…');location.replace(NEXT);return;}
     await refresh();
   }catch(e){status(e.message,true);}finally{$('sign-in').disabled=false;}
 };
@@ -157,7 +161,13 @@ try{
   $('sign-in').disabled=false;
   $('owner-pin-row').hidden=Boolean(configured); $('owner-password-confirm-row').hidden=Boolean(configured);
   $('login-note').textContent=configured?'Enter your owner password to open your private records.':'Choose a password. Your owner PIN authorizes this once, then the password is all you need.';
-  try{await refresh();}catch{status(configured?'Enter your owner password to open your workspace.':'Choose your owner password to open the workspace.');}
+  let leaving=false;
+  if(NEXT){try{const a=await fetch('/api/admin/login',{credentials:'same-origin',cache:'no-store'}).then(x=>x.json());if(a.admin){leaving=true;status('Opening the platform console…');location.replace(NEXT);}}catch{}}
+  if(!leaving){
+    try{await refresh();}catch{status(configured?'Enter your owner password to open your workspace.':'Choose your owner password to open the workspace.');}
+    // The platform owner gets a way back to the console from the workspace header.
+    try{const a=await fetch('/api/admin/login',{credentials:'same-origin',cache:'no-store'}).then(x=>x.json());$('console-link').hidden=!a.admin;}catch{}
+  }
 }catch(e){status(e.message,true);}
 
 function showResearch(data){const out=$('competitor-results');out.replaceChildren();if(data.insight){out.append(node('p',data.insight.summary));for(const [title,items] of [['Published observations',data.insight.observations],['Opportunities to consider',data.insight.opportunities]]){out.append(node('h3',title));for(const item of items)out.append(node('p',`${item.text} (Sources: ${item.sourceIds.join(', ')})`));}out.append(node('p','Unknowns: '+data.insight.unknowns.join(' ')));}for(const source of data.sources){const a=node('a',`${source.id}: ${source.title} — read ${new Date(source.asOf).toLocaleString()}`);a.href=source.url;a.target='_blank';a.rel='noopener noreferrer';out.append(node('p','').appendChild(a).parentNode);}for(const failure of data.failures||[])out.append(node('p',`${failure.url}: ${failure.error||failure.reason||'Could not retrieve this page.'}`));}
