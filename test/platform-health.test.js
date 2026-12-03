@@ -27,6 +27,9 @@ test('health shows the newest result per check, open incidents and 30-day activi
     assert.equal(health.lastRun, '2026-12-03T06:41:00.000Z');
     assert.equal(health.activity30d.paidCents, 53500);
     assert.equal(health.activity30d.calls, null, 'a table that does not exist reads as no data');
+    await pg.query(`CREATE TABLE legacy_assistant_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind text NOT NULL, channel text NOT NULL, conversation_id text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now())`);
+    await pg.query(`INSERT INTO legacy_assistant_events(kind,channel,conversation_id,created_at) VALUES ('contact_request','phone','call-1','2026-12-01T15:00:00Z'),('unanswered_question','phone','call-1','2026-12-01T15:01:00Z'),('contact_request','phone','call-2','2026-12-02T15:00:00Z'),('contact_request','phone','','2026-12-02T16:00:00Z'),('contact_request','web','chat-1','2026-12-02T16:00:00Z')`);
+    assert.equal((await readPlatformHealth(db, now)).activity30d.calls, 3, 'two events from one call count as one call');
   } finally { await pg.close(); }
 });
 

@@ -24,13 +24,14 @@ export function mountHealthPanel(root, { onSignedOut = () => {} } = {}) {
   root.classList.add('fs');
   const summary = el('p', { class: 'fs-live', role: 'status', 'aria-live': 'polite' });
   const list = el('div', { class: 'fs-rows', role: 'list' });
+  const open = el('div', { class: 'fs-rows', role: 'list', 'aria-label': 'Open incidents' });
   const activity = el('p', { class: 'note' });
   const refresh = el('button', { class: 'secondary', type: 'button', text: 'Check again' });
   root.replaceChildren(
     el('div', { class: 'fs-head' },
-      el('div', {}, el('h2', { text: 'Platform health' }), el('p', { class: 'note', text: 'Checked every hour: the site, its certificate, email sending, the phone line, AI credit and Darla’s mailbox. Failures are emailed to you once per incident.' })),
+      el('div', {}, el('h2', { text: 'Platform health' }), el('p', { class: 'note', text: 'The latest result of each scheduled check, and any problem still open. Failures are emailed to you once per incident.' })),
       refresh),
-    summary, list, activity);
+    summary, list, open, activity);
 
   async function load() {
     root.setAttribute('aria-busy', 'true'); summary.classList.remove('error');
@@ -45,6 +46,12 @@ export function mountHealthPanel(root, { onSignedOut = () => {} } = {}) {
         el('div', { class: 'fs-name' }, el('span', { text: check.target }), el('small', { text: label(check.kind) })),
         el('span', { class: `fs-pill ${check.ok ? 'fs-good' : 'fs-bad'}`, text: check.ok ? 'OK' : 'Failing' }),
         el('div', { class: 'fs-used' }, el('span', { text: check.detail || '' }), el('small', { text: when(check.at) })),
+        el('span', {}))));
+      // Open incidents stay listed even when their last check fell out of the window.
+      open.replaceChildren(...(data.incidents || []).map(incident => el('div', { class: 'fs-row', role: 'listitem' },
+        el('div', { class: 'fs-name' }, el('span', { text: incident.target }), el('small', { text: `Open incident · ${label(incident.kind)}` })),
+        el('span', { class: 'fs-pill fs-bad', text: 'Open' }),
+        el('div', { class: 'fs-used' }, el('span', { text: incident.detail || '' }), el('small', { text: `since ${when(incident.since)}` })),
         el('span', {}))));
       const a = data.activity30d || {};
       const parts = [a.calls != null && `${a.calls} calls`, a.documentsSent != null && `${a.documentsSent} documents sent`, a.paidCents != null && `${money(a.paidCents)} marked paid`, a.inquiries != null && `${a.inquiries} inquiries`].filter(Boolean);
