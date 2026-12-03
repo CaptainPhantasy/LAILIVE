@@ -187,6 +187,10 @@ test('readiness review: the chat works on its own deployment, says what is on, a
   assert.equal(info.status, 200);
   assert.deepEqual(await info.json(), { name: 'Simple Man Plumbing', bookingOn: true, phone: '(812) 555-0100' });
   assert.equal((await closer(new Request('https://simple-man.example/api/closer', { headers: { origin: 'https://copycat.example' } }))).status, 403);
+  // The widget's own same-site request carries no Origin header; it still gets the answer.
+  const sameSite = await closer(new Request('https://simple-man.example/api/closer'));
+  assert.equal(sameSite.status, 200);
+  assert.equal((await sameSite.json()).bookingOn, true);
   provider.configured = false;
   // Without a confirmed yes, nothing is kept: the chat must not say it will hold the details.
   const facts = { name: 'X', services: [], area: [], schedule: null };
