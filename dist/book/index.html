@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <title>Book online</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/fonts/inter.css">
+  <link rel="stylesheet" href="/book/book.css">
+  <script src="/book/book.js" defer></script>
+</head>
+<body>
+  <main class="shell" aria-busy="true">
+    <header class="top">
+      <p class="eyebrow">Book online</p>
+      <h1 id="company">Loading</h1>
+      <p class="sub" id="sub">Pick a time that is open on our calendar.</p>
+    </header>
+
+    <section class="days" aria-labelledby="days-title">
+      <div class="section-head">
+        <h2 id="days-title">Day</h2>
+        <div class="week-nav">
+          <button type="button" class="ghost" id="prev" aria-label="Earlier week" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+          </button>
+          <button type="button" class="ghost" id="next" aria-label="Later week">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="day-list" id="day-list" role="listbox" aria-label="Days with open times"></div>
+    </section>
+
+    <section class="times" aria-labelledby="times-title">
+      <div class="section-head"><h2 id="times-title">Time</h2><p class="zone">Indiana time</p></div>
+      <div class="slot-grid" id="slots" role="listbox" aria-label="Open times"></div>
+      <p class="empty" id="empty" hidden></p>
+    </section>
+
+    <aside class="details" id="details" aria-labelledby="details-title">
+      <div class="card">
+        <h2 id="details-title">Your visit</h2>
+        <div class="chosen-row"><p class="chosen" id="chosen">Choose a day and a time.</p><button type="button" class="link" id="change">Change time</button></div>
+        <form id="form" novalidate>
+          <label>Full name<input id="name" name="name" autocomplete="name" maxlength="120" required></label>
+          <label>Email<input id="email" name="email" type="email" autocomplete="email" maxlength="254" required></label>
+          <label><span class="l">Phone <i>(optional)</i></span><input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
+          <label><span class="l">What do you need? <i>(optional)</i></span><textarea id="need" name="need" rows="3" maxlength="500"></textarea></label>
+          <p class="error" id="error" role="alert" hidden></p>
+          <button type="submit" class="primary" id="review" disabled>Review booking</button>
+        </form>
+        <div class="confirm" id="confirm" hidden>
+          <p class="confirm-lead">Please check this before we book it.</p>
+          <dl id="summary"></dl>
+          <div class="row">
+            <button type="button" class="ghost wide" id="back">Change</button>
+            <button type="button" class="primary wide" id="book">Confirm booking</button>
+          </div>
+        </div>
+        <div class="done" id="done" hidden>
+          <svg class="tick" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21"/><path d="M15 24.5l6.5 6.5L33.5 18"/></svg>
+          <h3>You're booked</h3>
+          <p id="done-text"></p>
+          <button type="button" class="ghost wide" id="again">Book another time</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

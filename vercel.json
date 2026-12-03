@@ -76,6 +76,9 @@
     },
     "api/closer.js": {
       "maxDuration": 60
+    },
+    "api/book.js": {
+      "maxDuration": 60
     }
   },
   "headers": [

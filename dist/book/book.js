@@ -1,0 +1,127 @@
+// Book Online: shows the free times the company's real calendar has, and books
+// one only after the visitor reviews it and presses Confirm.
+(() => {
+  'use strict';
+  const ZONE = 'America/Indianapolis';
+  const $ = id => document.getElementById(id);
+  const dayKey = iso => new Date(iso).toLocaleDateString('en-CA', { timeZone: ZONE });
+  const timeOf = iso => new Date(iso).toLocaleTimeString('en-US', { timeZone: ZONE, hour: 'numeric', minute: '2-digit' });
+  const addDays = (key, n) => { const d = new Date(`${key}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: ZONE });
+  const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
+
+  const state = { from: today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false };
+  const main = document.querySelector('main');
+
+  const showError = text => { const el = $('error'); el.textContent = text || ''; el.hidden = !text; };
+  const setChosen = () => {
+    const chosen = $('chosen');
+    chosen.textContent = state.slot ? state.slot.label : 'Choose a day and a time.';
+    chosen.classList.toggle('set', Boolean(state.slot));
+    $('review').disabled = !state.slot;
+    document.body.classList.toggle('picked', Boolean(state.slot));
+  };
+
+  const renderSlots = () => {
+    const grid = $('slots'), empty = $('empty');
+    grid.textContent = '';
+    const list = state.slots.filter(slot => dayKey(slot.start) === state.day);
+    empty.hidden = list.length > 0;
+    if (!list.length) empty.textContent = state.bookingOn ? 'No open times this day. Try another day.' : 'Online booking is not open right now. Please call us.';
+    list.forEach((slot, index) => {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'slot'; button.setAttribute('role', 'option');
+      button.style.animationDelay = `${Math.min(index, 8) * 20}ms`;
+      button.textContent = timeOf(slot.start);
+      button.setAttribute('aria-selected', String(state.slot?.start === slot.start));
+      button.addEventListener('click', () => { state.slot = slot; state.requestId = uuid(); renderSlots(); setChosen(); showError(''); });
+      grid.appendChild(button);
+    });
+  };
+
+  const renderDays = () => {
+    const list = $('day-list');
+    list.textContent = '';
+    for (let i = 0; i < 7; i++) {
+      const key = addDays(state.from, i);
+      const date = new Date(`${key}T12:00:00Z`);
+      const count = state.slots.filter(slot => dayKey(slot.start) === key).length;
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'day'; button.setAttribute('role', 'option');
+      button.disabled = count === 0;
+      button.setAttribute('aria-selected', String(key === state.day));
+      button.setAttribute('aria-label', `${date.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}, ${count} open`);
+      const small = document.createElement('small'); small.textContent = date.toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' });
+      const big = document.createElement('b'); big.textContent = String(date.getUTCDate());
+      const month = document.createElement('small'); month.textContent = date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short' });
+      button.append(small, big, month);
+      button.addEventListener('click', () => { state.day = key; state.slot = null; renderDays(); renderSlots(); setChosen(); });
+      list.appendChild(button);
+    }
+    $('prev').disabled = state.from <= today;
+  };
+
+  const load = async () => {
+    main.setAttribute('aria-busy', 'true');
+    let body = {};
+    try { body = await (await fetch(`/api/book?from=${state.from}`, { headers: { accept: 'application/json' } })).json(); } catch { body = { error: 'Booking could not load. Please try again.' }; }
+    if (body.company) {
+      $('company').textContent = body.company.name;
+      document.title = `Book online · ${body.company.name}`;
+      if (/^#[0-9a-f]{3,8}$/i.test(body.company.color || '')) document.documentElement.style.setProperty('--brand', body.company.color);
+      if (!body.bookingOn) $('sub').textContent = body.company.phone ? `Online booking is not open right now. Please call ${body.company.phone}.` : 'Online booking is not open right now.';
+    }
+    state.bookingOn = Boolean(body.bookingOn);
+    state.slots = Array.isArray(body.slots) ? body.slots : [];
+    const first = state.slots[0];
+    state.day = first ? dayKey(first.start) : state.from;
+    state.slot = null;
+    renderDays(); renderSlots(); setChosen();
+    if (body.error) { $('empty').hidden = false; $('empty').textContent = body.error; }
+    main.setAttribute('aria-busy', 'false');
+  };
+
+  $('prev').addEventListener('click', () => { if (state.from > today) { const back = addDays(state.from, -7); state.from = back < today ? today : back; load(); } });
+  $('next').addEventListener('click', () => { state.from = addDays(state.from, 7); load(); });
+
+  const field = id => $(id).value.trim();
+  $('form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (!state.slot) return;
+    if (field('name').length < 2) return showError('Please enter your full name.'), $('name').focus();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(field('email'))) return showError('Please enter a full email address.'), $('email').focus();
+    showError('');
+    const summary = $('summary'); summary.textContent = '';
+    for (const [term, value] of [['When', state.slot.label], ['Name', field('name')], ['Email', field('email')], ['Phone', field('phone')], ['Need', field('need')]]) {
+      if (!value) continue;
+      const dt = document.createElement('dt'); dt.textContent = term;
+      const dd = document.createElement('dd'); dd.textContent = value;
+      summary.append(dt, dd);
+    }
+    $('form').hidden = true; $('confirm').hidden = false; $('book').focus();
+  });
+  $('change').addEventListener('click', () => { state.slot = null; $('confirm').hidden = true; $('form').hidden = false; renderSlots(); setChosen(); showError(''); });
+  $('back').addEventListener('click', () => { $('confirm').hidden = true; $('form').hidden = false; });
+
+  $('book').addEventListener('click', async () => {
+    const button = $('book');
+    button.disabled = true; button.textContent = 'Booking';
+    let body = {}, status = 0;
+    try {
+      const response = await fetch('/api/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: state.requestId, slotStart: state.slot.start, name: field('name'), email: field('email'), phone: field('phone'), need: field('need'), confirmed: true }) });
+      status = response.status; body = await response.json().catch(() => ({}));
+    } catch { body = {}; }
+    button.disabled = false; button.textContent = 'Confirm booking';
+    if (body.booked) {
+      $('confirm').hidden = true; $('done').hidden = false; $('change').hidden = true;
+      $('done-text').textContent = `${body.label}.${body.invitationRequested ? ' We asked our calendar to send an invitation to your email.' : ''}`;
+      return;
+    }
+    $('confirm').hidden = true; $('form').hidden = false;
+    showError(body.error || 'That time could not be booked. Please choose another time.');
+    if (status === 409) load();
+  });
+
+  $('again').addEventListener('click', () => { $('done').hidden = true; $('form').hidden = false; $('change').hidden = false; $('form').reset(); state.requestId = uuid(); load(); });
+  load();
+})();
