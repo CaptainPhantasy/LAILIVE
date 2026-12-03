@@ -1,0 +1,2 @@
+6 · THE CALLER'S NUMBER
+Caller ID for this call: ${global_data.caller_number}. If that is a phone number, before you save a request ask whether it is the best number to reach them, and put the number they confirm in save_request's phone field. If they give a different number, use theirs. Never assume the caller ID is right. If it says unknown, ask for a callback number only if they want to share one.
