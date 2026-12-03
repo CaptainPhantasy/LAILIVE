@@ -41,6 +41,25 @@ test('each failure says what a client would notice', async () => {
   assert.match(byTarget(checks, 'intake').detail, /503/);
 });
 
+test('a domain verified for sending but not for receiving does not raise an alert', async () => {
+  const records = status => [
+    { record: 'SPF', type: 'MX', status }, { record: 'SPF', type: 'TXT', status },
+    { record: 'DKIM', type: 'TXT', status }, { record: 'Receiving', type: 'MX', status: 'pending' },
+  ];
+  const fetcherFor = status => async url => {
+    if (url === 'https://api.resend.com/domains/dom-1') return Response.json({ id: 'dom-1', status: 'partially_verified', records: records(status) });
+    if (url.startsWith('https://api.resend.com/domains')) return Response.json({ data: [{ id: 'dom-1', name: 'legacyai.space', status: 'partially_verified' }] });
+    if (url.includes('/api/relay/rest/phone_numbers')) return Response.json({ data: [{ number: '+18124123454', call_handler: 'relay_script' }] });
+    return Response.json({ data: [] });
+  };
+  const sending = await createServiceChecks({ env: configured, fetcher: fetcherFor('verified'), credits: async () => ({ balance: '42.10' }), wait: noWait })();
+  assert.equal(byTarget(sending, 'Email').ok, true);
+  assert.match(byTarget(sending, 'Email').detail, /verified for sending/);
+  const pending = await createServiceChecks({ env: configured, fetcher: fetcherFor('pending'), credits: async () => ({ balance: '42.10' }), wait: noWait })();
+  assert.equal(byTarget(pending, 'Email').ok, false);
+  assert.match(byTarget(pending, 'Email').detail, /partially_verified, so mail from it may be refused/);
+});
+
 test('a single blip is retried once and does not raise an alert', async () => {
   let mailCalls = 0;
   const flaky = async url => {
