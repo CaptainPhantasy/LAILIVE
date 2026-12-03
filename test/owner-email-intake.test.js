@@ -445,3 +445,115 @@ test('"Yes" then a corrected price changes the line, sends nothing, and the next
     assert.equal(Number((await pg.query('SELECT amount_cents FROM legacy_invoices')).rows[0].amount_cents), 45000, 'the registered invoice is for the corrected amount');
   } finally { await pg.close(); }
 });
+
+// Review round 1 (PR 63).
+import { applyPriceCorrection, mentionsPriceCorrection } from '../lib/owner-reply-edit.js';
+const priceSetup = async (reading, text = 'invoice Tom Becker at Becker Roofing, gutter page 400, care plan 300, clip 0.5 at 0.01, screw 0.5 at 0.01, his email tom@becker.test') => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = []; const state = { down: () => false };
+  const mail = async value => { if (state.down(value)) throw new Error('Resend 503'); sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 60, from: { address: OWNER }, subject: 'invoice for tom', messageId: '<q60@g>', date: new Date().toISOString(), source: signed(OWNER), text }];
+  const box = mailbox(messages);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  let uid = 60;
+  const reply = (subject, body) => messages.push({ uid: ++uid, from: { address: OWNER }, subject: `Re: ${subject}`, messageId: `<q${uid}@g>`, date: new Date().toISOString(), source: signed(OWNER), text: body });
+  const run = async () => (await (await intake(hook())).json()).outcomes;
+  const toCustomer = () => sent.filter(m => [].concat(m.to).includes('tom@becker.test'));
+  assert.deepEqual(await run(), ['drafted']);
+  const notice = () => sent.filter(m => /^(Draft for approval|Reply applied)/.test(m.subject)).at(-1);
+  return { pg, sent, state, reply, run, toCustomer, notice, first: notice() };
+};
+const invoice = (items, extra = {}) => ({ kind: 'invoice', title: 'Gutter page', content: 'A new gutter services page for your website.', recipient: 'tom@becker.test', items, fields: { client: { name: 'Tom Becker', company: 'Becker Roofing' }, ...(extra.fields || {}) }, ...(extra.content ? { content: extra.content } : {}) });
+
+test('a correction that names the total keeps the total safeguards even when it gives the old amount', () => {
+  const mixed = [{ description: 'Labor', qty: 0.5, unit: 'hr', unit_price: 100 }, { description: 'Materials', qty: 1, unit_price: 50 }];
+  const refused = applyPriceCorrection(mixed, 'change the total to 150 not 100');
+  assert.equal(refused.ok, false, 'the $100 labor rate is not "the total"');
+  assert.match(refused.error, /2 priced lines/);
+  const taxed = applyPriceCorrection([{ description: 'Gutter page', qty: 1, unit_price: 400 }], 'Change the total to $450 not $400', { tax: '50' });
+  assert.equal(taxed.ok, false, 'with $50 tax the total is $450 already; the line is not changed');
+  assert.match(taxed.error, /tax, credit or payment/);
+  const wrong = applyPriceCorrection([{ description: 'Gutter page', qty: 1, unit_price: 400 }], 'change the total to 450 not 300');
+  assert.equal(wrong.ok, false); assert.match(wrong.error, /total is \$400, not \$300/);
+  assert.equal(applyPriceCorrection([{ description: 'Gutter page', qty: 1, unit_price: 400 }], 'change the total to 450 not 400').items[0].unit_price, 450);
+  // Without the word "total" the old figure still names a line.
+  assert.equal(applyPriceCorrection(mixed, 'make it 120 not 100').items[0].unit_price, 120);
+});
+
+test('"yes" with a price change on a later line never sends the old price', async () => {
+  assert.equal(mentionsPriceCorrection('yes\nmake it 450'), true);
+  assert.equal(mentionsPriceCorrection('yes\n\nDouglas Talley\n317-555-0142'), false);
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }]));
+  try {
+    t.reply(t.first.subject, 'yes\nmake it 450');
+    assert.deepEqual(await t.run(), ['edited']);
+    assert.equal(t.toCustomer().length, 0, 'the $400 invoice was not emailed');
+    assert.equal((await t.pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items[0].unit_price, 450);
+  } finally { await t.pg.close(); }
+});
+
+test('a price reply to an older review email is refused instead of matching a different line', async () => {
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }, { description: 'Care plan', qty: 1, unit_price: 300 }]));
+  try {
+    t.reply(t.first.subject, 'Change 400 to 500'); assert.deepEqual(await t.run(), ['edited']);
+    t.reply(t.notice().subject, 'Change 300 to 400'); assert.deepEqual(await t.run(), ['edited']);
+    // v1 showed Gutter page at $400; now Care plan carries $400.
+    t.reply(t.first.subject, 'Change 400 to 450');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    const items = (await t.pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items;
+    assert.deepEqual(items.map(item => Number(item.unit_price)), [500, 400], 'Care plan was not changed by the stale reply');
+    assert.ok(t.sent.some(m => m.subject.startsWith('Not changed:') && /it is now revision 3/.test(m.body)));
+  } finally { await t.pg.close(); }
+});
+
+test('a price that would break the register cap or leave a free line is refused before the revision is saved', async () => {
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }, { description: 'Clip', qty: 0.5, unit_price: 0.01 }, { description: 'Screw', qty: 0.5, unit_price: 0.01 }]));
+  try {
+    t.reply(t.first.subject, 'Change 400 to 999999.99');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    assert.ok(t.sent.some(m => m.subject.startsWith('Not changed:') && /register cap/.test(m.body)));
+    t.reply(t.first.subject, 'Change 400 to 0');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    const doc = (await t.pg.query('SELECT items,version FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.version, 1); assert.equal(Number(doc.items[0].unit_price), 400);
+  } finally { await t.pg.close(); }
+});
+
+test('a price the wording also states changes with the line, and a figure that is not clearly the price stops the edit', async () => {
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }], { content: 'A new gutter services page. The agreed charge is $400.00.' }), 'invoice Tom Becker at Becker Roofing, gutter page 400, the agreed charge is $400.00, tom@becker.test');
+  try {
+    t.reply(t.first.subject, 'Change 400 to 450');
+    assert.deepEqual(await t.run(), ['edited']);
+    const doc = (await t.pg.query('SELECT items,version,content FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.content, 'A new gutter services page. The agreed charge is $450.00.');
+    assert.equal(Number(doc.items[0].unit_price), 450);
+    const applied = t.notice();
+    assert.match(applied.body, /The agreed charge is \$450\.00\.[\s\S]*Priced lines:\n- Gutter page: \$450\.00/, 'the review email shows the changed sentence and the line');
+    t.reply(applied.subject, 'approve'); assert.deepEqual(await t.run(), ['approved']);
+    const customer = t.toCustomer()[0];
+    assert.match(customer.body, /\$450\.00/); assert.doesNotMatch(customer.body, /\$400/, 'the customer never reads the old price');
+  } finally { await t.pg.close(); }
+  // A bare "400" in the wording may not be the price: nothing is changed.
+  const bare = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }], { content: 'Gutter page for the shop at 400 Main St.' }), 'invoice Tom Becker at Becker Roofing, gutter page 400, shop at 400 Main St, tom@becker.test');
+  try {
+    bare.reply(bare.first.subject, 'Change 400 to 450');
+    assert.deepEqual(await bare.run(), ['edit-failed']);
+    assert.match(bare.sent.find(m => m.subject.startsWith('Not changed:')).body, /also mentions the old figure: "Gutter page for the shop at 400 Main St\."/);
+    const doc = (await bare.pg.query('SELECT items,version FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.version, 1); assert.equal(Number(doc.items[0].unit_price), 400);
+  } finally { await bare.pg.close(); }
+});
+
+test('a "No change needed" answer that failed to send is sent on the retry', async () => {
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }]));
+  try {
+    t.state.down = value => value.subject.startsWith('No change needed');
+    t.reply(t.first.subject, 'Change the total to $400');
+    assert.deepEqual(await t.run(), ['retry'], 'the email is not closed while its only answer is undelivered');
+    t.state.down = () => false;
+    await t.pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
+    assert.deepEqual(await t.run(), ['edited']);
+    assert.equal(t.sent.filter(m => m.subject.startsWith('No change needed')).length, 1);
+    assert.equal((await t.pg.query('SELECT version FROM legacy_owner_documents')).rows[0].version, 1);
+  } finally { await t.pg.close(); }
+});
