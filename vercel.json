@@ -42,7 +42,7 @@
       "maxDuration": 30
     },
     "api/frontdesk/owner.js": {
-      "maxDuration": 60,
+      "maxDuration": 180,
       "includeFiles": "lib/stationery/**"
     },
     "api/frontdesk/document.js": {
@@ -139,7 +139,7 @@
     },
     {
       "path": "/api/owner/monitor",
-      "schedule": "41 11 * * *"
+      "schedule": "41 * * * *"
     },
     {
       "path": "/api/owner/prospects",
@@ -156,6 +156,10 @@
     {
       "path": "/api/owner/seasonal",
       "schedule": "29 12 * * *"
+    },
+    {
+      "path": "/api/owner/value-report",
+      "schedule": "5 14 1 * *"
     },
     {
       "path": "/api/frontdesk/intake",

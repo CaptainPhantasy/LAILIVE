@@ -58,11 +58,25 @@ test('the chase notifies owners once per week and stops when the invoice is paid
     assert.equal(sent.length, 1, 'one email to both owner addresses');
     assert.deepEqual(sent[0].to, OWNER_ADDRESSES);
     assert.match(sent[0].body, /Nothing was sent to a customer/);
+    assert.equal(sent[0].subject, '1 invoice due soon');
     assert.ok(!sent.some(message => message.to === 'customer@example.com'));
     assert.equal((await (await handler(post({ action: 'chase' }))).json()).pending, 0);
     assert.equal((await pg.query("SELECT count(*)::int AS n FROM legacy_invoice_events WHERE event='reminder_due'")).rows[0].n, 1);
     assert.equal((await handler(post({ action: 'paid', document_id: docId }))).status, 200);
     assert.equal((await (await handler(post({ action: 'chase' }))).json()).pending, 0);
+  } finally { await pg.close(); }
+});
+
+test('an invoice past its due date is called overdue, with the days late', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const now = () => Date.parse('2026-11-30T13:23:00Z');
+  const handler = createInvoiceHandler({ getDb: () => db, mail: async message => { sent.push(message); return true; }, env, now });
+  try {
+    await setup(pg, { title: 'Invoice ADS-1' });
+    await handler(post({ action: 'register', document_id: docId, amount_cents: 15000, due_date: '2026-10-25' }));
+    assert.equal((await (await handler(post({ action: 'chase' }))).json()).pending, 1);
+    assert.equal(sent[0].subject, '1 invoice overdue');
+    assert.match(sent[0].body, /Invoice ADS-1 — \$150\.00 — 36 days overdue \(due 2026-10-25\)/);
   } finally { await pg.close(); }
 });
 

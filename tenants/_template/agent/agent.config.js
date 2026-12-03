@@ -30,8 +30,21 @@ export default {
 
   // First words every caller hears.
   greeting: "Thank you for calling Example Company. I'm Riley, the AI receptionist. How can I help?", // EDIT ME
+  greetingNoBarge: true, // callers hear the whole greeting, including that it's an AI receptionist
+  timezone: 'America/Indiana/Indianapolis', // EDIT ME if the business is elsewhere
+
+  // The one sentence said before saving a message (also stored as what the caller heard).
+  messageNotice: "I'll pass your name, email and request along so {{company}} can get back to you.",
+
+  // What the receptionist says while a tool runs. Keys are language codes from "languages".
+  fillers: {
+    check_availability: { 'en-US': ['Let me check the calendar.'] },
+    book_appointment: { 'en-US': ['Booking that now.'] },
+    save_request: { 'en-US': ['Saving that now.'] },
+  },
 
   // Working hours, in the exact words the receptionist says.
+  // One day range and one time range, e.g. "Monday–Friday, 8am–5pm"; booking pauses otherwise.
   hours: 'Monday–Friday, 8am–5pm', // EDIT ME
 
   // ── How the receptionist sounds ───────────────────────────────────────────
@@ -95,12 +108,12 @@ export default {
   confirmationCheck: {
     threshold: 0.8,
     save: {
-      question: 'In `conversation`, after the details were read back, did the caller clearly say yes to saving the name, email and request in `proposed_function`?',
+      question: 'In `conversation`, after the details were read back, did the caller ask for, or clearly agree to, a follow-up with the name, email and request in `proposed_function`?',
       onFail: 'save_request was not run: the caller has not clearly agreed yet. Read the name, email and request back and ask whether to save them. Nothing was saved (saved=false).',
     },
     book: {
-      question: 'In `conversation`, after the date, time, name and email were read back, did the caller clearly say yes to booking the appointment in `proposed_function`?',
-      onFail: 'book_appointment was not run: the caller has not clearly agreed yet. Read the time, name and email back and ask whether to book it. Nothing was booked (booked=false).',
+      question: 'In `conversation`, did the caller clearly say yes to booking the appointment in `proposed_function` after its date, time, name and an email or a callback number were read back?',
+      onFail: 'book_appointment was not run: the caller has not clearly agreed yet. Read the time, the name and the email or callback number back and ask whether to book it. Nothing was booked (booked=false).',
     },
   },
 

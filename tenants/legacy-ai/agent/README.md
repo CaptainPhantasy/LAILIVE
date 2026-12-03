@@ -25,15 +25,15 @@ flowchart LR
 
 | File | What it holds | Edit it when |
 |---|---|---|
-| `agent.config.js` | Names, greeting, hours, languages and voice, model, pronunciations, mishearing fixes, the confirmation-check questions, the call limit, and the feature switches. Every line is commented. | You want her to sound, hear or behave differently. |
+| `agent.config.js` | Names, greeting (and whether callers can talk over it), time zone, hours (which also set the booking window), the one-sentence message notice, what she says while tools run, languages and voice, model, pronunciations, mishearing fixes, the confirmation-check questions, the call limit, and the feature switches. Every line is commented. | You want her to sound, hear or behave differently. |
 | `prompts/1-receptionist.md` | Her main prompt (identity, what she knows, sayings, call flow). | You change what she says about the business. |
 | `prompts/2-saving-a-message.md` | How she takes a message for Douglas. `{{inquiryNotice}}` is the consent wording she reads. | You change the message-taking rules. |
 | `prompts/3-appointments.md` | Appointment rules. `{{hours}}` and `{{bookingRules}}` are filled in by the code. | You change appointment wording. |
-| `prompts/3a-booking-on.md` | Booking rules while the calendar is live. | The booking window changes. |
-| `prompts/3b-booking-paused-custom-hours.md` | What she does when the hours in /admin differ from the calendar's. | Rarely. |
+| `prompts/3a-booking-on.md` | Booking rules while the calendar is live. `{{bookingWindow}}` is her stated hours. | You change booking wording. |
+| `prompts/3b-booking-paused-custom-hours.md` | What she does when the hours can't be read as one day range and one time range. | Rarely. |
 | `prompts/4-caller-number.md` | Confirm the caller ID and save the confirmed number. On with `features.callerNumber`. | |
 | `prompts/5-returning-caller.md` | Use the last call's summary, never read back personal details. On with `features.returningCallers`. | |
-| `prompts/6-call-summary.md` | What the AI writes for the call report email after each call. | |
+| `prompts/6-call-summary.md` | The call report after each call, as JSON fields (summary, name, callback number, email, need, urgency, saved, booked), laid out as lines in the report email. | You want other fields. |
 | `prompts/7-call-limit-wrap-up.md` | What she is told when the call hits its time limit. | |
 | `knowledge.md` | The text her search tool looks through (3 results per search). Pinned by `knowledge.sha256`. | The website or catalog changes. Run `npm test`; it prints the new hash to paste into the config. |
 
@@ -50,6 +50,10 @@ flowchart LR
 | Calendar first | `book_appointment` starts off; open slots switch it on | `features.calendarFirst` |
 | Email backup model | `lib/gateway.js` (`OWNER_EMAIL_FALLBACK_MODELS` to change, `none` to turn off) | env |
 | Spend per tenant | `lib/gateway.js` (`TENANT_SLUG`; `AI_GATEWAY_REPORTING=off` to stop) | env |
+
+## Built on (2026-12-03)
+
+The agent is the SignalWire SDK's `AgentBase` (3.18.0), not the deprecated ConciergeAgent prefab. Tools: `check_availability` (a date only), `book_appointment` (email or callback number), `save_request`, the knowledge search, and SignalWire's `check_time`. Turn timing is SignalWire's default.
 
 ## Rules that hold whatever you edit
 

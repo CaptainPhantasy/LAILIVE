@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -38,34 +38,15 @@ async function render(options = {}) {
 }
 const aiOf = document => document.sections.main.find(verb => verb.ai).ai;
 const fn = (ai, name) => ai.SWAIG.functions.find(item => item.function === name);
-const before = JSON.parse(readFileSync(new URL('./fixtures/darla-swml-before-nine.json', import.meta.url), 'utf8'));
 const legacy = loadAgentProfile('legacy-ai');
-const featuresOff = { ...legacy, pronunciations: [], mishearings: [], callLimit: null, features: FEATURES_OFF };
 
-test('with the nine upgrades off, Darla renders byte for byte what she rendered before the profile folder', async () => {
-  // The fixture is the SWML from main at be549b6, rendered the same way.
-  assert.deepEqual(await render({ profile: featuresOff, features: FEATURES_OFF }), before);
-});
-
-test('with the upgrades on, the only differences from before are the nine phone upgrades', async () => {
+// test/fixtures/darla-swml.json is the reviewed SWML Darla serves a caller and
+// the owner mobile. A change to what she is told or can do shows up as a diff
+// to that file in review. Regenerate it with: UPDATE_DARLA_SNAPSHOT=1 npm test
+test('Darla renders exactly the reviewed SWML snapshot', async () => {
   const now = await render({ callerHistory: async () => '' });
-  for (const label of ['caller', 'owner']) {
-    const ai = aiOf(now[label]);
-    // Remove exactly what the upgrades add; what is left must be the old SWML.
-    const sections = ai.prompt.text.split('\n\n8 · THE CALLER');
-    assert.equal(sections.length, 2, 'caller number and returning caller sections are appended at the end');
-    ai.prompt.text = sections[0];
-    for (const name of ['save_request', 'book_appointment']) delete fn(ai, name).gates;
-    delete fn(ai, 'book_appointment').active;
-    delete fn(ai, 'save_request').parameters.properties.phone;
-    ai.hints = ai.hints.filter(hint => typeof hint === 'string');
-    delete ai.pronounce;
-    delete ai.params.hard_stop_time;
-    delete ai.params.hard_stop_prompt;
-    delete ai.global_data.caller_number;
-    delete ai.global_data.last_call_summary;
-  }
-  assert.deepEqual(now, before);
+  if (process.env.UPDATE_DARLA_SNAPSHOT === '1') writeFileSync(new URL('./fixtures/darla-swml.json', import.meta.url), `${JSON.stringify(now, null, 2)}\n`);
+  assert.deepEqual(now, JSON.parse(readFileSync(new URL('./fixtures/darla-swml.json', import.meta.url), 'utf8')));
 });
 
 test('1 confirmation check: save and book carry a yes/no gate; a no returns saved/booked false', async () => {
@@ -73,7 +54,7 @@ test('1 confirmation check: save and book carry a yes/no gate; a no returns save
   for (const [name, flag] of [['save_request', 'saved=false'], ['book_appointment', 'booked=false']]) {
     const [gate] = fn(ai, name).gates;
     assert.equal(gate.threshold, 0.8);
-    assert.match(gate.question, /clearly say yes/);
+    assert.match(gate.question, /clearly (say yes|agree)/);
     assert.match(gate.question, /`conversation`/);
     assert.ok(gate.on_fail.response.includes(flag), 'a blocked call never reads as a success');
     // Only the original gate keys: a platform with gates but without a later key refuses the function.
@@ -247,10 +228,10 @@ test('the template folder is valid and renders a complete receptionist under its
   assert.ok(fn(ai, 'search_knowledge'));
   assert.equal(ai.params.hard_stop_time, '20m');
   // Another tenant's receptionist never gives Legacy AI's facts or sends reports to Legacy AI's owner.
-  assert.equal(ai.global_data.venue_name, 'Example Company');
-  assert.deepEqual(ai.global_data.services, []);
-  assert.match(agent.getDirections().response, /Example Company.*\(555\) 010-0100/);
-  assert.match(ai.prompt.text, /booking is paused/, 'hours the calendar cannot offer pause live booking');
+  assert.doesNotMatch(JSON.stringify(ai.global_data), /Legacy|Douglas/);
+  assert.ok(ai.hints.includes('Example Company'));
+  assert.ok(!ai.hints.includes('The Silent Closer'), 'no Legacy AI catalog names');
+  assert.match(ai.prompt.text, /Appointments are one hour, Monday–Friday, 8am–5pm/, 'booking follows the tenant\'s own hours');
   const reporting = await createLegacyConciergeAgent({ origin: 'https://preview.example.test', webhookSecret: secret, sessionSecret: 's'.repeat(40), getStore: () => ({}), booking: { configured: false }, profile, callReportUrl: 'https://legacyai.space/api/frontdesk/message' });
   assert.equal(aiOf(JSON.parse(reporting.renderSwml(randomUUID()))).post_prompt_url, undefined);
 });
