@@ -56,7 +56,7 @@ export function mountHealthPanel(root, { onSignedOut = () => {}, onData = () => 
         el('strong', { text: plain.name }),
         el('small', { text: state + (row.at ? ` · checked ${when(row.at)}` : '') }),
         !row.ok && plain.impact ? el('small', { class: 'impact', text: plain.impact }) : null,
-        !row.ok && row.detail ? el('small', { class: 'detail', text: row.detail }) : null));
+        !row.ok && row.detail ? el('small', { class: 'health-detail', text: row.detail }) : null));
   };
 
   async function load() {

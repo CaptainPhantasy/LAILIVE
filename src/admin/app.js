@@ -133,7 +133,7 @@ function openRecord(route) {
     el('span', { class: `status-pill status-${record.status}` }, el('span', { class: 'dot', 'aria-hidden': 'true' }), STATUS_LABEL[record.status] || record.status),
     el('span', { class: 'mono', text: row.slug }),
     isCurrent ? el('span', { class: 'this-deployment', text: 'This deployment' }) : null,
-  ] : [el('span', { text: 'Fill in the company and owner, then add it. The other sections open once it is saved.' })]));
+  ].filter(Boolean) : [el('span', { text: 'Fill in the company and owner, then add it. FlipSpeak and Payments open once it is saved.' })]));
   // Short name: free while new; fixed afterwards, changed only by Rename.
   $('slug').readOnly = Boolean(row); $('slug').classList.toggle('is-fixed', Boolean(row));
   $('rename').hidden = !row || isCurrent;
@@ -244,10 +244,11 @@ function syncSaveBar() {
   button.classList.toggle('is-saved', !isNew && !dirty && state.savedSlug === state.editing?.slug);
   $('save-label').textContent = isNew ? 'Add company' : dirty ? 'Save changes' : state.savedSlug === state.editing?.slug ? 'Saved' : 'No changes';
   $('detail').classList.toggle('is-dirty', dirty);
+  $('detail').classList.toggle('is-idle', !isNew && !dirty && state.savedSlug !== state.editing?.slug && !$('form-status').textContent);
   if (dirty && $('form-status').dataset.kind !== 'error') setStatus('Unsaved changes');
   else if (!dirty && $('form-status').textContent === 'Unsaved changes') setStatus('');
 }
-function setStatus(text, kind = '') { const node = $('form-status'); node.textContent = text; node.dataset.kind = kind; }
+function setStatus(text, kind = '') { const node = $('form-status'); node.textContent = text; node.dataset.kind = kind; if (text) $('detail').classList.remove('is-idle'); }
 
 // ---------- Validation: inline, in plain words, with a summary ----------
 function setFieldError(id, message) {
