@@ -1,5 +1,5 @@
-import { createAdminLoginHandler } from '../../lib/platform-admin.js';
-import { getDb } from '../../lib/concierge/database.js';
+import { createAdminStatusHandler } from '../../lib/platform-admin.js';
 
-// Separate platform-console sign-in. It never grants the tenant owner workspace.
-export default { fetch: createAdminLoginHandler({ getDb }) };
+// Tells the console page whether this browser's /owner sign-in may open it. The platform
+// console has no password of its own.
+export default { fetch: createAdminStatusHandler() };

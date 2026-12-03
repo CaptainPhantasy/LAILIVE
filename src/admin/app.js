@@ -6,7 +6,7 @@ async function api(path, options = {}) {
   const response = await fetch(path, { ...options, headers: { Accept: 'application/json', ...(options.body ? { 'Content-Type': 'application/json' } : {}) }, credentials: 'same-origin', cache: 'no-store' });
   if (!response.ok) {
     let data; try { data = await response.json(); } catch { /* no body */ }
-    const error = Error(data?.error || 'The request could not be completed.'); error.issues = data?.issues; throw error;
+    const error = Error(data?.error || 'The request could not be completed.'); error.issues = data?.issues; error.status = response.status; throw error;
   }
   return response;
 }
@@ -14,8 +14,15 @@ const SERVICES = [['service-receptionist', 'receptionist'], ['service-personal-a
 const defaultRecord = () => ({ slug: '', status: 'provisioning', company: { name: '', domain: '', logoUrl: '', brandColor: '#244337', timezone: 'America/Indianapolis' }, owner: { signInEmail: '', notificationEmails: [], mobile: '' }, receptionist: { name: 'Darla', enabled: true, greeting: '', hours: '' }, services: { enabled: SERVICES.map(([, key]) => key) }, plan: { mode: 'per_service', perServiceCents: 9900, bundleCents: 49999 }, readiness: { record: false, database: false, deployment: false, domain: false, phone: false, calendar: false, notes: '' } });
 let tenants = [], currentSlug = '', flipspeak = null;
 
-function showLogin() { $('console').hidden = true; $('login').hidden = false; $('setup').hidden = true; $('sign-out').hidden = true; $('access-note').hidden = true; }
-function showConsole() { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; $('access-note').hidden = true; if (!$('payments').dataset.mounted) { $('payments').dataset.mounted = '1'; mountPaymentsPanel($('payments'), { endpoint: '/api/admin/payments', who: 'the company' }); } if (!flipspeak) flipspeak = mountFlipspeakPanel($('flipspeak'), { onSignedOut: showLogin }); else flipspeak.refresh(false); }
+// The console opens with the owner's own /owner sign-in; there is no admin password.
+function showDoor(signedIn = false) {
+  $('console').hidden = true; $('sign-out').hidden = true; $('access-note').hidden = true; $('door').hidden = false;
+  $('door-title').textContent = signedIn ? 'This sign-in cannot open the console' : 'Sign in to open the console';
+  $('door-note').textContent = signedIn ? 'The platform console is only for the platform owner.' : 'The platform console opens with your owner sign-in. There is no separate password.';
+  $('door-link').hidden = signedIn;
+}
+const showLogin = () => showDoor(false);
+function showConsole() { $('door').hidden = true; $('console').hidden = false; $('sign-out').hidden = false; $('access-note').hidden = true; if (!$('payments').dataset.mounted) { $('payments').dataset.mounted = '1'; mountPaymentsPanel($('payments'), { endpoint: '/api/admin/payments', who: 'the company' }); } if (!flipspeak) flipspeak = mountFlipspeakPanel($('flipspeak'), { onSignedOut: showLogin }); else flipspeak.refresh(false); }
 
 function fill(record) {
   const c = record.company || {}, o = record.owner || {}, r = record.receptionist || {}, s = record.services?.enabled || [], p = record.plan || {}, rd = record.readiness || {};
@@ -61,23 +68,12 @@ async function load() {
     else newTenant();
     renderList(); showConsole();
   } catch (error) {
-    if (String(error.message).includes('Sign in')) showLogin();
+    if (error.status === 401 || error.status === 403) showDoor(error.status === 403);
     else status('list-status', error.message, true);
   }
 }
 
 function newTenant() { currentSlug = ''; fill(defaultRecord()); $('form-title').textContent = 'New company'; renderList(); }
-
-$('login-form').onsubmit = async event => {
-  event.preventDefault(); $('sign-in').disabled = true; status('login-status', 'Checking…');
-  try {
-    const response = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('admin-password').value }), credentials: 'same-origin', cache: 'no-store' });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw Error(data.error || 'That password did not match.');
-    $('admin-password').value = ''; status('login-status', ''); await load();
-  } catch (error) { status('login-status', error.message, true); }
-  finally { $('sign-in').disabled = false; }
-};
 
 $('tenant-form').onsubmit = async event => {
   event.preventDefault(); $('save-tenant').disabled = true; status('form-status', 'Saving…');
@@ -92,25 +88,12 @@ $('tenant-form').onsubmit = async event => {
 };
 
 $('new-tenant').onclick = () => { newTenant(); status('form-status', ''); };
-$('setup-form').onsubmit = async event => {
-  event.preventDefault(); $('setup-save').disabled = true; status('setup-status', 'Saving…');
-  try {
-    const response = await fetch('/api/admin/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('setup-password').value, confirm: $('setup-confirm').value }), credentials: 'same-origin', cache: 'no-store' });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw Error(data.error || 'The admin password could not be set.');
-    $('setup-password').value = ''; $('setup-confirm').value = ''; status('setup-status', ''); await load();
-  } catch (error) { status('setup-status', error.message, true); }
-  finally { $('setup-save').disabled = false; }
-};
-
-$('sign-out').onclick = async () => { try { await fetch('/api/admin/login', { method: 'DELETE', credentials: 'same-origin' }); } catch { /* still show the door */ } location.reload(); };
+// Signing out here signs out of the owner workspace too, because it is the same sign-in.
+$('sign-out').onclick = async () => { try { await fetch('/api/owner/login', { method: 'DELETE', credentials: 'same-origin' }); } catch { /* still show the door */ } location.reload(); };
 
 (async () => {
   try {
-    const { configured, ownerSignedIn } = await fetch('/api/admin/login', { credentials: 'same-origin', cache: 'no-store' }).then(response => response.json());
-    $('sign-in').disabled = false;
-    if (configured) { $('setup').hidden = true; $('access-note').hidden = true; await load(); }
-    else if (ownerSignedIn) { $('access-note').hidden = true; $('login').hidden = true; $('console').hidden = true; $('sign-out').hidden = true; $('setup').hidden = false; }
-    else { $('login').hidden = true; $('setup').hidden = true; $('console').hidden = true; $('sign-out').hidden = true; $('access-note').hidden = false; $('access-note').textContent = 'No admin password is set. Open /owner and sign in, then return to /admin to set it.'; }
+    const { admin, signedIn } = await fetch('/api/admin/login', { credentials: 'same-origin', cache: 'no-store' }).then(response => response.json());
+    if (admin) await load(); else showDoor(signedIn);
   } catch { showLogin(); }
 })();

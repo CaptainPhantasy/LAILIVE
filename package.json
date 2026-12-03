@@ -7,7 +7,6 @@
     "build:seo": "node build-seo.mjs",
     "dev": "node preview.mjs",
     "test": "node --test test/*.test.js",
-    "admin:hash": "node -e \"import('./lib/platform-admin.js').then(module => console.log(module.hashAdminPassword(process.argv[1])))\"",
     "test:build": "node --test test/*.test.js"
   },
   "dependencies": {
