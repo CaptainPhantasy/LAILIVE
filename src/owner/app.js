@@ -48,7 +48,19 @@ async function refresh(){
   if(data.jobs){
     $('jobs').replaceChildren();
     if(!data.jobs.jobs.length)$('jobs').append(node('p','No jobs yet.'));
-    data.jobs.jobs.forEach(job=>{const a=node('article','');a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));$('jobs').append(a);});
+    data.jobs.jobs.forEach(job=>{
+      const a=node('article','');
+      a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));
+      // When the job is, in Indiana time whatever device the owner is on.
+      const when=job.scheduledAt?new Date(job.scheduledAt):null;
+      const time=opts=>when.toLocaleString('en-US',{timeZone:'America/Indiana/Indianapolis',...opts});
+      a.append(node('p',when&&!Number.isNaN(when.getTime())?`${time({weekday:'long',month:'long',day:'numeric'})} at ${time({hour:'numeric',minute:'2-digit'})} (Indiana time)`:'Time not set'));
+      if(job.notes){const notes=node('p',`Notes: ${job.notes}`);notes.className='muted';a.append(notes);}
+      // Opens the job page (the one the technician uses). The session is checked again when it is followed.
+      const links=node('p','');links.className='invoice-actions';
+      const open=node('a','Open job');open.href=`/api/owner/jobs?open=${encodeURIComponent(job.jobId)}`;open.target='_blank';open.rel='noopener noreferrer';links.append(open);
+      a.append(links);$('jobs').append(a);
+    });
   } else fail('jobs','Jobs');
   if(data.documents){
     $('documents').replaceChildren();
