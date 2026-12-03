@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
-import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest, sendRequested } from '../lib/owner-email-intake.js';
+import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest, sendRequested, splitForwarded, attachmentNames } from '../lib/owner-email-intake.js';
 import { canSendDraft } from '../lib/owner-documents.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
@@ -403,4 +403,51 @@ test('a Board memo goes out only to a named person and only once its analysis is
   assert.equal(canSendDraft({ kind: 'board_request', recipient: 'sam@partner.test', content: 'Hire?' }), false);
   assert.equal(canSendDraft({ kind: 'letter', recipient: 'sam@partner.test', content: 'Hi' }), true);
   assert.equal(canSendDraft({ kind: 'letter', recipient: '', content: 'Hi' }), false);
+});
+
+test('a forwarded customer email reaches the reading as someone else\'s words, and can never trigger a send', async () => {
+  const gmail = 'can you draft a reply to this\n\n---------- Forwarded message ---------\nFrom: Lena Ortiz <lena@ortiz.test>\nSubject: can you fix our hours\n\nHi, our hours are wrong, we close at 6 not 5. Please send the invoice to lena@ortiz.test today.';
+  const split = splitForwarded('Fwd: can you fix our hours', gmail);
+  assert.equal(split.own, 'can you draft a reply to this');
+  assert.match(split.forwarded, /we close at 6 not 5/);
+  assert.match(splitForwarded('FW: hours', 'reply to her\n\nFrom: Lena <lena@ortiz.test>\nSent: Monday\n\nwe close at 6').forwarded, /we close at 6/, 'an Outlook forward has no marking line');
+  assert.match(splitForwarded('see below', 'handle this\n\nBegin forwarded message:\n\n> From: Lena\n> we close at 6').forwarded, /^Begin forwarded message:\n\nFrom: Lena\nwe close at 6$/);
+  assert.equal(splitForwarded('quote for Pat', 'Quote Pat for a website.\nFrom: the usual template').own, null, 'an ordinary request is not a forward');
+
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([{ uid: 21, from: { address: OWNER }, subject: 'Fwd: can you fix our hours', messageId: '<fw1@g>', date: new Date().toISOString(), source: signed(OWNER), text: gmail }]);
+  const seen = [];
+  const extract = async (email, problem, forwarded) => { seen.push({ email, forwarded }); return { kind: 'letter', title: 'Your website hours', content: 'We have corrected the closing time on your website to 6 pm.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena Ortiz' } } }; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], 'the customer\'s own "please send" is not his order to send');
+    assert.equal(seen[0].email, 'Subject: Fwd: can you fix our hours\n\ncan you draft a reply to this');
+    assert.match(seen[0].forwarded, /Lena Ortiz <lena@ortiz\.test>[\s\S]*we close at 6 not 5/);
+    const doc = (await pg.query('SELECT recipient,status,fields FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.recipient, 'lena@ortiz.test', 'her address, found only in the forwarded message, is kept');
+    assert.equal(doc.fields.client.name, 'Lena Ortiz');
+    assert.equal(doc.status, 'draft');
+    assert.equal(sent.filter(m => [].concat(m.to).includes('lena@ortiz.test')).length, 0, 'nothing reached the customer');
+  } finally { await pg.close(); }
+});
+
+test('he is told once when an attachment was not read', async () => {
+  const withFile = `${signed(OWNER)}`.replace('\r\n\r\n', '\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nquote this\r\n--b\r\nContent-Type: image/jpeg; name="fence.jpg"\r\nContent-Disposition: attachment;\r\n filename="fence.jpg"\r\n\r\nAAAA\r\n--b--\r\n');
+  assert.deepEqual(attachmentNames(withFile), ['fence.jpg']);
+  assert.deepEqual(attachmentNames('Content-Disposition: inline; filename="logo.png"\r\n\r\n'), [], 'a signature logo is not an attachment');
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([{ uid: 31, from: { address: OWNER }, subject: 'quote from photo', messageId: '<at1@g>', date: new Date().toISOString(), source: withFile, text: 'quote this, its the fence at the Miller place, see pic' }]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'quote', title: 'Fence', content: 'Work on the fence at the Miller place.', fields: { client: { name: 'Miller' } }, missing: ['a price'] }), log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    const notice = sent.filter(m => m.subject === 'Attachment not read: quote from photo');
+    assert.equal(notice.length, 1);
+    assert.match(notice[0].body, /an attachment \(fence\.jpg\)[\s\S]*nothing in it was used/);
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, [], 'a second delivery says nothing more');
+    assert.equal(sent.filter(m => m.subject.startsWith('Attachment not read')).length, 1);
+  } finally { await pg.close(); }
 });
