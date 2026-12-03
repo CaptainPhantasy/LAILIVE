@@ -227,3 +227,16 @@ test('a failed link close keeps the payment and can be retried', async () => {
     assert.equal((await post(stripe.fetcher)).status, 409, 'nothing left to do');
   } finally { await pg.close(); }
 });
+
+// Rigid rule 4 (2026-12-03): with Stripe set up, the delivered invoice's next step is its pay link.
+test('a delivered invoice tells the customer how to pay: the pay link with Stripe, a reply without it', async () => {
+  for (const [envOverride, pattern] of [[{}, /Pay online by card with the link under How to pay/], [{ STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '' }, /Reply to the email this invoice came with to arrange payment\./]]) {
+    const stripe = fakeStripe();
+    const { pg, sent, response } = await approvedInvoice({ stripe, envOverride });
+    try {
+      assert.equal(response.status, 303);
+      assert.match(sent.at(-1).body, pattern);
+      assert.doesNotMatch(sent.at(-1).body, /To confirm this invoice, open the sign-off link/);
+    } finally { await pg.close(); }
+  }
+});

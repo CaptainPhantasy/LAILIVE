@@ -182,3 +182,27 @@ test('the customer email prints the same wording as the PDF', async () => {
   assert.match(email.body, /Structured opening\.\n\nFindings\n\nRoots at 42 feet\./);
   assert.doesNotMatch(email.body, /Dictated words/);
 });
+
+// Rigid rule 4 (2026-12-03): an invoice's default next step is how to pay, with the pay link once Stripe made one.
+test('an invoice defaults to how to pay, never to typing a name on a sign-off link', async () => {
+  const base = { kind: 'invoice', title: 'Repair', content: 'Replaced the float switch.', recipient: 'c@example.test', items: [{ description: 'Labor', qty: '2', unit_price: '95' }], fields: { client: { name: 'Casey Morgan' } } };
+  const plain = ownerDocumentToKit(base, { issued: '2026-12-02', due: '2026-12-09' });
+  assert.equal(plain.next_step, 'Pay the amount due by the due date. Reply to the email this invoice came with to arrange payment.');
+  assert.doesNotMatch(plain.next_step, /sign-off|type your name/);
+  const own = ownerDocumentToKit({ ...base, fields: { ...base.fields, payment: 'Pay by check to Legacy AI.' } }, { issued: '2026-12-02', due: '2026-12-09' });
+  assert.equal(own.next_step, 'Pay the amount due by the due date, as shown under How to pay.');
+  const linked = { ...base, reference: 'INV-004', fields: { ...base.fields, payment: 'Pay online by card: https://buy.stripe.com/test_abc' } };
+  assert.match(ownerDocumentToKit(linked, { issued: '2026-12-02' }).next_step, /^Pay online by card with the link under How to pay/);
+  // A next step he dictated still wins, and a quote keeps its sign-off step.
+  assert.equal(ownerDocumentToKit({ ...base, fields: { ...base.fields, next_step: 'Call me first.' } }, { issued: '2026-12-02' }).next_step, 'Call me first.');
+  assert.match(ownerDocumentToKit({ ...base, kind: 'quote' }, { issued: '2026-12-02' }).next_step, /sign-off link/);
+  // In the email, paying leads: the sign-off button is never the main one on an invoice.
+  const { data } = await renderOwnerDocument(linked, { issued: '2026-12-02', due: '2026-12-09' });
+  const email = customerDocumentEmail({ doc: linked, data, pdfUrl: 'https://legacyai.space/p', signoffUrl: 'https://legacyai.space/s', origin: 'https://legacyai.space', payUrl: 'https://buy.stripe.com/test_abc' });
+  assert.match(email.body, /Pay online by card with the link under How to pay/);
+  assert.ok(email.html.indexOf('https://buy.stripe.com/test_abc') < email.html.indexOf('https://legacyai.space/s'), 'the pay button comes before the sign-off link');
+  const noPay = await renderOwnerDocument(base, { issued: '2026-12-02', due: '2026-12-09' });
+  const quiet = customerDocumentEmail({ doc: base, data: noPay.data, pdfUrl: 'https://legacyai.space/p', signoffUrl: 'https://legacyai.space/s', origin: 'https://legacyai.space' });
+  assert.match(quiet.body, /Reply to the email this invoice came with to arrange payment\./);
+  assert.match(quiet.html, /background:#FFFFFF;[^"]*"><a href="https:\/\/legacyai\.space\/s"/, 'the sign-off button is the plain, secondary one');
+});

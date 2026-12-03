@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
-import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest } from '../lib/owner-email-intake.js';
+import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest, sendRequested } from '../lib/owner-email-intake.js';
+import { canSendDraft } from '../lib/owner-documents.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
 const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com', CRON_SECRET: 'cron-secret' }; // steward:allow
@@ -321,4 +322,112 @@ test('an owner email asking for a service runs that service; a stranger asking f
     if (table) assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 0, 'a service request makes no document');
     assert.ok(!sent.some(m => [].concat(m.to).includes('jo@example.com') || [].concat(m.to).includes('me@example.com')), 'no customer or stranger is emailed');
   } finally { await pg.close(); }
+});
+
+// Rigid rule 1 (2026-12-03): any clear approval counts; a change, a question or a hold never does.
+test('approval accepts any clear approval on the first line, and never a change, question or hold', () => {
+  for (const yes of ['APPROVE', 'Approved.', 'yes', 'Yes!', 'yes send it', 'Looks good, send it', 'ok go ahead', 'OK, go ahead.', 'approved, thanks', 'Send to the customer', 'Send the invoice', 'Send it', 'send', 'Yep', 'LGTM', 'It’s good to go', 'Sounds good, send it out', 'Yes please',
+    'Yes\n\nDouglas Talley\nLegacy AI\n(812) 412-3454\nSent from my iPhone', 'APPROVE\n\nOn Tue Douglas wrote:']) assert.equal(isApproval(yes), true, yes);
+  for (const no of ['', 'no', 'No.', 'not yet', 'Hold', 'hold off', 'wait', 'Wait until Monday', "don't send", 'Don’t send it', 'do not send', 'send it?', 'Can you send it', 'Should I send it?', 'thanks', 'Thank you', 'great', 'ok but wait',
+    'approve but change the price to 500', 'yes, change the date to Friday', 'Approve the $500 price', 'Send it after lunch', 'Send it to Pat', 'Yes send it to pat@rivera.test', 'Change "Monday" to "Tuesday"', 'yes\nbut change the price to 500', 'Yes\nWait until Monday', 'Looks good\nCan you add the tax?'])
+    assert.equal(isApproval(no), false, no);
+});
+
+// Rigid rule 2 (2026-12-03): a request that says to send it is sent once drafted, with a copy to him.
+test('a send request is aimed at an address in the same email and is held by any review wording', () => {
+  const to = 'jane@doe.test';
+  for (const yes of ['Invoice Jane Doe at Doe LLC for setup $500. Send this invoice to jane@doe.test.', 'Quote Jane, jane@doe.test, website $3,500, and send it to the customer.', 'Letter to Jane (jane@doe.test): thanks. Email it to Jane at jane@doe.test', 'Invoice jane@doe.test $40 and send it out'])
+    assert.equal(sendRequested(yes, to), true, yes);
+  for (const no of ['Send me a quote for Jane at jane@doe.test, website $3,500.', 'Quote Jane at jane@doe.test $500.', 'Invoice jane@doe.test $40. Send it to jane@doe.test but let me see it first.', "Invoice jane@doe.test $40. Don't send it yet.", 'Send this to jane@doe.test for my review', 'Email it to me. Jane is jane@doe.test', 'Invoice $40, send it to xjane@doe.test'])
+    assert.equal(sendRequested(no, to), false, no);
+  assert.equal(sendRequested('Send it to jane@doe.test', ''), false, 'no recipient, no send');
+  assert.equal(sendRequested('Send it to the customer', 'other@doe.test'), false, 'the address must be in the same email');
+});
+
+test('an email that says to send the invoice sends it once drafted and emails him the copy; "send me" still waits for review', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 21, from: { address: OWNER }, subject: 'Invoice for Jane Doe', messageId: '<s1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe at Doe LLC for the receptionist setup, $640. Send this invoice to jane@doe.test.' }];
+  const box = mailbox(messages);
+  let reading = { kind: 'invoice', title: 'Receptionist setup', content: 'Receptionist setup for Doe LLC.', recipient: 'jane@doe.test', items: [{ description: 'Receptionist setup', qty: 1, unit_price: 640 }], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['sent-on-request']);
+    const customer = sent.filter(m => m.to === 'jane@doe.test');
+    assert.equal(customer.length, 1, 'the customer got the invoice once');
+    assert.match(customer[0].subject, /^Invoice INV-/); assert.ok(customer[0].attachment?.url);
+    const copy = sent.find(m => m.subject.startsWith('Sent to jane@doe.test: Invoice INV-'));
+    assert.ok(copy, 'he got a copy of exactly what went out'); assert.deepEqual(copy.to, OWNER_ADDRESSES);
+    assert.equal(copy.html, customer[0].html); assert.equal(copy.attachment.url, customer[0].attachment.url);
+    assert.match(copy.body, /^Your copy\. This was emailed to jane@doe\.test as your request asked\./);
+    assert.ok(!sent.some(m => m.subject.startsWith('Draft for approval')), 'no review notice when he said to send it');
+    assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'sent');
+    // "Send me a quote" asks for a draft for him: review stays the default.
+    reading = { kind: 'quote', title: 'Website refresh', content: 'A refresh of your website.', recipient: 'pat@rivera.test', items: [{ description: 'Website refresh', qty: 1, unit_price: 3500 }], fields: { client: { name: 'Pat Rivera' } } };
+    messages.push({ uid: 22, from: { address: OWNER }, subject: 'Quote', messageId: '<s2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Send me a quote for Pat Rivera, pat@rivera.test, website refresh $3,500.' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.ok(!sent.some(m => m.to === 'pat@rivera.test'));
+    assert.ok(sent.some(m => m.subject.startsWith('Draft for approval: Website refresh')));
+  } finally { await pg.close(); }
+});
+
+test('a send request that cannot go out falls back to review with the reason, and APPROVE sends it later', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  // Stripe is set up but refuses the key, so the invoice cannot carry its pay link.
+  let stripeUp = false;
+  const stripeFetch = async url => stripeUp
+    ? (url.endsWith('/prices') ? Response.json({ id: 'price_T1' }) : Response.json({ id: 'plink_T1', url: 'https://buy.stripe.com/test_t1' }))
+    : Response.json({ error: { message: 'Invalid API Key provided' } }, { status: 401 });
+  const stripeEnv = { ...env, STRIPE_SECRET_KEY: 'rk_test_fixture123', STRIPE_WEBHOOK_SECRET: 'whsec_fixture123' }; // steward:allow (fixtures)
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env: stripeEnv, mail, stripeFetch });
+  const messages = [{ uid: 31, from: { address: OWNER }, subject: 'Invoice for Jane', messageId: '<f1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe, jane@doe.test, setup $640, and send it to the customer.' }];
+  const box = mailbox(messages);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'invoice', title: 'Setup', content: 'Receptionist setup.', recipient: 'jane@doe.test', items: [{ description: 'Setup', qty: 1, unit_price: 640 }], fields: { client: { name: 'Jane Doe' } } }), log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['send-failed']);
+    assert.ok(!sent.some(m => m.to === 'jane@doe.test'), 'nothing reached the customer');
+    const doc = (await pg.query('SELECT id,status,version FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.status, 'draft');
+    assert.ok(sent.some(m => m.subject.startsWith('Draft for approval: Setup') && /Reply APPROVE to email it to jane@doe\.test/.test(m.body)), 'the review email went out');
+    assert.ok(sent.some(m => m.subject === 'Not sent yet: Setup' && /Stripe could not create the pay link/.test(m.body)));
+    stripeUp = true;
+    messages.push({ uid: 32, from: { address: OWNER }, subject: `Re: Draft for approval: Setup [Draft ${doc.id.slice(0, 8)} v${doc.version}]`, messageId: '<f2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Yes, send it' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved']);
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
+  } finally { await pg.close(); }
+});
+
+// Rigid rule 3 (2026-12-03): a Board memo can go to a person he names, on his approval.
+test('a Board memo for a named person waits for his approval, then goes to that person without a sign-off link', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 41, from: { address: OWNER }, subject: 'Board question', messageId: '<m1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'The Board: should I hire a second technician this winter? Send the memo to sam@partner.test.' }];
+  const box = mailbox(messages);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'board_request', title: 'Second technician', content: 'Should I hire a second technician this winter?', recipient: 'sam@partner.test' }), generateBoard: async () => '## Recommendation\nHire part-time first.', log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], 'a Board memo is never sent on the request alone');
+    const memo = (await pg.query("SELECT id,version,recipient,status FROM legacy_owner_documents WHERE kind='board_request'")).rows[0];
+    assert.equal(memo.recipient, 'sam@partner.test'); assert.equal(memo.status, 'draft');
+    assert.ok(!sent.some(m => m.to === 'sam@partner.test'));
+    const notice = sent.find(m => m.subject.startsWith('Draft for approval: Second technician'));
+    assert.match(notice.body, /Reply APPROVE to email it to sam@partner\.test/);
+    messages.push({ uid: 42, from: { address: OWNER }, subject: `Re: ${notice.subject}`, messageId: '<m2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Approved, thanks' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved']);
+    const out = sent.find(m => m.to === 'sam@partner.test');
+    assert.ok(out, 'the named person got the memo'); assert.match(out.subject, /^Board memo from Legacy AI: /); assert.ok(out.attachment?.url);
+    assert.doesNotMatch(out.body, /signoff|Sign off/i, 'a memo has nothing to sign');
+    assert.ok(sent.some(m => m.subject === 'Sent: Second technician' && /sam@partner\.test/.test(m.body)));
+  } finally { await pg.close(); }
+});
+
+test('a Board memo goes out only to a named person and only once its analysis is in it', () => {
+  const analysed = 'Question:\nHire?\n\nBoard analysis:\nYes.';
+  assert.equal(canSendDraft({ kind: 'board_request', recipient: 'sam@partner.test', content: analysed }), true);
+  assert.equal(canSendDraft({ kind: 'board_request', recipient: '', content: analysed }), false);
+  assert.equal(canSendDraft({ kind: 'board_request', recipient: 'sam@partner.test', content: 'Hire?' }), false);
+  assert.equal(canSendDraft({ kind: 'letter', recipient: 'sam@partner.test', content: 'Hi' }), true);
+  assert.equal(canSendDraft({ kind: 'letter', recipient: '', content: 'Hi' }), false);
 });
