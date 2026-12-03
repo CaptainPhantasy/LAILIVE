@@ -317,6 +317,22 @@ test('a send request is aimed at an address in the same email and is held by any
   assert.equal(sendRequested('Send it to the customer', 'other@doe.test'), false, 'the address must be in the same email');
 });
 
+// Review findings on PR 47 (Codex, 2026-12-03): conditional or negated sends stay drafts.
+test('a request that says not to send, or to send only after approval, stays a draft', () => {
+  const to = 'jane@doe.test';
+  for (const no of ['Invoice Jane Doe $500. Send it to jane@doe.test only after I approve it.', 'Invoice Jane Doe $500. Do not actually send it to jane@doe.test.', "Invoice Jane $500. Don't email it to jane@doe.test just yet.", 'Invoice Jane $500 and send it to jane@doe.test once I say so.', 'Invoice Jane $500. Send it to jane@doe.test when I give the go-ahead.', 'Invoice Jane $500. Send it to jane@doe.test if I sign off.', 'Invoice Jane $500, send to jane@doe.test pending my OK.', 'Quote Jane $500 and send it to jane@doe.test after I have looked at it.', 'Invoice Jane $500. Never ever send it to jane@doe.test without me.', 'Invoice Jane $500, no need to send to jane@doe.test yet'])
+    assert.equal(sendRequested(no, to), false, no);
+  assert.equal(sendRequested('Invoice Jane Doe at Doe LLC for setup $500. Send this invoice to jane@doe.test.', to), true, 'a plain send still sends');
+});
+
+// Review findings on PR 47: a correction after "Yes" means the draft is not sent as it stands.
+test('an approval followed by a correction line is not an approval; a signature still is', () => {
+  for (const no of ['Yes\nMake the total $500.', 'Yes\nUse jane@example.com as the recipient.', 'Approved\nAlso add the sales tax', 'Send it\nIt goes to Pat now', 'Yes\nTotal should be 450', 'Looks good\nPlease use the new address on Elm St', 'OK\nJane Doe <jane@new.test>'])
+    assert.equal(isApproval(no), false, no);
+  for (const yes of ['Yes\n\nDouglas Talley\nLegacy AI\n(812) 412-3454\nSent from my iPhone', 'Approved\nThanks\nDouglas', 'Send it\n--\nDouglas Talley | Legacy AI LLC\n812-412-3454\ndouglas@legacyai.space\nlegacyai.space', 'APPROVE\nBest regards,\nDouglas Talley'])
+    assert.equal(isApproval(yes), true, yes);
+});
+
 test('an email that says to send the invoice sends it once drafted and emails him the copy; "send me" still waits for review', async () => {
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   const mail = async value => { sent.push(value); };
@@ -342,6 +358,31 @@ test('an email that says to send the invoice sends it once drafted and emails hi
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
     assert.ok(!sent.some(m => m.to === 'pat@rivera.test'));
     assert.ok(sent.some(m => m.subject.startsWith('Draft for approval: Website refresh')));
+  } finally { await pg.close(); }
+});
+
+// Review findings on PR 47: a retry of the same email never emails the customer twice,
+// even when the model words its second reading differently.
+test('a retried send request reuses its document and does not email the customer again', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 31, from: { address: OWNER }, subject: 'Invoice for Jane Doe', messageId: '<r1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe at Doe LLC for the receptionist setup, $640. Send this invoice to jane@doe.test.' }];
+  const box = mailbox(messages);
+  let reading = { kind: 'invoice', title: 'Receptionist setup', content: 'Receptionist setup for Doe LLC.', recipient: 'jane@doe.test', items: [{ description: 'Receptionist setup', qty: 1, unit_price: 640 }], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['sent-on-request']);
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
+    // The same email comes round again (a lost or failed run), and this time
+    // the model words the document differently, which would be a new draft ID.
+    await pg.query("UPDATE legacy_owner_email_receipts SET outcome='retry', claimed_at=now() - interval '1 hour'");
+    reading = { ...reading, title: 'Receptionist setup for Doe LLC', content: 'Setup of the AI receptionist for Doe LLC.' };
+    const again = (await (await intake(hook())).json()).outcomes;
+    assert.deepEqual(again, ['sent-on-request'], 'the retry reports the earlier send');
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1, 'the customer still got it once');
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1, 'no second document');
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_invoices')).rows[0].n, 1, 'no second invoice reference');
   } finally { await pg.close(); }
 });
 
