@@ -15,7 +15,8 @@
   // still shows the chat correctly.
   const cssHref = new URL('/closer/widget.css', script.src).href;
   const name = (script.dataset.name || '').trim().slice(0, 60);
-  const color = /^#[0-9a-f]{3,8}$/i.test(script.dataset.color || '') ? script.dataset.color : '#1f3d33';
+  const hex = value => /^#[0-9a-f]{3,8}$/i.test(value || '');
+  const color = hex(script.dataset.color) ? script.dataset.color : '#1f3d33';
   const ownGreeting = (script.dataset.greeting || '').trim().slice(0, 200);
   const left = script.dataset.side === 'left';
   // What the header and greeting promise follows what the company has on:
@@ -136,6 +137,8 @@
     bookingOn = info.bookingOn === true;
     $('#promise').textContent = bookingOn ? 'Answers and booking, any time' : 'Answers and messages, any time';
     if (!name && typeof info.name === 'string' && info.name.trim()) $('#title').textContent = info.name.trim().slice(0, 60);
+    // The company's own brand color, when the page did not set one.
+    if (!hex(script.dataset.color) && hex(info.color)) wrap.style.setProperty('--brand', info.color);
     if (!state.messages.length) render();
   }).catch(() => {});
 })();

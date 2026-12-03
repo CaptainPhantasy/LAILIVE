@@ -185,7 +185,9 @@ test('readiness review: the chat works on its own deployment, says what is on, a
   // The widget asks what to promise in its header.
   const info = await closer(new Request('https://simple-man.example/api/closer', { headers: { origin } }));
   assert.equal(info.status, 200);
-  assert.deepEqual(await info.json(), { name: 'Simple Man Plumbing', bookingOn: true, phone: '(812) 555-0100' });
+  const infoBody = await info.json();
+  assert.deepEqual({ ...infoBody, color: undefined }, { name: 'Simple Man Plumbing', color: undefined, bookingOn: true, phone: '(812) 555-0100' });
+  assert.match(infoBody.color, /^#[0-9a-f]{6}$/i);
   assert.equal((await closer(new Request('https://simple-man.example/api/closer', { headers: { origin: 'https://copycat.example' } }))).status, 403);
   // The widget's own same-site request carries no Origin header; it still gets the answer.
   const sameSite = await closer(new Request('https://simple-man.example/api/closer'));
