@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { createServiceRunner, SERVICE_IDS, SERVICES, groundService, serviceMenu } from '../lib/darla-services.js';
+import { requestInstructions, requestSchema } from '../lib/owner-email-intake.js';
+
+const env = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' };
+const fixed = Date.parse('2026-12-03T15:00:00Z');
+const runnerFor = (db, extracted, extra = {}) => {
+  const sent = [];
+  const run = createServiceRunner({ getDb: () => db, mail: async message => { sent.push(message); return true; }, env, now: () => fixed, extractService: async id => extracted[id], ...extra });
+  return { run, sent };
+};
+
+test('every service Darla runs is offered to her email reading, by name', () => {
+  assert.ok(SERVICE_IDS.length >= 13);
+  for (const id of SERVICE_IDS) assert.match(requestInstructions, new RegExp(`- ${id}: `));
+  assert.equal(serviceMenu().split('\n').length, SERVICE_IDS.length);
+  assert.equal(requestSchema.parse({ kind: 'service', service: 'review_request', title: 'Review', content: 'ask Jo for a review' }).service, 'review_request');
+});
+
+test('a review request asked for by email saves a draft and emails only the owner its approval link', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const { run, sent } = runnerFor(db, { review_request: { customer_name: 'Jo Rivera', customer_email: 'jo@example.com' } });
+  try {
+    const result = await run('review_request', 'Subject: review\n\nPlease ask Jo Rivera (jo@example.com) for a review of the drain job.');
+    assert.equal(result.ok, true, result.message);
+    assert.equal(result.data.status, 'draft');
+    assert.ok(sent.length >= 1);
+    assert.ok(sent.every(message => ![].concat(message.to).includes('jo@example.com')), 'nothing goes to the customer before approval');
+    assert.match(sent[0].body, /Approve and send/);
+    const row = (await pg.query('SELECT job_id, customer_email, status FROM legacy_review_requests')).rows[0];
+    assert.equal(row.job_id, '20261203-jo-rivera');
+    assert.equal(row.status, 'draft');
+  } finally { await pg.close(); }
+});
+
+test('a customer email the owner never wrote stops the request before anything is saved', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const { run, sent } = runnerFor(db, { review_request: { customer_name: 'Jo Rivera', customer_email: 'stranger@example.com' } });
+  try {
+    const result = await run('review_request', 'Ask Jo Rivera for a review, her email is jo@example.com');
+    assert.equal(result.ok, false);
+    assert.match(result.message, /stranger@example\.com is not in your email/);
+    assert.equal(sent.length, 0);
+  } finally { await pg.close(); }
+});
+
+test('a seasonal piece, a competitor watch and a review reply each run from plain words', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const { run, sent } = runnerFor(db, {
+    seasonal: { name: 'Furnace tune-up', topic: 'Why a fall furnace tune-up saves money', month: 10, day: 1, channel: 'email' },
+    review_reply: { reviewer: 'Sam', rating: 2, review: 'They were late but fixed it.' },
+  }, { factories: { competitors: () => async request => { const body = await request.json(); return Response.json(body.action === 'add' ? { ok: true, url: 'https://rival.example/prices', seeded: true } : { checked: 1, changed: 0, failures: [] }); } } });
+  try {
+    const seasonal = await run('seasonal', 'Every October 1, draft an email about why a fall furnace tune-up saves money.');
+    assert.equal(seasonal.ok, true, seasonal.message);
+    assert.match(seasonal.message, /every year on October 1/);
+    assert.equal((await pg.query('SELECT name, month, day, channel FROM legacy_seasonal_rules')).rows[0].month, 10);
+
+    const reply = await run('review_reply', 'Sam left us 2 stars: "They were late but fixed it." Write a reply.');
+    assert.equal(reply.ok, true, reply.message);
+    assert.ok(sent.some(message => /Review reply draft for Sam/.test(message.subject)));
+  } finally { await pg.close(); }
+  const { run: watch } = runnerFor(null, { competitor_watch: { url: 'https://rival.example/prices' } }, { factories: { competitors: () => async () => Response.json({ ok: true, url: 'https://rival.example/prices', seeded: true }) } });
+  const watched = await watch('competitor_watch', 'Watch rival.example/prices for me');
+  assert.equal(watched.ok, true, watched.message);
+  assert.match(watched.message, /watching https:\/\/rival\.example\/prices/);
+});
+
+test('a job, its technician and an add-on offer all run by email, and a price he never gave is refused', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const { run, sent } = runnerFor(db, {
+    job_create: { job: 'J-77', customer_name: 'Ann Lee', address: '12 Elm St', service: 'Camera inspection', technician: 'Mike' },
+    job_assign: { job: 'J-77', technician: 'Luis' },
+    upsell: { job: 'J-77', name: 'Root treatment', price: 149 },
+  });
+  try {
+    const created = await run('job_create', 'New job J-77 for Ann Lee at 12 Elm St, camera inspection, send Mike.');
+    assert.equal(created.ok, true, created.message);
+    assert.equal((await pg.query("SELECT assigned_to, source FROM legacy_jobs WHERE job_id='J-77'")).rows[0].assigned_to, 'Mike');
+    const assigned = await run('job_assign', 'Give J-77 to Luis instead.');
+    assert.equal(assigned.ok, true, assigned.message);
+    const offered = await run('upsell', 'Offer Ann on J-77 a root treatment for $149.');
+    assert.equal(offered.ok, true, offered.message);
+    assert.equal((await pg.query('SELECT price_cents FROM legacy_upsell_offers')).rows[0].price_cents, 14900);
+    assert.ok(sent.length >= 3);
+  } finally { await pg.close(); }
+  const { run: wrong, sent: none } = runnerFor(null, { upsell: { job: 'J-77', name: 'Root treatment', price: 199 } });
+  const refused = await wrong('upsell', 'Offer Ann on J-77 a root treatment for $149.');
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /price 199 is not in your email/);
+  assert.equal(none.length, 0);
+});
+
+test('a follow-up plan starts from the lead he names and drafts steps for his approval', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  await pg.query('CREATE TABLE legacy_contacts (id uuid PRIMARY KEY, name text NOT NULL, email text NOT NULL)');
+  await pg.query("CREATE TABLE legacy_inquiries (id uuid PRIMARY KEY, contact_id uuid NOT NULL, message text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now())");
+  await pg.query("INSERT INTO legacy_contacts VALUES ('99999999-8888-4777-8666-555555555555','Pat Inquiry','pat@example.com')");
+  await pg.query("INSERT INTO legacy_inquiries(id,contact_id,message) VALUES ('11111111-2222-4333-8444-555555555555','99999999-8888-4777-8666-555555555555','Need a water heater quote')");
+  const steps = [{ subject: 'Checking in', body: 'Pat, just checking in on the water heater. Reply here any time.', delay_days: 0 }];
+  const { run, sent } = runnerFor(db, { followup: { customer_email: 'pat@example.com' } }, { draftFollowups: async ({ name }) => { assert.equal(name, 'Pat Inquiry'); return steps; } });
+  try {
+    const result = await run('followup', 'Follow up with pat@example.com about the water heater.');
+    assert.equal(result.ok, true, result.message);
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_followup_steps')).rows[0].n, 1);
+    assert.ok(sent.some(message => /Follow-up plan for Pat Inquiry/.test(message.subject)));
+    const missing = await run('followup', 'Follow up with nobody@example.com');
+    assert.equal(missing.ok, false);
+  } finally { await pg.close(); }
+});
+
+test('grounding names every value that is not in the owner\'s own email', () => {
+  assert.deepEqual(groundService('upsell', { job: 'J-1', name: 'x', price: 85.5 }, 'job J-1, add it for $85.50'), []);
+  assert.equal(groundService('review_reply', { rating: 4, review: 'ok' }, 'they gave us four stars').length, 0);
+  assert.equal(groundService('review_reply', { rating: 5, review: 'ok' }, 'they gave us four stars').length, 1);
+  assert.equal(groundService('competitor_watch', { url: 'https://evil.example' }, 'watch rival.com').length, 1);
+  for (const id of SERVICE_IDS) assert.ok(SERVICES[id].label && SERVICES[id].when && SERVICES[id].fields);
+});

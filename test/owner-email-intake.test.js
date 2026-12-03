@@ -295,3 +295,30 @@ test('a lost answer email is retried, and a corrected reading that is a question
     assert.ok(!table || (await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n === 0, 'nothing was saved as a document');
   } finally { await pg.close(); }
 });
+
+test('an owner email asking for a service runs that service; a stranger asking for one changes nothing', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [
+    { uid: 31, from: { address: OWNER }, subject: 'Review for Jo', messageId: '<s1@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Ask Jo Rivera (jo@example.com) for a review of the drain job.' },
+    { uid: 32, from: { address: OWNER }, subject: 'Watch a rival', messageId: '<s2@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Watch rival.example/prices for me.' },
+    { uid: 33, from: { address: 'stranger@example.test' }, subject: 'Review for me', messageId: '<s3@x>', date: new Date().toISOString(), source: signed('stranger@example.test'), text: 'Ask me@example.com for a review.' },
+  ];
+  const box = mailbox(messages);
+  const readings = { 'Review for Jo': { kind: 'service', service: 'review_request', title: 'Review request', content: 'Ask Jo Rivera for a review' }, 'Watch a rival': { kind: 'service', service: 'competitor_watch', title: 'Watch rival', content: 'Watch rival.example/prices' } };
+  const extract = async text => readings[/Subject: ([^\n]+)/.exec(text)[1]];
+  const ran = [];
+  const services = async (id, text) => { ran.push([id, text]); return id === 'competitor_watch' ? { ok: true, message: 'Done. I\'m watching https://rival.example/prices and will email you the day its page changes.' } : { ok: true, message: '' }; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, services, log: () => {} });
+  try {
+    const result = await (await intake(hook())).json();
+    assert.deepEqual(result.outcomes, ['service-review_request', 'service-competitor_watch', 'ignored-sender']);
+    assert.deepEqual(ran.map(([id]) => id), ['review_request', 'competitor_watch']);
+    assert.match(ran[0][1], /jo@example\.com/, 'the service reads the owner\'s own words');
+    assert.ok(sent.some(m => m.subject === 'Done: competitor watch' && /rival\.example/.test(m.body)));
+    const table = (await pg.query("SELECT to_regclass('legacy_owner_documents') AS t")).rows[0].t;
+    if (table) assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 0, 'a service request makes no document');
+    assert.ok(!sent.some(m => [].concat(m.to).includes('jo@example.com') || [].concat(m.to).includes('me@example.com')), 'no customer or stranger is emailed');
+  } finally { await pg.close(); }
+});
