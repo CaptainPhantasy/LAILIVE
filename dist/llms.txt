@@ -1,8 +1,8 @@
 # Legacy AI
 
-> Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, already in production. One call. One person. One bill.
+> Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, most already running in production. One call. One person. One bill.
 
-Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as an auto body shop in Bloomington, a plumber's office in Nashville, a chiropractor in Columbus, and a property inspection company covering every county in Indiana. The model is a menu: read the solutions, pick what hurts, and agree on scope, price and timeline in writing before work begins. Service trades, advertising exchanges and combined arrangements are welcome.
+Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Most of what is offered is already built and running; a few solutions are built to order for each business. The model is a menu: read the solutions, pick what hurts, and agree on scope, price and timeline in writing before work begins. Service trades, advertising exchanges and combined arrangements are welcome.
 
 ## Pages
 - [Thesis — what Legacy AI is](https://legacyai.space/): The promise, the proof points and the working philosophy.

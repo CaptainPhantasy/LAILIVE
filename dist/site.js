@@ -77,7 +77,7 @@ const painIcons = ["M8 3H5a2 2 0 0 0-2 2c0 9 7 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 
     const headlines = [
       "Here's exactly what we'd deploy for you:",
       "These are the pieces that map to your pain:",
-      "Start with these. Every one is already built:",
+      "Start with these. Most are already built:",
       "This is the shortlist we'd bring to your first call:",
     ];
     headline.textContent = headlines[Math.min(n - 1, headlines.length - 1)];

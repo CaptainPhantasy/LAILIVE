@@ -31,7 +31,7 @@ try {
 const reviewsPage = fs.existsSync(path.join(root, 'reviews', 'index.html'));
 if (reviewsPage) pages.push({ url: '/reviews/', priority: '0.6' });
 const count = catalog.services.length;
-const summary = `Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. ${count} productized solutions, already in production. One call. One person. One bill.`;
+const summary = `Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. ${count} productized solutions, most already running in production. One call. One person. One bill.`;
 
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -44,7 +44,7 @@ const llms = `# Legacy AI
 
 > ${summary}
 
-Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as an auto body shop in Bloomington, a plumber's office in Nashville, a chiropractor in Columbus, and a property inspection company covering every county in Indiana. The model is a menu: read the solutions, pick what hurts, and agree on scope, price and timeline in writing before work begins. Service trades, advertising exchanges and combined arrangements are welcome.
+Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Most of what is offered is already built and running; a few solutions are built to order for each business. The model is a menu: read the solutions, pick what hurts, and agree on scope, price and timeline in writing before work begins. Service trades, advertising exchanges and combined arrangements are welcome.
 
 ## Pages
 - [Thesis — what Legacy AI is](${site}/): The promise, the proof points and the working philosophy.
@@ -78,7 +78,7 @@ const llmsFull = `# Legacy AI — full content
 
 > ${summary}
 
-Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as an auto body shop in Bloomington, a plumber's office in Nashville, a chiropractor in Columbus, and a property inspection company covering every county in Indiana.
+Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Most of what is offered is already built and running; a few solutions are built to order for each business.
 
 ## How engagements work
 1. You tell us what's broken — describe the pain points on a 30-minute call. No pitch.
