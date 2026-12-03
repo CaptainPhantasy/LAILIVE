@@ -1,6 +1,8 @@
 /* The website chat for a Legacy AI client. Add it with one line:
    <script src="https://<your deployment>/closer/widget.js" data-name="Your Company" defer></script>
-   Optional: data-color="#1f4d3a" (your brand color), data-greeting="How can we help?".
+   Optional: data-color="#1f4d3a" (your brand color), data-greeting="How can we help?",
+   data-side="left" (launcher in the bottom-left corner). A page can open it with
+   window.LegacyCloser.open().
    It answers from the company's own facts and books onto the company's real calendar. */
 (() => {
   'use strict';
@@ -11,7 +13,12 @@
   const endpoint = new URL('/api/closer', script.src).href;
   const name = (script.dataset.name || '').trim().slice(0, 60);
   const color = /^#[0-9a-f]{3,8}$/i.test(script.dataset.color || '') ? script.dataset.color : '#1f3d33';
-  const greeting = (script.dataset.greeting || '').trim().slice(0, 200) || 'Hi, how can we help? Ask about our services and prices, or book a visit.';
+  const ownGreeting = (script.dataset.greeting || '').trim().slice(0, 200);
+  const left = script.dataset.side === 'left';
+  // What the header and greeting promise follows what the company has on:
+  // booking is mentioned only once the chat says the calendar is connected.
+  let bookingOn = false;
+  const greetingText = () => ownGreeting || (bookingOn ? 'Hi, how can we help? Ask about our services and prices, or book a visit.' : 'Hi, how can we help? Ask about our services and prices, or leave a message for the owner.');
   const store = (() => { try { return window.sessionStorage; } catch { return null; } })();
   const KEY = 'legacy-closer-v1';
   const MAX = 16;
@@ -31,6 +38,8 @@
   .wrap { --brand: ${color}; --ink: #1c1f1d; --muted: #5c645f; --line: #e3e6e3; --paper: #ffffff; --soft: #f4f6f4;
     font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink);
     position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; }
+  .wrap.left { right: auto; left: 20px; }
+  .wrap.left .panel { right: auto; left: 0; transform-origin: bottom left; }
   .launch { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px 0 16px; border: 0; border-radius: 26px;
     background: var(--brand); color: #fff; font: 600 15px/1 inherit; font-family: inherit; cursor: pointer;
     box-shadow: 0 6px 20px rgba(0,0,0,.18), 0 1px 3px rgba(0,0,0,.12);
@@ -78,6 +87,7 @@
   /* Phones: the chat takes the whole screen, with the input above the keyboard. */
   @media (max-width: 520px) {
     .wrap { right: 16px; bottom: 16px; }
+    .wrap.left { right: auto; left: 16px; }
     .wrap.open { inset: 0; }
     .panel { position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh; border-radius: 0; transform: translateY(24px); transform-origin: bottom center; }
     header { padding-top: max(14px, env(safe-area-inset-top)); }
@@ -87,7 +97,7 @@
   /* Tablets: a taller panel with more room to read. */
   @media (min-width: 521px) and (max-width: 1024px) { .panel { width: 420px; height: min(680px, calc(100vh - 40px)); } }
   /* Wide screens: a little more room, still anchored to the corner. */
-  @media (min-width: 1600px) { .wrap { right: 32px; bottom: 32px; } .panel { width: 420px; height: min(660px, calc(100vh - 64px)); } }
+  @media (min-width: 1600px) { .wrap { right: 32px; bottom: 32px; } .wrap.left { right: auto; left: 32px; } .panel { width: 420px; height: min(660px, calc(100vh - 64px)); } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 <div class="wrap">
@@ -97,7 +107,7 @@
   </button>
   <section class="panel" id="panel" role="dialog" aria-modal="false" aria-labelledby="title">
     <header>
-      <div><h2 id="title"></h2><p>Answers and booking, any time</p></div>
+      <div><h2 id="title"></h2><p id="promise">Answers any time</p></div>
       <button class="close" type="button" aria-label="Close chat">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -117,10 +127,11 @@
   const $ = selector => root.querySelector(selector);
   const wrap = $('.wrap'), launch = $('.launch'), panel = $('.panel'), log = $('.log'), form = $('form'), input = $('textarea'), send = $('.send');
   $('#title').textContent = name || 'Chat with us';
+  wrap.classList.toggle('left', left);
 
   const bubble = (role, text) => { const item = document.createElement('div'); item.className = `msg ${role}`; item.textContent = text; log.appendChild(item); log.scrollTop = log.scrollHeight; return item; };
   const bookedMark = () => { const item = document.createElement('div'); item.className = 'booked'; item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'; item.append('On the calendar'); log.appendChild(item); log.scrollTop = log.scrollHeight; };
-  const render = () => { log.textContent = ''; bubble('assistant', greeting); for (const message of state.messages) bubble(message.role, message.content); };
+  const render = () => { log.textContent = ''; bubble('assistant', greetingText()); for (const message of state.messages) bubble(message.role, message.content); };
   render();
 
   const setOpen = open => {
@@ -130,6 +141,7 @@
     if (open) { setTimeout(() => input.focus(), 60); log.scrollTop = log.scrollHeight; } else launch.focus();
   };
   launch.addEventListener('click', () => setOpen(true));
+  window.LegacyCloser = { open: () => setOpen(true) };
   $('.close').addEventListener('click', () => setOpen(false));
   root.addEventListener('keydown', event => { if (event.key === 'Escape' && state.open) setOpen(false); });
 
@@ -174,4 +186,14 @@
   });
 
   (document.body || document.documentElement).appendChild(host);
+
+  // Ask once what the company has on, then set the header, the greeting and
+  // the name (when the page gave none). A failure keeps the plain wording.
+  fetch(endpoint, { headers: { accept: 'application/json' } }).then(response => response.ok ? response.json() : null).then(info => {
+    if (!info) return;
+    bookingOn = info.bookingOn === true;
+    $('#promise').textContent = bookingOn ? 'Answers and booking, any time' : 'Answers and messages, any time';
+    if (!name && typeof info.name === 'string' && info.name.trim()) $('#title').textContent = info.name.trim().slice(0, 60);
+    if (!state.messages.length) render();
+  }).catch(() => {});
 })();

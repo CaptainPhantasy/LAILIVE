@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/fonts/inter.css">
   <link rel="stylesheet" href="/book/book.css">
   <script src="/book/book.js" defer></script>
+  <script src="/closer/widget.js" defer></script>
 </head>
 <body>
   <main class="shell" aria-busy="true">
@@ -37,6 +38,7 @@
       <div class="section-head"><h2 id="times-title">Time</h2><p class="zone">Indiana time</p></div>
       <div class="slot-grid" id="slots" role="listbox" aria-label="Open times"></div>
       <p class="empty" id="empty" hidden></p>
+      <button type="button" class="ghost message" id="message" hidden>Leave a message</button>
     </section>
 
     <aside class="details" id="details" aria-labelledby="details-title">

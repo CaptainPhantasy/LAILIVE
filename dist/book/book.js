@@ -10,9 +10,10 @@
   const today = new Date().toLocaleDateString('en-CA', { timeZone: ZONE });
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 
-  const state = { from: today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false };
+  const state = { from: today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false, phone: '' };
   const main = document.querySelector('main');
 
+  const closedText = () => state.phone ? `Online booking is not open right now. Call ${state.phone}, or leave a message and we will get back to you.` : 'Online booking is not open right now. Leave a message and we will get back to you.';
   const showError = text => { const el = $('error'); el.textContent = text || ''; el.hidden = !text; };
   const setChosen = () => {
     const chosen = $('chosen');
@@ -27,7 +28,9 @@
     grid.textContent = '';
     const list = state.slots.filter(slot => dayKey(slot.start) === state.day);
     empty.hidden = list.length > 0;
-    if (!list.length) empty.textContent = state.bookingOn ? 'No open times this day. Try another day.' : 'Online booking is not open right now. Please call us.';
+    if (!list.length) empty.textContent = state.bookingOn ? 'No open times this day. Try another day.' : closedText();
+    // Booking off: the chat on this page takes a message for the owner.
+    $('message').hidden = state.bookingOn || !window.LegacyCloser;
     list.forEach((slot, index) => {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'slot'; button.setAttribute('role', 'option');
@@ -69,7 +72,8 @@
       $('company').textContent = body.company.name;
       document.title = `Book online · ${body.company.name}`;
       if (/^#[0-9a-f]{3,8}$/i.test(body.company.color || '')) document.documentElement.style.setProperty('--brand', body.company.color);
-      if (!body.bookingOn) $('sub').textContent = body.company.phone ? `Online booking is not open right now. Please call ${body.company.phone}.` : 'Online booking is not open right now.';
+      state.phone = typeof body.company.phone === 'string' ? body.company.phone : '';
+      if (!body.bookingOn) $('sub').textContent = closedText();
     }
     state.bookingOn = Boolean(body.bookingOn);
     state.slots = Array.isArray(body.slots) ? body.slots : [];
@@ -123,5 +127,6 @@
   });
 
   $('again').addEventListener('click', () => { $('done').hidden = true; $('form').hidden = false; $('change').hidden = false; $('form').reset(); state.requestId = uuid(); load(); });
+  $('message').addEventListener('click', () => window.LegacyCloser?.open());
   load();
 })();

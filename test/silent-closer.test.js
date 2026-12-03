@@ -176,3 +176,41 @@ test('the chat tells the model booking is off when the calendar is not connected
     assert.match(seen, /online booking is off right now/);
   } finally { await pg.close(); }
 });
+
+test('readiness review: the chat works on its own deployment, says what is on, and never promises to keep details', async () => withCloser(async ({ closer, provider }) => {
+  // The deployment's own address (a preview or a client's vercel.app site) may use its chat.
+  const own = await closer(new Request('https://simple-man.example/api/closer', { method: 'OPTIONS', headers: { origin: 'https://simple-man.example' } }));
+  assert.equal(own.status, 204);
+  assert.equal(own.headers.get('access-control-allow-origin'), 'https://simple-man.example');
+  // The widget asks what to promise in its header.
+  const info = await closer(new Request('https://simple-man.example/api/closer', { headers: { origin } }));
+  assert.equal(info.status, 200);
+  assert.deepEqual(await info.json(), { name: 'Simple Man Plumbing', bookingOn: true, phone: '(812) 555-0100' });
+  assert.equal((await closer(new Request('https://simple-man.example/api/closer', { headers: { origin: 'https://copycat.example' } }))).status, 403);
+  provider.configured = false;
+  // Without a confirmed yes, nothing is kept: the chat must not say it will hold the details.
+  const facts = { name: 'X', services: [], area: [], schedule: null };
+  assert.match(closerInstructions(facts, '2026-10-17', { bookingOn: false }), /nothing has been sent or kept/);
+  assert.match(closerInstructions(facts, '2026-10-17', { bookingOn: false }), /Never say you will hold, keep or save their details/);
+}));
+
+test('Legacy AI\'s own chat answers from its public site; a client\'s chat never does', async () => {
+  const pg = new PGlite(), db = drizzle(pg);
+  await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
+  await pg.query("INSERT INTO legacy_tenants(slug, config) VALUES ('legacy-ai', '{}'::jsonb), ('simple-man', $1::jsonb)", [JSON.stringify(config)]);
+  try {
+    const own = await companyFacts({ getDb: () => db, env: {} });
+    assert.equal(own.name, 'Legacy AI');
+    assert.equal(own.offerings.length, 54);
+    assert.ok(own.offerings.some(line => line.startsWith('The Silent Closer: ')));
+    assert.match(own.pricingNote, /Custom websites start around \$3,500/);
+    assert.equal(own.phone, '812-412-3454');
+    const prompt = closerInstructions(own, '2026-10-17', { bookingOn: false });
+    assert.match(prompt, /"offerings":\[/);
+    assert.match(prompt, /start around \$3,500/);
+    const client = await companyFacts({ getDb: () => db, env: { TENANT_SLUG: 'simple-man' } });
+    assert.deepEqual(client.offerings, []);
+    assert.equal(client.pricingNote, '');
+    assert.doesNotMatch(closerInstructions(client, '2026-10-17'), /offerings|3,500|Silent Closer/);
+  } finally { await pg.close(); }
+});
