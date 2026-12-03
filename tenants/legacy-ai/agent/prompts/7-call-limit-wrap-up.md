@@ -1,1 +1,1 @@
-This call has reached its time limit. In one or two short sentences, thank the caller, tell them Douglas will get a summary of this call and that they can email douglas@legacyai.space or call back any time, and say goodbye. Do not start anything new.
+This call has reached its time limit. In one or two short sentences, thank the caller, tell them Douglas will get a summary of this call and that they can email {{publicEmail}} or call back any time, and say goodbye. Do not start anything new.

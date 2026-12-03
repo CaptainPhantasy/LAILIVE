@@ -108,6 +108,12 @@ test('2 caller number: caller ID is in the prompt data, confirmed, and saved wit
   assert.equal(JSON.parse((await response.json()).response).saved, true);
   const [saved] = await store.listInquiries(5);
   assert.equal(saved.message, 'Please call me about a new website.\n\nCallback number (confirmed on the call): (317) 555-0100');
+  // A request already at the length limit is never cut to fit the number: it is not saved.
+  const longCall = randomUUID();
+  const longUrl = new URL(fn(aiOf(JSON.parse(agent.renderSwml(longCall))), 'save_request').web_hook_url); longUrl.username = ''; longUrl.password = '';
+  const tooLong = await agent.getApp().fetch(new Request(longUrl, { method: 'POST', headers: { 'content-type': 'application/json', authorization: auth }, body: JSON.stringify({ function: 'save_request', call_id: longCall, argument: { parsed: [{ ...args, request: 'x'.repeat(8000) }] } }) }));
+  assert.equal(JSON.parse((await tooLong.json()).response).saved, false);
+  assert.equal((await store.listInquiries(5)).length, 1);
 });
 
 test('3 returning callers: the last summary for this number reaches Darla, without personal details read back', async () => {
@@ -216,6 +222,9 @@ test('9 spend per tenant: every Gateway request carries the tenant as reporting 
 
 test('the profile folder: Darla is valid, mistakes are caught with the field named, placeholders are strict', () => {
   assert.equal(legacy.slug, 'legacy-ai');
+  // Every registered tenant folder must load: a new tenant's typo or missing file fails here, not on a call.
+  for (const slug of Object.keys(PROFILES)) assert.equal(buildAgentProfile(PROFILES[slug], new URL(`../tenants/${slug}/agent/`, import.meta.url), slug).slug, slug);
+  assert.ok(agentProfileSchema.safeParse({ ...PROFILES['legacy-ai'], callLimit: null }).success, 'callLimit: null turns the limit off');
   assert.ok(agentProfileSchema.safeParse(PROFILES['legacy-ai']).success);
   const broken = { ...PROFILES['legacy-ai'], callLimit: { minutes: 0, wrapUp: '7-call-limit-wrap-up.md' } };
   assert.throws(() => buildAgentProfile(broken, new URL('../tenants/legacy-ai/agent/', import.meta.url), 'legacy-ai'), /callLimit\.minutes/);
@@ -237,4 +246,11 @@ test('the template folder is valid and renders a complete receptionist under its
   assert.equal(ai.params.static_greeting, "Thank you for calling Example Company. I'm Riley, the AI receptionist. How can I help?");
   assert.ok(fn(ai, 'search_knowledge'));
   assert.equal(ai.params.hard_stop_time, '20m');
+  // Another tenant's receptionist never gives Legacy AI's facts or sends reports to Legacy AI's owner.
+  assert.equal(ai.global_data.venue_name, 'Example Company');
+  assert.deepEqual(ai.global_data.services, []);
+  assert.match(agent.getDirections().response, /Example Company.*\(555\) 010-0100/);
+  assert.match(ai.prompt.text, /booking is paused/, 'hours the calendar cannot offer pause live booking');
+  const reporting = await createLegacyConciergeAgent({ origin: 'https://preview.example.test', webhookSecret: secret, sessionSecret: 's'.repeat(40), getStore: () => ({}), booking: { configured: false }, profile, callReportUrl: 'https://legacyai.space/api/frontdesk/message' });
+  assert.equal(aiOf(JSON.parse(reporting.renderSwml(randomUUID()))).post_prompt_url, undefined);
 });
