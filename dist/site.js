@@ -49,7 +49,11 @@ const painIcons = ["M8 3H5a2 2 0 0 0-2 2c0 9 7 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 
     updateResults();
   }
 
+  // Set on the first send. A confirmation shown for earlier picks must not stand under different ones.
+  let intakeSend = null;
+
   function updateResults() {
+    if (intakeSend) intakeSend.picksChanged(); else document.getElementById('intakeStatus').textContent = '';
     const results = document.getElementById('intakeResults');
     const counter = document.getElementById('intakeCounter');
     const headline = document.getElementById('intakeHeadline');
@@ -100,15 +104,12 @@ const painIcons = ["M8 3H5a2 2 0 0 0-2 2c0 9 7 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 
   // The picks become an inquiry the visitor reviews and confirms; until then nobody has been told anything.
   const sendPicks = document.getElementById('intakeSend'), sendStatus = document.getElementById('intakeStatus');
   sendPicks.addEventListener('click', async () => {
-    sendPicks.disabled = true; sendStatus.textContent = '';
+    sendPicks.disabled = true;
     try {
-      const [{ intakeBrief }, { requestLead }] = await Promise.all([import('/intake-send.js'), import('/lead-gate.js')]);
-      const brief = intakeBrief(PAINS.filter(p => selected.has(p.id)), serviceNames);
-      if (!brief) return;
-      const receipt = await requestLead({ key: brief.key, purpose: 'Pain intake: what hurts and what matched', serviceIds: brief.serviceIds, title: 'Where should Douglas follow up?', intro: 'Send Douglas what you picked so the first conversation starts with the right pieces. Change anything below before you send it.', request: brief.request });
-      sendStatus.textContent = receipt ? `Inquiry received (${receipt.id}). Douglas can reply by email.` : '';
-    } catch (error) { sendStatus.textContent = error.message || 'The inquiry service could not connect. Please try again or email douglas@legacyai.space.'; }
-    finally { sendPicks.disabled = false; }
+      intakeSend ||= (await import('/intake-send.js')).intakeSender({ button: sendPicks, status: sendStatus, picked: () => PAINS.filter(p => selected.has(p.id)), serviceNames,
+        requestLead: async context => (await import('/lead-gate.js')).requestLead(context) });
+    } catch { sendStatus.textContent = 'The inquiry service could not connect. Please try again or email douglas@legacyai.space.'; sendPicks.disabled = false; return; }
+    await intakeSend.send();
   });
 
 document.getElementById("intakeCounter").setAttribute("aria-live","polite");
