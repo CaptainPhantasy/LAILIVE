@@ -96,6 +96,11 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     messages.push({ uid: 11, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a3@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Change "Receptionist setup and test calls" to "Receptionist setup and 3 test calls"' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
     assert.ok(sent.some(m => m.subject.startsWith('Not changed:') && /line items/.test(m.body)));
+    // A reply that is neither an approval nor an edit gets a plain answer, not edit-grammar jargon.
+    messages.push({ uid: 13, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a5@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Hmm, not sure about this one' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
+    assert.equal(sent.at(-1).body, 'I did not send it and did not change it. Reply APPROVE to send it, or tell me what to change.');
+    assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
     // Approving a revision that is no longer current is refused.
     messages.push({ uid: 12, from: { address: OWNER }, subject: `Re: Draft for approval: Receptionist setup [Draft ${row[0].id.slice(0, 8)} v7]`, messageId: '<a4@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approve-failed']);
@@ -323,6 +328,23 @@ test('a request that says not to send, or to send only after approval, stays a d
   for (const no of ['Invoice Jane Doe $500. Send it to jane@doe.test only after I approve it.', 'Invoice Jane Doe $500. Do not actually send it to jane@doe.test.', "Invoice Jane $500. Don't email it to jane@doe.test just yet.", 'Invoice Jane $500 and send it to jane@doe.test once I say so.', 'Invoice Jane $500. Send it to jane@doe.test when I give the go-ahead.', 'Invoice Jane $500. Send it to jane@doe.test if I sign off.', 'Invoice Jane $500, send to jane@doe.test pending my OK.', 'Quote Jane $500 and send it to jane@doe.test after I have looked at it.', 'Invoice Jane $500. Never ever send it to jane@doe.test without me.', 'Invoice Jane $500, no need to send to jane@doe.test yet'])
     assert.equal(sendRequested(no, to), false, no);
   assert.equal(sendRequested('Invoice Jane Doe at Doe LLC for setup $500. Send this invoice to jane@doe.test.', to), true, 'a plain send still sends');
+});
+
+// Readiness review of PR 56 (PR56-1): a send is held unless the email is only the send and the facts.
+test('a send request is held when it asks to see it, calls it a draft, adds a condition or names a time', () => {
+  const to = 'dana@example.com';
+  for (const no of ['send invoice to dana@example.com but run it by me first', 'get me a draft invoice to send to dana@example.com', 'send the quote to dana@example.com tomorrow morning not today', 'send invoice to dana@example.com, show me first', 'Invoice Dana $400 and email it to dana@example.com at 9am', 'Quote Dana $400, send it to dana@example.com Monday', 'Invoice Dana $400 and send it to dana@example.com once I check it', 'Send the invoice to dana@example.com, let me look it over'])
+    assert.equal(sendRequested(no, to), false, no);
+  for (const yes of ['Invoice Dana $400. Send this invoice to dana@example.com.', 'Quote Dana Lee, dana@example.com, website $3,500, and send it to the customer.'])
+    assert.equal(sendRequested(yes, to), true, yes);
+});
+
+// Readiness review of PR 56 (PR56-2): everyday approvals and signatures he actually writes.
+test('everyday approvals count, with a one-line signature or a lowercase first name', () => {
+  for (const yes of ['go for it', 'yes send it today', 'sounds good, send it over', 'Approved\nDouglas Talley | Legacy AI | 812-412-3454', 'yes\ndoug'])
+    assert.equal(isApproval(yes), true, yes);
+  for (const no of ['yes\nmake it 450', 'Yes\ntomorrow', 'yes send it tomorrow', 'go for it\nbut not until Monday'])
+    assert.equal(isApproval(no), false, no);
 });
 
 // Review findings on PR 47: a correction after "Yes" means the draft is not sent as it stands.
