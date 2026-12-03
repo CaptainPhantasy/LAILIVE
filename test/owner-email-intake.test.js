@@ -404,3 +404,39 @@ test('a Board memo goes out only to a named person and only once its analysis is
   assert.equal(canSendDraft({ kind: 'letter', recipient: 'sam@partner.test', content: 'Hi' }), true);
   assert.equal(canSendDraft({ kind: 'letter', recipient: '', content: 'Hi' }), false);
 });
+
+test('"Yes" then a corrected price changes the line, sends nothing, and the next approval sends the new price', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 41, from: { address: OWNER }, subject: 'invoice for tom', messageId: '<p1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'invoice Tom Becker at Becker Roofing, gutter page 400, his email tom@becker.test' }];
+  const box = mailbox(messages);
+  const extract = async () => ({ kind: 'invoice', title: 'Gutter page', content: 'A new gutter services page for your website.', recipient: 'tom@becker.test', items: [{ description: 'Gutter page', qty: 1, unit_price: 400 }], fields: { client: { name: 'Tom Becker', company: 'Becker Roofing' } } });
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  const reply = (uid, subject, text) => messages.push({ uid, from: { address: OWNER }, subject: `Re: ${subject}`, messageId: `<p${uid}@g>`, date: new Date().toISOString(), source: signed(OWNER), text });
+  const toCustomer = () => sent.filter(m => [].concat(m.to).includes('tom@becker.test'));
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    const notice = sent.find(m => m.subject.startsWith('Draft for approval'));
+    reply(42, notice.subject, 'yes\nwait, make it 450 not 400');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edited']);
+    assert.equal(toCustomer().length, 0, 'the $400 invoice never went out');
+    const doc = (await pg.query('SELECT items,version,status FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.items[0].unit_price, 450); assert.equal(doc.version, 2); assert.equal(doc.status, 'draft');
+    const applied = sent.find(m => m.subject.startsWith('Reply applied'));
+    assert.match(applied.subject, /v2\]$/);
+    assert.match(applied.body, /Priced lines:\n- Gutter page: \$450\.00/, 'he sees the new price in the review email');
+    // The old notice can no longer approve; the new one does, at the new price.
+    reply(43, notice.subject, 'yes');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approve-failed']);
+    assert.equal(toCustomer().length, 0);
+    // A price no line carries is refused in words he can act on.
+    reply(44, applied.subject, 'change 999 to 500');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
+    assert.ok(sent.some(m => m.subject.startsWith('Not changed:') && /No line on this document is priced at \$999\. Its lines are: Gutter page \$450/.test(m.body)));
+    reply(45, applied.subject, 'approve');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved']);
+    assert.equal(toCustomer().length, 1);
+    assert.equal(Number((await pg.query('SELECT amount_cents FROM legacy_invoices')).rows[0].amount_cents), 45000, 'the registered invoice is for the corrected amount');
+  } finally { await pg.close(); }
+});
