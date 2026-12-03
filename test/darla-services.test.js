@@ -119,3 +119,16 @@ test('grounding names every value that is not in the owner\'s own email', () => 
   assert.equal(groundService('competitor_watch', { url: 'https://evil.example' }, 'watch rival.com').length, 1);
   for (const id of SERVICE_IDS) assert.ok(SERVICES[id].label && SERVICES[id].when && SERVICES[id].fields);
 });
+
+test('on a client\'s own deployment, services email that client\'s owner and speak in its name, never Legacy AI\'s', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
+  await pg.query(`INSERT INTO legacy_tenants(slug, platform) VALUES ('simple-man', '{"company":{"name":"Simple Man Plumbing"},"owner":{"signInEmail":"dave@example.test","notificationEmails":["dave@example.test"]}}'::jsonb)`);
+  const run = createServiceRunner({ getDb: () => db, mail: async message => { sent.push(message); return true; }, env: { ...env, TENANT_SLUG: 'simple-man' }, now: () => fixed, extractService: async () => ({ customer_name: 'Jo Rivera', customer_email: 'jo@example.com' }) });
+  try {
+    const result = await run('review_request', 'Ask Jo Rivera (jo@example.com) for a review.');
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(sent.map(message => message.to), ['dave@example.test'], 'only the client\'s own owner gets the approval link');
+    assert.ok(!sent.some(message => /douglas|legacyai/i.test(String(message.to))));
+  } finally { await pg.close(); }
+});
