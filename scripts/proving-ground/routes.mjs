@@ -42,7 +42,9 @@ export function matchApi(routes, pathname) {
 const sourcePattern = source => new RegExp(`^${source.replace(/[.+?^${}|[\]\\]/g, match => (match === '.' ? '\\.' : `\\${match}`)).replace(/\(\\\.\*\)/g, '(.*)').replace(/:[A-Za-z_]+\*/g, '.*').replace(/:[A-Za-z_]+/g, '[^/]+')}$`);
 export function headersFor(config, pathname) {
   const found = {};
-  for (const rule of config.headers || []) if (sourcePattern(rule.source).test(pathname)) for (const { key, value } of rule.headers) found[key] = value;
+  // Lower-case names, so a header the function sets itself replaces the configured one
+  // instead of being sent beside it (on Vercel the function's value is what arrives).
+  for (const rule of config.headers || []) if (sourcePattern(rule.source).test(pathname)) for (const { key, value } of rule.headers) found[key.toLowerCase()] = value;
   return found;
 }
 

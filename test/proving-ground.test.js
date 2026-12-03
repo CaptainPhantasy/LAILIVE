@@ -21,8 +21,8 @@ test('routes each request to the function file Vercel would choose', () => {
 
 test('applies vercel.json headers and lists its cron paths', () => {
   const config = { headers: [{ source: '/owner/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] }, { source: '/(.*)', headers: [{ key: 'X-Content-Type-Options', value: 'nosniff' }] }], crons: [{ path: '/api/owner/digest' }, { path: '/api/owner/digest' }, { path: '/api/owner/monitor' }] };
-  assert.deepEqual(headersFor(config, '/owner/'), { 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff' });
-  assert.deepEqual(headersFor(config, '/'), { 'X-Content-Type-Options': 'nosniff' });
+  assert.deepEqual(headersFor(config, '/owner/'), { 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' });
+  assert.deepEqual(headersFor(config, '/'), { 'x-content-type-options': 'nosniff' });
   assert.deepEqual(cronPaths(config), ['/api/owner/digest', '/api/owner/monitor']);
 });
 

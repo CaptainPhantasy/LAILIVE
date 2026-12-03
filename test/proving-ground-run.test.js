@@ -17,6 +17,8 @@ test('the proving ground boots, seeds, signs the test owner in and captures cust
     assert.equal((await get('/owner/app.js')).status, 200);
     assert.equal((await get('/design.css')).status, 404, 'left out of the deployment by build-vercel.mjs');
     assert.equal((await get('/api/owner/inquiries')).status, 401);
+    // A header the function sets wins over the same header in vercel.json, as on Vercel.
+    assert.equal((await get('/api/frontdesk/jobs?token=invalid')).headers.get('referrer-policy'), 'no-referrer');
 
     const wrong = await realFetch(`${ground.origin}/api/owner/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'not-the-password' }) });
     assert.equal(wrong.status, 403);
