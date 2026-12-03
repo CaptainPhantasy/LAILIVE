@@ -31,6 +31,16 @@ async function setup() {
   return { pg, db, tenants, console_, access };
 }
 
+test('FlipSpeak can create the company table first, with row-level security on', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  try {
+    const access = createFlipspeakAccessHandler({ getDb: () => db, verifyCaller: async () => ({}) });
+    assert.equal((await access(post('https://legacyai.space/api/flipspeak/access', { slug: 'none' }))).status, 200);
+    const rows = (await pg.query(`SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('legacy_tenants', 'flipspeak_access') ORDER BY relname`)).rows;
+    assert.deepEqual(rows, [{ relname: 'flipspeak_access', relrowsecurity: true }, { relname: 'legacy_tenants', relrowsecurity: true }]);
+  } finally { await pg.close(); }
+});
+
 test('codes avoid look-alike characters and hash the same way FlipSpeak does', () => {
   const code = newCode();
   assert.match(code, /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/);
@@ -76,6 +86,10 @@ test('switching off, suspending the company, or reissuing cuts the old code off'
     assert.equal((await signIn(first)).status, 200);
 
     assert.equal((await tenants(post('https://legacyai.space/api/admin/tenants', record('simple-man', 'Simple Man Plumbing', 'suspended')))).status, 200);
+    assert.equal((await signIn(first)).status, 404);
+    assert.equal(await active('simple-man'), false);
+    // A trade intake save resets the status column to 'ready'; the console's status still holds.
+    await pg.exec(`UPDATE legacy_tenants SET status = 'ready' WHERE slug = 'simple-man'`);
     assert.equal((await signIn(first)).status, 404);
     assert.equal(await active('simple-man'), false);
     assert.equal((await tenants(post('https://legacyai.space/api/admin/tenants', record('simple-man', 'Simple Man Plumbing', 'ready')))).status, 200);
