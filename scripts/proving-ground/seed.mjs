@@ -109,10 +109,13 @@ export async function seedTestData({ dispatch, withSecret, pglite, log = console
   await step('recent calls, messages and a booking', async () => {
     // The receptionist writes these rows during real calls and chats; none can be placed
     // here, so they are inserted directly into the tables the application created.
-    await dispatch({ method: 'GET', target: '/api/owner/activity', headers: owner });
-    await dispatch({ method: 'GET', target: '/api/owner/digest?force=0', headers: withSecret('cron') });
-    const has = async table => (await pglite.query(`SELECT to_regclass($1) AS t`, [table])).rows[0].t;
-    if (!(await has('legacy_assistant_events'))) throw new Error('legacy_assistant_events was not created by the application');
+    // The application creates the events table on its first event. Its own CREATE TABLE
+    // statement is read from lib/assistant.js and run as written, rather than calling the
+    // digest route to trigger it: during a digest hour that call would send the scheduled
+    // digest before these rows exist and use up the slot for the person's own run.
+    const events = fs.readFileSync(new URL('../../lib/assistant.js', import.meta.url), 'utf8').match(/CREATE TABLE IF NOT EXISTS legacy_assistant_events \((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/)?.[0];
+    if (!events) throw new Error('the events table definition was not found in lib/assistant.js');
+    await pglite.exec(events);
     await pglite.query(`INSERT INTO legacy_assistant_events(id,kind,channel,visitor_name,contact,question,summary,conversation_id,emailed,created_at) VALUES
       (gen_random_uuid(),'contact_request','phone',$1,'+18125550111','','Asked whether Darla can book cleanings during lunch. Wants a call back today. ${TEST}','test-call-1',true,now() - interval '3 hours'),
       (gen_random_uuid(),'unanswered_question','web','','priya.raman@example.test','Do you integrate with QuickBooks Online?','Visitor asked about QuickBooks; Darla did not have an answer on file. ${TEST}','test-chat-1',true,now() - interval '26 hours'),

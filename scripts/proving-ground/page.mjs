@@ -21,6 +21,14 @@ realFetch('/__proving/outside?after=0',{cache:'no-store'}).then(r=>r.json()).the
   return html.includes('</body>') ? html.replace('</body>', `${addition}</body>`) : `${html}${addition}`;
 }
 
+// Captured HTML mail is shown in a sandboxed frame. Its buttons (approve a quote, review a
+// document) lead to pages that refuse to be framed, so every link in the message opens a
+// new tab instead of navigating the frame.
+export function mailFrame(html) {
+  const base = '<base target="_blank">';
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, match => `${match}${base}`) : `${base}${html}`;
+}
+
 export function provingPage({ mail, calls, crons, cronRuns, toLocal, ai }) {
   const newest = [...mail].reverse();
   const rows = newest.map(message => `<li><button type="button" class="row" data-mail="${message.id}"><span class="subject">${esc(message.subject || '(no subject)')}</span><span class="meta">${esc(message.to.join(', '))}</span><span class="meta mono">#${message.id} · ${esc(when(message.at))}${message.seed ? ' · seed' : ''}${message.attachments.length ? ` · ${message.attachments.length} file${message.attachments.length === 1 ? '' : 's'}` : ''}</span></button></li>`).join('');
@@ -76,10 +84,12 @@ button{font:600 .875rem var(--sans)}.cron button{padding:9px 14px;border-radius:
 <section id="outside"><h2>Outside calls</h2><p class="meta">Each request the application made to another service, and what the proving ground did with it.</p>${callRows ? `<div class="calls"><table><thead><tr><th>When</th><th>Service</th><th>Request</th><th>Outcome</th></tr></thead><tbody>${callRows}</tbody></table></div>` : '<p class="empty">None yet.</p>'}</section>
 </main>
 <script>
-const open=id=>{document.querySelectorAll('.letter').forEach(el=>el.hidden=el.id!=='mail-'+id);document.querySelectorAll('.row').forEach(el=>el.setAttribute('aria-current',String(el.dataset.mail===String(id))));const letter=document.getElementById('mail-'+id);if(!letter)return;const frame=letter.querySelector('iframe');if(frame&&!frame.src)frame.src=frame.dataset.src;document.getElementById('pick').hidden=true;document.body.classList.add('reading');history.replaceState(null,'','#mail-'+id);if(matchMedia('(max-width:719px)').matches)scrollTo(0,0);};
+const open=(id,keepUrl)=>{document.querySelectorAll('.letter').forEach(el=>el.hidden=el.id!=='mail-'+id);document.querySelectorAll('.row').forEach(el=>el.setAttribute('aria-current',String(el.dataset.mail===String(id))));const letter=document.getElementById('mail-'+id);if(!letter)return;const frame=letter.querySelector('iframe');if(frame&&!frame.src)frame.src=frame.dataset.src;document.getElementById('pick').hidden=true;document.body.classList.add('reading');if(!keepUrl)history.replaceState(null,'','#mail-'+id);if(matchMedia('(max-width:719px)').matches)scrollTo(0,0);};
 document.querySelectorAll('.row').forEach(row=>row.onclick=()=>open(row.dataset.mail));
 document.querySelectorAll('[data-open]').forEach(link=>link.onclick=event=>{event.preventDefault();open(link.dataset.open);document.getElementById('reader').scrollIntoView({behavior:'smooth'});});
 document.getElementById('back').onclick=()=>{document.body.classList.remove('reading');history.replaceState(null,'','#');};
-const wanted=location.hash.match(/^#mail-(\\d+)$/);if(wanted)open(wanted[1]);else if(matchMedia('(min-width:720px)').matches){const first=document.querySelector('.row');if(first)open(first.dataset.mail);document.body.classList.remove('reading');}
+// On a wide screen the newest message is shown without being asked for; that must not
+// replace the address, or a link to #scheduled or #outside would lose its section.
+const wanted=location.hash.match(/^#mail-(\\d+)$/);if(wanted)open(wanted[1]);else if(matchMedia('(min-width:720px)').matches){const first=document.querySelector('.row');if(first)open(first.dataset.mail,true);document.body.classList.remove('reading');}
 </script></body></html>`;
 }

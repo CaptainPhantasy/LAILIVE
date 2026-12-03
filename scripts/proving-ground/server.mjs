@@ -9,8 +9,9 @@
 // What is swapped, at the edges only:
 //   - the `pg` package, for an in-memory PGlite (pg-shim.mjs), so the real database
 //     module and the real SQL run against a database that vanishes on exit;
-//   - outbound HTTP (outside.mjs): mail is captured, other services answer
-//     "not connected in proving ground", nothing leaves the machine;
+//   - the outside network (outside.mjs): mail is captured, other services answer
+//     "not connected in proving ground", nothing leaves the machine, whether the
+//     code used fetch or a native socket or DNS lookup;
 //   - secrets: random per run, so a cookie or link minted here works nowhere else.
 // See PROVING-GROUND.md.
 import http from 'node:http';
@@ -21,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { apiRoutes, matchApi, headersFor, cronPaths, staticFile } from './routes.mjs';
 import { createOutside, PUBLIC_ORIGIN, OWNER_WEBHOOK, AI_REFUSAL } from './outside.mjs';
-import { provingPage, badge } from './page.mjs';
+import { provingPage, badge, mailFrame } from './page.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
@@ -31,6 +32,12 @@ const shim = pathToFileURL(path.join(here, 'pg-shim.mjs')).href;
 // before any application module loads, whatever the shell that started this had set.
 const SCRUBBED = ['DATABASE_URL', 'RESEND_API_KEY', 'RESEND_FROM', 'OWNER_NOTIFY_WEBHOOK_URL', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'SIGNALWIRE_API_TOKEN', 'SIGNALWIRE_PROJECT_ID', 'SIGNALWIRE_SPACE_HOST', 'SIGNALWIRE_SIGNING_KEY', 'SIGNALWIRE_RECEPTIONIST_ADDRESS_ID', 'RECEPTIONIST_SIGNALWIRE_ENABLED', 'HOSTINGER_MAIL_API_TOKEN', 'HOSTINGER_MAIL_WEBHOOK_SECRET', 'OWNER_INTAKE_MAILBOX_ID', 'ELEVENLABS_API_KEY', 'ELEVENLABS_AGENT_ID', 'ZAPIER_MCP_URL', 'BOOKING_ZAPIER_MCP_URL', 'MISSED_CALL_WEBHOOK_URL', 'VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_OIDC_TOKEN', 'NEON_AUTH_BASE_URL', 'FRONTDESK_OWNER_PIN_HASH', 'FRONTDESK_PIN_SETUP_HASH', 'PAYMENT_CREDENTIALS_KEY', 'PLATFORM_ADMIN_SUBJECTS', 'MONITOR_SITE', 'VALUE_REPORT_TEST_TO', 'FRONTDESK_CUSTOMER_SMS_ENABLED', 'FRONTDESK_VTEXT_ENABLED', 'DARLA_LIVE_AGENT_ENABLED', 'MISSED_CALL_DEMO_ENABLED'];
 const secret = () => randomBytes(24).toString('hex');
+// Not a credential: an unsigned token in the shape the AI SDK expects, used only when no
+// AI key was supplied. It lets each AI route get as far as its Gateway request, which
+// outside.mjs refuses and logs, so the person sees the "not connected" notice on the
+// page instead of that route's own "missing configuration" error.
+const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+const notConnectedToken = () => `${part({ alg: 'none' })}.${part({ sub: 'proving-ground-not-connected', exp: Math.floor(Date.now() / 1000) + 10 * 365 * 86400 })}.proving-ground`;
 
 export async function start({ port = 4390, log = console.log, seed = true } = {}) {
   for (const name of SCRUBBED) delete process.env[name];
@@ -47,7 +54,11 @@ export async function start({ port = 4390, log = console.log, seed = true } = {}
     // Not a key: it only makes the mailer take its Resend path, which outside.mjs captures.
     RESEND_API_KEY: 'proving-ground-capture-only',
     OWNER_NOTIFY_WEBHOOK_URL: OWNER_WEBHOOK,
+    // The hourly monitor checks this copy, not the production site.
+    MONITOR_SITE: PUBLIC_ORIGIN,
   });
+  const aiConnected = Boolean(process.env.AI_GATEWAY_API_KEY);
+  if (!aiConnected) process.env.VERCEL_OIDC_TOKEN = notConnectedToken();
   registerHooks({ resolve: (specifier, context, next) => specifier === 'pg' ? { url: shim, shortCircuit: true } : next(specifier, context) });
 
   const server = http.createServer();
@@ -55,6 +66,7 @@ export async function start({ port = 4390, log = console.log, seed = true } = {}
   const localOrigin = `http://127.0.0.1:${server.address().port}`;
   const outside = createOutside({ localOrigin, log });
   globalThis.fetch = outside.fetch;
+  const unguard = outside.guard();
   // Vercel keeps a function alive for work handed to waitUntil(); so does this.
   const background = new Set();
   globalThis[Symbol.for('@vercel/request-context')] = { get: () => ({ waitUntil: promise => { background.add(promise); Promise.resolve(promise).catch(error => log(`[background work failed] ${error?.message || error}`)).finally(() => background.delete(promise)); } }) };
@@ -118,14 +130,14 @@ export async function start({ port = 4390, log = console.log, seed = true } = {}
 
   async function proving(req, res, url) {
     const sub = url.pathname.replace(/^\/__proving\/?/, '');
-    if (sub === '' && req.method === 'GET') return send(res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, provingPage({ mail: outside.mail, calls: outside.calls, crons: cronPaths(config), cronRuns, toLocal, ai: Boolean(process.env.AI_GATEWAY_API_KEY) }));
+    if (sub === '' && req.method === 'GET') return send(res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, provingPage({ mail: outside.mail, calls: outside.calls, crons: cronPaths(config), cronRuns, toLocal, ai: aiConnected }));
     if (sub === 'mail' && req.method === 'GET') return sendJson(res, outside.mail.map(({ html, attachments, ...rest }) => ({ ...rest, text: toLocal(rest.text), hasHtml: Boolean(html), html: `/__proving/mail/${rest.id}/html`, attachments: attachments.map((file, index) => ({ filename: file.filename, url: `/__proving/mail/${rest.id}/attachment/${index}` })) })));
     if (sub === 'outside' && req.method === 'GET') { const after = Number(url.searchParams.get('after') || 0); return sendJson(res, { last: outside.calls.at(-1)?.n || 0, calls: outside.calls.filter(call => call.n > after) }); }
     const mailMatch = sub.match(/^mail\/(\d+)\/(html|attachment\/(\d+))$/);
     if (mailMatch && req.method === 'GET') {
       const message = outside.mail[Number(mailMatch[1]) - 1];
       if (!message) return send(res, 404, { 'Content-Type': 'text/plain' }, 'No such captured mail.');
-      if (mailMatch[2] === 'html') return send(res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src * data:; style-src 'unsafe-inline'; font-src *", 'Cache-Control': 'no-store' }, toLocal(message.html || `<pre>${message.text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</pre>`));
+      if (mailMatch[2] === 'html') return send(res, 200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src * data:; style-src 'unsafe-inline'; font-src *", 'Cache-Control': 'no-store' }, mailFrame(toLocal(message.html || `<pre>${message.text.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</pre>`)));
       const file = message.attachments[Number(mailMatch[3])];
       if (!file) return send(res, 404, { 'Content-Type': 'text/plain' }, 'No such attachment.');
       const name = String(file.filename).replace(/[^\w.-]+/g, '-');
@@ -205,8 +217,8 @@ export async function start({ port = 4390, log = console.log, seed = true } = {}
     for (const message of outside.mail) message.seed = true;
   }
   const idle = async () => { while (background.size) await Promise.allSettled([...background]); };
-  const close = async () => { await idle(); await new Promise(resolve => server.close(resolve)); server.closeAllConnections?.(); };
-  return { server, origin: localOrigin, password, outside, dispatch, withSecret, runCron, pglite, seeded, idle, close, aiConnected: Boolean(process.env.AI_GATEWAY_API_KEY), AI_REFUSAL };
+  const close = async () => { await idle(); await new Promise(resolve => server.close(resolve)); server.closeAllConnections?.(); unguard(); };
+  return { server, origin: localOrigin, password, outside, dispatch, withSecret, runCron, pglite, seeded, idle, close, aiConnected, AI_REFUSAL };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

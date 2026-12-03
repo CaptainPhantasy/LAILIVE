@@ -43,11 +43,17 @@ Swapped, at the edges only:
 - **Outside services.** SignalWire, Stripe, Hostinger, Zapier, Pinecone, ElevenLabs
   and any other host answer `"<Service> is not connected in proving ground"`. Each
   attempt is logged in the terminal and on `/__proving/`, and the page you were on
-  shows a notice, so a step that needed one fails where you can see it.
+  shows a notice, so a step that needed one fails where you can see it. The same
+  holds for code that does not use `fetch`: a native socket (TLS, HTTPS, HTTP/2) or a
+  DNS lookup for anything but this machine is refused before it opens and logged the
+  same way. Competitor research and the monitor's certificate check are the two that
+  do this today. UDP is not intercepted; nothing in the application uses it.
 - **AI.** If `AI_GATEWAY_API_KEY` is already in the shell that starts the proving
   ground, AI calls use it. If not, AI actions fail with
   `AI not connected in this proving ground` (see below for what that blocks). The
-  proving ground never looks for a key.
+  proving ground never looks for a key. Without one it sets an unsigned placeholder
+  token, so each AI route gets as far as its Gateway request and the refusal shows on
+  the page, instead of the route's own "missing configuration" error.
 - **Secrets and address.** The session, cron and webhook secrets are random on every
   run. The application believes it is deployed at `https://proving-ground.invalid`;
   the server translates that address to the local one in pages, redirects and
@@ -99,9 +105,12 @@ produced. The secret itself is never returned.
   cannot interleave inside one. Production has a pool of five.
 - No phone calls or texts can be placed, so the phone receptionist's live paths are
   not exercised here.
-- The monitor's certificate check fails here, because a loopback server has none; its
-  service checks report "not connected" for the same reason. Both are the truth about
-  this copy, not about production.
+- The monitor checks this copy, not production: its two page checks are answered
+  here. Its certificate check fails with "not connected", because a loopback server
+  has no certificate, and its service checks report "not connected" for the same
+  reason. Both are the truth about this copy, not about production.
+- Buttons in captured HTML mail open in a new tab, because the pages they lead to
+  refuse to be shown inside a frame.
 
 ## Tests
 

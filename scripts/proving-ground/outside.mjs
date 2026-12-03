@@ -5,7 +5,13 @@
 //   - the AI Gateway is reached only when AI_GATEWAY_API_KEY is already in the environment;
 //   - everything else (SignalWire, Stripe, Hostinger, Zapier, Pinecone, ElevenLabs, any
 //     other host) gets a clear "not connected in proving ground" answer and a log line.
+// Application code that skips fetch (node:tls, node:https, node:http2, node:dns) is held
+// to the same edge by guard(): a connection or a name lookup for anything but this
+// machine is refused before a socket opens, and logged beside the fetch calls.
 import { createHash, randomUUID } from 'node:crypto';
+import net from 'node:net';
+import dns from 'node:dns';
+import { syncBuiltinESMExports } from 'node:module';
 
 export const PUBLIC_ORIGIN = 'https://proving-ground.invalid';
 export const OWNER_WEBHOOK = 'https://hooks.proving-ground.invalid/owner-notify';
@@ -25,6 +31,9 @@ const SERVICES = [
 ];
 const AI_HOSTS = /(^|\.)ai-gateway\.vercel\.sh$|^gateway\.ai\.vercel\.(com|sh)$/;
 const serviceName = host => SERVICES.find(([pattern]) => pattern.test(host))?.[1] || host;
+const bare = host => String(host || 'localhost').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+const isLoopback = host => { const name = bare(host); return name === 'localhost' || name.endsWith('.localhost') || name === '::1' || name === '::ffff:127.0.0.1' || /^127(\.\d{1,3}){3}$/.test(name) || name === '0.0.0.0' || name === '::'; };
+const DNS_QUERIES = ['resolve', 'resolve4', 'resolve6', 'resolveAny', 'resolveCaa', 'resolveCname', 'resolveMx', 'resolveNaptr', 'resolveNs', 'resolvePtr', 'resolveSoa', 'resolveSrv', 'resolveTlsa', 'resolveTxt', 'reverse'];
 
 export function createOutside({ realFetch = globalThis.fetch, localOrigin, env = process.env, log = console.log } = {}) {
   const mail = [];
@@ -80,5 +89,46 @@ export function createOutside({ realFetch = globalThis.fetch, localOrigin, env =
     note({ service, method, url: shown, outcome: `blocked: ${message}` });
     return json({ error: message, message, name: 'proving_ground_not_connected' }, 503);
   }
-  return { fetch: fetchStub, mail, calls };
+
+  // The same boundary for the transports fetch does not cover. Every TCP connection in
+  // Node (tls, https, http, http2, and fetch itself) starts at net.Socket.connect, and
+  // every name lookup at node:dns, so those two places are where it is enforced.
+  // Allowed: this machine, and the AI Gateway when a key was supplied. Returns the undo.
+  function guard() {
+    const allowed = host => isLoopback(host) || Boolean(env.AI_GATEWAY_API_KEY && AI_HOSTS.test(bare(host)));
+    const refusal = (host, method, url, code) => {
+      const service = serviceName(bare(host));
+      const message = `${service} is not connected in proving ground`;
+      note({ service, method, url, outcome: `blocked: ${message}` });
+      return Object.assign(new Error(message), { code, hostname: bare(host) });
+    };
+    const undo = [];
+    const swap = (object, name, make) => { const original = object?.[name]; if (typeof original !== 'function') return; object[name] = make(original); undo.push(() => { object[name] = original; }); };
+
+    swap(net.Socket.prototype, 'connect', original => function connect(...args) {
+      // net.connect() hands over one pre-parsed array; callers pass (options), (port, host) or (path).
+      const first = Array.isArray(args[0]) ? args[0][0] : args[0];
+      const target = first && typeof first === 'object' ? first : typeof first === 'number' || /^\d+$/.test(String(first)) ? { port: first, host: typeof args[1] === 'string' ? args[1] : 'localhost' } : { path: first };
+      if (target.path || allowed(target.host)) return original.apply(this, args);
+      const error = refusal(target.host, 'CONNECT', `tcp://${bare(target.host)}:${target.port}`, 'ECONNREFUSED');
+      process.nextTick(() => this.destroy(error));
+      return this;
+    });
+    // Both forms of each DNS call: callback (node:dns) and promise (node:dns/promises).
+    const refuseLookup = (original, promised, method) => function lookup(host, ...rest) {
+      if (typeof host !== 'string' || net.isIP(bare(host)) || allowed(host)) return original.call(this, host, ...rest);
+      const error = refusal(host, 'DNS', `dns://${bare(host)}`, 'ENOTFOUND');
+      if (promised) return Promise.reject(error);
+      const callback = rest.at(-1);
+      if (typeof callback === 'function') process.nextTick(callback, error);
+      return {};
+    };
+    for (const [target, promised] of [[dns, false], [dns.promises, true], [dns.Resolver?.prototype, false], [dns.promises?.Resolver?.prototype, true]]) {
+      for (const name of ['lookup', ...DNS_QUERIES]) swap(target, name, original => refuseLookup(original, promised, name));
+    }
+    // Modules that wrote `import { lookup } from 'node:dns/promises'` see the replacement too.
+    syncBuiltinESMExports();
+    return () => { while (undo.length) undo.pop()(); syncBuiltinESMExports(); };
+  }
+  return { fetch: fetchStub, mail, calls, guard };
 }
