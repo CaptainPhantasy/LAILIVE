@@ -2,188 +2,185 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>Easy Street — Platform console</title>
+<meta name="theme-color" content="#193c32">
+<title>Easy Street · Platform console</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts/fraunces.css">
+<link rel="stylesheet" href="/fonts/inter.css">
+<link rel="stylesheet" href="/fonts/mono.css">
 <link rel="stylesheet" href="/payments-panel.css">
-<style>
-:root{--cream:#f6f3ec;--paper:#fffdf8;--forest:#244337;--ink:#1e2a24;--muted:#6d7a72;--line:#d8d3c4;--error:#8a2f2f}
-*{box-sizing:border-box}
-body{margin:0;background:var(--cream);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-main{max-width:1180px;margin:0 auto;padding:32px 24px 64px}
-header{display:flex;align-items:baseline;justify-content:space-between;gap:24px;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:28px}
-.brand{font:600 15px/1 Georgia,"Times New Roman",serif;letter-spacing:.22em;color:var(--forest);text-transform:uppercase}
-.kicker{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
-h1{font:600 clamp(30px,5vw,46px)/1.05 Georgia,"Times New Roman",serif;color:var(--forest);margin:0 0 8px}
-h2{font:600 22px/1.2 Georgia,"Times New Roman",serif;color:var(--forest);margin:0 0 14px}
-h3{font:600 13px/1.3 inherit;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:22px 0 10px}
-p{margin:0 0 12px}
-.note{color:var(--muted);font-size:14px}
-.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:22px}
-.layout{display:grid;grid-template-columns:280px minmax(0,1fr);gap:22px;align-items:start}
-@media (max-width:900px){.layout{grid-template-columns:1fr}}
-.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-@media (max-width:640px){.row{grid-template-columns:1fr}}
-label{display:block;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:12px 0 6px}
-input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:15px/1.4 inherit}
-textarea{min-height:88px;resize:vertical}
-input:focus,select:focus,textarea:focus{outline:2px solid var(--forest);outline-offset:1px}
-button{display:inline-block;margin:14px 8px 0 0;padding:11px 18px;border:1px solid var(--forest);border-radius:6px;background:var(--forest);color:var(--cream);font:600 14px/1 inherit;letter-spacing:.04em;cursor:pointer}
-button.secondary{background:transparent;color:var(--forest)}
-button:disabled{opacity:.55;cursor:default}
-.status{margin-top:12px;font-size:14px;color:var(--forest)}
-.status.error{color:var(--error)}
-.tenant-list{display:grid;gap:8px;margin-top:14px}
-.tenant-list button{width:100%;text-align:left;background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
-.tenant-list button.active{border-color:var(--forest);background:#eef3ee}
-.tenant-list small{display:block;color:var(--muted);font-weight:400;font-size:12px;margin-top:3px}
-.check{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px;color:var(--ink);text-transform:none;letter-spacing:0}
-.check input{width:auto}
-.fieldset{border:0;border-top:1px solid var(--line);margin:22px 0 0;padding:0}
-.fieldset legend{font:600 13px/1 inherit;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:0 8px 0 0}
-.hidden[hidden]{display:none}
-.button-link{display:inline-block;margin-top:14px;padding:11px 18px;border:1px solid var(--forest);border-radius:6px;background:var(--forest);color:var(--cream);font:600 14px/1 inherit;letter-spacing:.04em;text-decoration:none}
-.button-link:focus-visible{outline:2px solid var(--forest);outline-offset:2px}
-.fs-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
-.fs-head .note{max-width:68ch}
-.fs-rows{display:grid;margin-top:8px;border-top:1px solid var(--line)}
-.fs-row{display:grid;grid-template-columns:minmax(0,1.4fr) auto minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
-.fs-name small,.fs-used small{display:block;color:var(--muted);font-size:12px}
-.fs-used span{font-size:14px}
-.fs-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.fs-actions button{margin:0}
-.fs-pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:.04em;border:1px solid var(--line);white-space:nowrap}
-.fs-good{background:#e6efe8;border-color:#b9cfbf;color:var(--forest)}
-.fs-idle{background:#f3f0e7;color:var(--muted)}
-.fs-bad{background:#f6e8e6;border-color:#e2c3bf;color:var(--error)}
-.fs-reveal{margin:16px 0 4px;padding:18px;border:1px solid var(--forest);border-radius:8px;background:#eef3ee;animation:fs-in 220ms cubic-bezier(.2,.7,.2,1)}
-.fs-reveal-title{font-weight:600;margin:0 0 6px}
-.fs-code{font:600 clamp(24px,4vw,32px)/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;color:var(--forest);margin:0 0 8px;user-select:all}
-.fs-live{min-height:1.5em;margin:10px 0 0;font-size:14px;color:var(--forest)}
-.fs-live.error{color:var(--error)}
-.fs[aria-busy="true"] button{opacity:.6;pointer-events:none}
-@keyframes fs-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.fs-reveal{animation:none}}
-@media (max-width:760px){.fs-row{grid-template-columns:minmax(0,1fr) auto}.fs-used{grid-column:1}.fs-actions{grid-column:1 / -1;justify-content:flex-start}}
-</style>
+<link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
-<main>
-  <header>
-    <div>
-      <div class="brand">Easy Street</div>
-      <div class="kicker">Platform console · working title</div>
-    </div>
-    <div>
-      <button id="sign-out" class="secondary" type="button" hidden>Sign out</button>
-    </div>
-  </header>
-  <h1>The companies you run.</h1>
-  <p class="note">Company records are configuration, never credentials. Credentials stay in Vercel, Neon, SignalWire, and the calendar provider. Legacy AI is company one; Precision Sewer Inspection and Simple Man follow.</p>
-  <p id="access-note" class="note" role="status" hidden></p>
+<a class="skip" href="#main">Skip to the console</a>
+<header class="bar">
+  <button id="back" class="bar-back" type="button" hidden><span data-icon="back"></span><span>Companies</span></button>
+  <a class="mark-word" href="#/" aria-label="Easy Street platform console, home">Easy Street<span>Platform console</span></a>
+  <div class="bar-end">
+    <button id="sign-out" class="bar-quiet" type="button" aria-label="Sign out" hidden><span data-icon="signout"></span><span>Sign out</span></button>
+  </div>
+</header>
 
-  <section id="door" class="card" style="margin-top:22px;max-width:560px" hidden>
-    <h2 id="door-title">Sign in to open the console</h2>
-    <p id="door-note" class="note">The platform console opens with your owner sign-in. There is no separate password.</p>
-    <a id="door-link" class="button-link" href="/owner/">Go to owner sign-in</a>
+<main id="main" tabindex="-1">
+  <section id="boot" class="boot" aria-label="Opening the console">
+    <p class="boot-note" role="status">Opening the console…</p>
+    <div class="boot-rows" aria-hidden="true"><span></span><span></span><span></span></div>
   </section>
 
-  <section id="console" hidden>
-    <section id="payments" class="card" style="margin-top:22px" aria-label="Payments"></section>
-    <section id="flipspeak" class="card" style="margin-top:22px" aria-label="FlipSpeak access"></section>
-    <div class="layout" style="margin-top:22px">
-      <aside class="card">
-        <h2>Companies</h2>
-        <button id="new-tenant" class="secondary" type="button">New company</button>
-        <div id="tenant-list" class="tenant-list"></div>
-        <p id="list-status" class="note" style="margin-top:12px"></p>
-      </aside>
-      <section class="card">
-        <h2 id="form-title">Company record</h2>
-        <form id="tenant-form">
-          <fieldset class="fieldset">
-            <legend>Company</legend>
-            <div class="row">
-              <div><label for="company-name">Company name</label><input id="company-name" maxlength="120" required></div>
-              <div><label for="slug">Record slug</label><input id="slug" maxlength="40" pattern="[a-z0-9-]{2,40}" required></div>
-            </div>
-            <div class="row">
-              <div><label for="domain">Public domain</label><input id="domain" maxlength="200" placeholder="example.com"></div>
-              <div><label for="timezone">Timezone</label><input id="timezone" maxlength="60" value="America/Indianapolis"></div>
-            </div>
-            <div class="row">
-              <div><label for="logo">Logo URL</label><input id="logo" maxlength="500" placeholder="https://…"></div>
-              <div><label for="brand-color">Brand color</label><input id="brand-color" maxlength="7" value="#244337"></div>
-            </div>
-          </fieldset>
-
-          <fieldset class="fieldset">
-            <legend>Owner</legend>
-            <div class="row">
-              <div><label for="owner-email">Sign-in email</label><input id="owner-email" type="email" required></div>
-              <div><label for="owner-mobile">Owner mobile</label><input id="owner-mobile" maxlength="12" placeholder="+18123405761"></div>
-            </div>
-            <label for="notifications">Notification emails (comma separated)</label>
-            <input id="notifications" maxlength="500">
-          </fieldset>
-
-          <fieldset class="fieldset">
-            <legend>Receptionist</legend>
-            <div class="row">
-              <div><label for="receptionist-name">Name</label><input id="receptionist-name" maxlength="60" value="Darla"></div>
-              <div><label class="check" for="receptionist-enabled"><input id="receptionist-enabled" type="checkbox" checked> Receptionist enabled</label></div>
-            </div>
-            <label for="receptionist-greeting">Greeting (leave blank for the built-in greeting)</label>
-            <input id="receptionist-greeting" maxlength="300" placeholder="Thank you for calling …">
-            <label for="receptionist-hours">Working hours (custom hours pause live calendar booking)</label>
-            <input id="receptionist-hours" maxlength="200" placeholder="Monday–Friday, 8am–5pm Indiana time">
-          </fieldset>
-
-          <fieldset class="fieldset">
-            <legend>Services switched on</legend>
-            <label class="check"><input id="service-receptionist" type="checkbox"> Receptionist</label>
-            <label class="check"><input id="service-personal-assistant" type="checkbox"> Personal assistant</label>
-            <label class="check"><input id="service-calendar-booking" type="checkbox"> Calendar booking</label>
-            <label class="check"><input id="service-invoicing-assistant" type="checkbox"> Invoicing assistant</label>
-            <label class="check"><input id="service-media-content" type="checkbox"> Media content</label>
-          </fieldset>
-
-          <fieldset class="fieldset">
-            <legend>Plan</legend>
-            <div class="row">
-              <div><label for="plan-mode">Billing</label><select id="plan-mode"><option value="per_service">Per service</option><option value="bundle_six">Six-service bundle</option></select></div>
-              <div><label for="status">Record status</label><select id="status"><option value="provisioning">Provisioning</option><option value="ready">Ready</option><option value="suspended">Suspended</option><option value="archived">Archived</option></select></div>
-            </div>
-            <div class="row">
-              <div><label for="per-service">Per-service price (USD)</label><input id="per-service" type="number" min="0" step="0.01" value="99.00"></div>
-              <div><label for="bundle">Six-service bundle (USD)</label><input id="bundle" type="number" min="0" step="0.01" value="499.99"></div>
-            </div>
-          </fieldset>
-
-          <fieldset class="fieldset">
-            <legend>Readiness</legend>
-            <div class="row">
-              <div>
-                <label class="check"><input id="ready-record" type="checkbox"> Company record complete</label>
-                <label class="check"><input id="ready-database" type="checkbox"> Own database</label>
-                <label class="check"><input id="ready-deployment" type="checkbox"> Own deployment</label>
-              </div>
-              <div>
-                <label class="check"><input id="ready-domain" type="checkbox"> Domain and DNS</label>
-                <label class="check"><input id="ready-phone" type="checkbox"> Phone line routed</label>
-                <label class="check"><input id="ready-calendar" type="checkbox"> Calendar connected</label>
-              </div>
-            </div>
-            <label for="ready-notes">Notes</label>
-            <textarea id="ready-notes" maxlength="2000"></textarea>
-          </fieldset>
-
-          <button id="save-tenant" type="submit">Save company</button>
-          <p id="form-status" class="status" role="status"></p>
-        </form>
-      </section>
+  <section id="door" class="door" hidden aria-labelledby="door-title">
+    <span class="door-icon" data-icon="company" data-size="28"></span>
+    <h1 id="door-title">Sign in to open the console</h1>
+    <p id="door-note">The console opens with your owner sign-in. There is no separate password.</p>
+    <div class="door-actions">
+      <a id="door-link" class="btn btn-primary" href="/owner/?next=/admin/">Sign in</a>
+      <button id="door-retry" class="btn btn-primary" type="button" hidden><span data-icon="refresh"></span><span>Try again</span></button>
+      <button id="door-sign-out" class="btn btn-quiet" type="button" hidden><span data-icon="signout"></span><span>Sign out</span></button>
     </div>
   </section>
+
+  <div id="console" class="console" data-view="list" hidden>
+    <aside id="list-pane" class="pane list-pane" aria-labelledby="list-title">
+      <div class="list-head">
+        <h1 id="list-title">Companies</h1>
+        <button id="new-tenant" class="btn btn-primary" type="button"><span data-icon="plus"></span><span>Add company</span></button>
+      </div>
+      <div id="list-state" class="list-state" hidden></div>
+      <ul id="tenant-list" class="tenant-list" aria-label="Companies on the platform"></ul>
+      <details id="archived-group" class="archived-group" hidden>
+        <summary>Archived <span id="archived-count"></span></summary>
+        <ul id="archived-list" class="tenant-list" aria-label="Archived companies"></ul>
+      </details>
+      <p class="legend" aria-hidden="true"><span><i class="mark mark-done"></i>Done</span><span><i class="mark mark-part"></i>Under way</span><span><i class="mark mark-none"></i>Not yet</span><span><i class="mark mark-off"></i>Off</span><span><i class="mark mark-far"></i>Not visible here</span><span><i class="mark mark-alert"></i>Needs you</span></p>
+    </aside>
+
+    <section id="detail" class="pane detail" aria-labelledby="form-title">
+      <div class="detail-head">
+        <div>
+          <h2 id="form-title">Company</h2>
+          <p id="detail-meta" class="detail-meta"></p>
+        </div>
+      </div>
+      <nav class="sections" aria-label="Company sections">
+        <ol id="section-nav" class="route route-nav" role="tablist" aria-orientation="vertical"></ol>
+      </nav>
+
+      <form id="tenant-form" class="sheet" novalidate>
+        <div id="form-summary" class="form-summary" role="alert" tabindex="-1" hidden></div>
+
+        <section class="sect" id="sect-profile" data-section="profile" role="tabpanel" aria-labelledby="tab-profile">
+          <h3 class="sect-title">Company</h3>
+          <div class="grid2">
+            <div class="field"><label for="company-name">Company name <span class="req">required</span></label><input id="company-name" maxlength="120" autocomplete="organization" required aria-describedby="company-name-error"><p id="company-name-error" class="field-error"></p></div>
+            <div class="field" id="slug-field">
+              <label for="slug">Short name <span class="req">required</span></label>
+              <div class="slug-row"><input id="slug" maxlength="40" autocapitalize="off" spellcheck="false" required aria-describedby="slug-hint slug-error"><button id="rename" class="btn btn-quiet" type="button" hidden><span data-icon="pencil"></span><span>Rename</span></button></div>
+              <p id="slug-hint" class="hint">Used in links and FlipSpeak. Set once; Rename moves the company and its code together.</p>
+              <p id="slug-error" class="field-error"></p>
+            </div>
+            <div class="field"><label for="domain">Website domain</label><input id="domain" maxlength="200" placeholder="example.com" autocapitalize="off" spellcheck="false" inputmode="url" aria-describedby="domain-error"><p id="domain-error" class="field-error"></p></div>
+            <div class="field"><label for="timezone">Time zone</label><select id="timezone" aria-describedby="timezone-error"></select><p id="timezone-error" class="field-error"></p></div>
+            <div class="field"><label for="logo">Logo link</label><input id="logo" maxlength="500" placeholder="https://" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="logo-error"><p id="logo-error" class="field-error"></p></div>
+            <div class="field">
+              <label for="brand-color">Brand colour</label>
+              <div class="swatch-row"><input id="brand-swatch" type="color" value="#244337" aria-label="Pick the brand colour"><input id="brand-color" maxlength="7" value="#244337" autocapitalize="off" spellcheck="false" aria-describedby="brand-color-error"></div>
+              <p id="brand-color-error" class="field-error"></p>
+            </div>
+          </div>
+          <h3 class="sect-title">Owner</h3>
+          <div class="grid2">
+            <div class="field"><label for="owner-email">Sign-in email <span class="req">required</span></label><input id="owner-email" type="email" autocomplete="email" required aria-describedby="owner-email-error"><p id="owner-email-error" class="field-error"></p></div>
+            <div class="field"><label for="owner-mobile">Mobile</label><input id="owner-mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="(812) 555-0100" aria-describedby="owner-mobile-hint owner-mobile-error"><p id="owner-mobile-hint" class="hint">US numbers; saved as +1 and 10 digits.</p><p id="owner-mobile-error" class="field-error"></p></div>
+          </div>
+          <div class="field"><label for="notifications">Notification emails</label><input id="notifications" maxlength="500" autocapitalize="off" spellcheck="false" aria-describedby="notifications-hint notifications-error"><p id="notifications-hint" class="hint">Up to five, separated by commas.</p><p id="notifications-error" class="field-error"></p></div>
+        </section>
+
+        <section class="sect" id="sect-receptionist" data-section="receptionist" role="tabpanel" aria-labelledby="tab-receptionist" hidden>
+          <h3 class="sect-title">Receptionist</h3>
+          <label class="switch" for="receptionist-enabled"><input id="receptionist-enabled" type="checkbox" role="switch" checked><span class="switch-track" aria-hidden="true"></span><span>Answers the company's calls</span></label>
+          <div class="field"><label for="receptionist-name">Name</label><input id="receptionist-name" maxlength="60" value="Darla" aria-describedby="receptionist-name-error"><p id="receptionist-name-error" class="field-error"></p></div>
+          <div class="field"><label for="receptionist-greeting">Greeting</label><textarea id="receptionist-greeting" maxlength="300" rows="3" placeholder="Thank you for calling …" aria-describedby="receptionist-greeting-hint receptionist-greeting-error"></textarea><p id="receptionist-greeting-hint" class="hint">Leave blank to use the built-in greeting.</p><p id="receptionist-greeting-error" class="field-error"></p></div>
+          <div class="field"><label for="receptionist-hours">Working hours</label><input id="receptionist-hours" maxlength="200" placeholder="Monday to Friday, 8am to 5pm Indiana time" aria-describedby="receptionist-hours-hint receptionist-hours-error"><p id="receptionist-hours-hint" class="hint">Custom hours pause live calendar booking.</p><p id="receptionist-hours-error" class="field-error"></p></div>
+        </section>
+
+        <section class="sect" id="sect-plan" data-section="plan" role="tabpanel" aria-labelledby="tab-plan" hidden>
+          <h3 class="sect-title">Services switched on <span id="service-count" class="count"></span></h3>
+          <div class="options" role="group" aria-label="Services switched on">
+            <label class="option" for="service-receptionist"><input id="service-receptionist" type="checkbox"><span data-icon="phone"></span><span>Receptionist</span></label>
+            <label class="option" for="service-personal-assistant"><input id="service-personal-assistant" type="checkbox"><span data-icon="company"></span><span>Personal assistant</span></label>
+            <label class="option" for="service-calendar-booking"><input id="service-calendar-booking" type="checkbox"><span data-icon="services"></span><span>Calendar booking</span></label>
+            <label class="option" for="service-invoicing-assistant"><input id="service-invoicing-assistant" type="checkbox"><span data-icon="card"></span><span>Invoicing assistant</span></label>
+            <label class="option" for="service-media-content"><input id="service-media-content" type="checkbox"><span data-icon="pulse"></span><span>Media content</span></label>
+          </div>
+          <h3 class="sect-title">Plan</h3>
+          <div class="options options-2" role="radiogroup" aria-label="Billing">
+            <label class="option" for="plan-per-service"><input id="plan-per-service" name="plan-mode" type="radio" value="per_service"><span><b>Per service</b><small>One price for each service switched on</small></span></label>
+            <label class="option" for="plan-bundle"><input id="plan-bundle" name="plan-mode" type="radio" value="bundle_six"><span><b>Any six services</b><small>One monthly price for up to six services</small></span></label>
+          </div>
+          <div class="grid2">
+            <div class="field"><label for="per-service">Price per service, monthly</label><div class="money"><span aria-hidden="true">$</span><input id="per-service" inputmode="decimal" aria-describedby="per-service-error"></div><p id="per-service-error" class="field-error"></p></div>
+            <div class="field"><label for="bundle">Six-service price, monthly</label><div class="money"><span aria-hidden="true">$</span><input id="bundle" inputmode="decimal" aria-describedby="bundle-error"></div><p id="bundle-error" class="field-error"></p></div>
+          </div>
+          <p id="plan-total" class="total" aria-live="polite"></p>
+        </section>
+
+        <section class="sect" id="sect-flipspeak" data-section="flipspeak" role="tabpanel" aria-labelledby="tab-flipspeak" hidden>
+          <h3 class="sect-title">FlipSpeak</h3>
+          <div id="flipspeak"></div>
+        </section>
+
+        <section class="sect" id="sect-payments" data-section="payments" role="tabpanel" aria-labelledby="tab-payments" hidden>
+          <div id="payments" aria-label="Payments"></div>
+          <div id="payments-elsewhere" class="callout" hidden><span data-icon="card"></span><p id="payments-elsewhere-text"></p></div>
+        </section>
+
+        <section class="sect" id="sect-live" data-section="live" role="tabpanel" aria-labelledby="tab-live" hidden>
+          <h3 class="sect-title">Status</h3>
+          <div class="options options-3" role="radiogroup" aria-label="Status">
+            <label class="option" for="status-provisioning"><input id="status-provisioning" name="status" type="radio" value="provisioning"><span><b>Setting up</b><small>Not answering for the company yet</small></span></label>
+            <label class="option" for="status-ready"><input id="status-ready" name="status" type="radio" value="ready"><span><b>Live</b><small>In service for the company</small></span></label>
+            <label class="option" for="status-suspended"><input id="status-suspended" name="status" type="radio" value="suspended"><span><b>Paused</b><small>Service and FlipSpeak stop</small></span></label>
+          </div>
+          <p id="archived-note" class="callout" hidden></p>
+          <div id="live-checks" class="callout" hidden></div>
+          <div id="report-zone" class="zone">
+            <div><b>Monthly report</b><p id="report-text" class="hint">Goes to the owner on the 1st at 9:05 AM, in the company's own name and colours.</p></div>
+            <div id="report-actions" class="zone-actions">
+              <button id="report-preview" class="btn btn-quiet" type="button"><span data-icon="company"></span><span>Preview</span></button>
+              <button id="report-test" class="btn btn-quiet" type="button"><span data-icon="check"></span><span>Send test to me</span></button>
+            </div>
+            <p id="report-status" class="form-status" role="status" aria-live="polite"></p>
+          </div>
+          <div id="setup-notes">
+            <h3 class="sect-title">Setup steps <span class="count">marked by you</span></h3>
+            <p class="hint">Your own notes on this company's separate setup. Nothing here is checked automatically.</p>
+            <div class="checks">
+              <label class="check" for="ready-record"><input id="ready-record" type="checkbox"> Company details complete</label>
+              <label class="check" for="ready-database"><input id="ready-database" type="checkbox"> Own database</label>
+              <label class="check" for="ready-deployment"><input id="ready-deployment" type="checkbox"> Own deployment</label>
+              <label class="check" for="ready-domain"><input id="ready-domain" type="checkbox"> Domain and DNS</label>
+              <label class="check" for="ready-phone"><input id="ready-phone" type="checkbox"> Phone line routed</label>
+              <label class="check" for="ready-calendar"><input id="ready-calendar" type="checkbox"> Calendar connected</label>
+            </div>
+          </div>
+          <div class="field"><label for="ready-notes">Notes</label><textarea id="ready-notes" maxlength="2000" rows="4" aria-describedby="ready-notes-error"></textarea><p id="ready-notes-error" class="field-error"></p></div>
+          <div id="archive-zone" class="zone">
+            <div><b id="archive-title">Archive this company</b><p id="archive-text" class="hint">Takes it out of service and off the list. Its record and FlipSpeak code are kept, and Restore brings it back as it was.</p></div>
+            <button id="archive" class="btn btn-danger-quiet" type="button"><span data-icon="archive"></span><span>Archive</span></button>
+            <button id="restore" class="btn btn-primary" type="button" hidden><span data-icon="restore"></span><span>Restore</span></button>
+          </div>
+        </section>
+
+        <div class="savebar">
+          <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
+          <button id="save-tenant" class="btn btn-primary btn-save" type="submit"><span class="save-icon" data-icon="check"></span><span id="save-label">Save changes</span></button>
+        </div>
+      </form>
+    </section>
+
+    <aside id="health-pane" class="pane health-pane" aria-label="Platform health"><section id="health"></section></aside>
+  </div>
 </main>
 <script type="module" src="/admin/app.js"></script>
 </body>

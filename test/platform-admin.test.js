@@ -78,12 +78,15 @@ test('the console validates and saves company records', async () => {
     const empty = await (await handler(new Request('https://legacyai.space/api/admin/tenants'))).json();
     assert.deepEqual(empty.tenants, []);
     await pg.query(`INSERT INTO legacy_tenants(slug,config,status) VALUES ('legacy-ai','{"business":{"legal_name":"Legacy AI","trade":"Home services"}}'::jsonb,'ready')`);
-    const bad = await handler(new Request('https://legacyai.space/api/admin/tenants', { method: 'POST', body: JSON.stringify({ ...record, owner: { ...record.owner, signInEmail: 'not-an-email' } }) }));
+    const bad = await handler(new Request('https://legacyai.space/api/admin/tenants', { method: 'POST', body: JSON.stringify({ action: 'update', slug: 'legacy-ai', record: { ...record, owner: { ...record.owner, signInEmail: 'not-an-email' } } }) }));
     assert.equal(bad.status, 400);
-    assert.equal((await bad.json()).issues[0].path, 'owner.signInEmail');
-    const saved = await handler(new Request('https://legacyai.space/api/admin/tenants', { method: 'POST', body: JSON.stringify(record) }));
+    const badBody = await bad.json();
+    assert.equal(badBody.issues[0].path, 'owner.signInEmail');
+    assert.equal(badBody.issues[0].message, 'Enter an email address like name@example.com.', 'errors are plain words');
+    const saved = await handler(new Request('https://legacyai.space/api/admin/tenants', { method: 'POST', body: JSON.stringify({ action: 'update', slug: 'legacy-ai', record }) }));
     assert.equal(saved.status, 200);
     const list = await (await handler(new Request('https://legacyai.space/api/admin/tenants'))).json();
+    assert.equal(list.current, 'legacy-ai', 'the list names the company this deployment runs as');
     assert.equal(list.tenants.length, 1);
     assert.equal(list.tenants[0].slug, 'legacy-ai');
     assert.equal(list.tenants[0].status, 'ready');
@@ -109,20 +112,78 @@ test('the record schema fails closed on missing company and owner facts', () => 
   assert.equal(defaults.receptionist.hours, '');
 });
 
-test('the console page is wired to the admin endpoints and the working title', () => {
+test('the console page is wired to the admin endpoints, with no developer copy', () => {
   const html = readFileSync(new URL('../dist/admin/index.html', import.meta.url), 'utf8');
   const js = readFileSync(new URL('../src/admin/app.js', import.meta.url), 'utf8');
   assert.match(html, /Easy Street/);
   assert.match(html, /id="tenant-form"/);
   assert.doesNotMatch(html, /id="setup-form"|id="login-form"|type="password"/);
   assert.match(html, /id="door"/);
-  assert.match(html, /href="\/owner\/"/);
+  assert.match(html, /href="\/owner\/\?next=\/admin\/"/, 'the door sends him back here after signing in');
   assert.match(html, /id="receptionist-greeting"/);
   assert.match(html, /id="receptionist-hours"/);
+  assert.doesNotMatch(html, /working title|Record slug|Credentials stay in|Six-service bundle/i, 'developer and stale copy is gone');
+  assert.doesNotMatch(html, /style="/, 'no inline styles');
   assert.match(js, /receptionist-greeting/);
   assert.match(js, /receptionist-hours/);
   assert.match(js, /\/api\/admin\/login/);
   assert.doesNotMatch(js, /\/api\/admin\/setup/);
   assert.match(js, /\/api\/owner\/login/);
   assert.match(js, /\/api\/admin\/tenants/);
+  assert.doesNotMatch(js + readFileSync(new URL('../src/admin/flipspeak-panel.js', import.meta.url), 'utf8'), /\bconfirm\(/, 'no native confirm boxes');
+});
+
+const post = (handler, body) => handler(new Request('https://legacyai.space/api/admin/tenants', { method: 'POST', body: JSON.stringify(body) }));
+
+test('editing a short name never creates a second company; rename moves the record and its FlipSpeak code', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const handler = createAdminTenantsHandler({ getDb: () => db, requireAdmin: async () => ({ subject: 'owner' }), env: {} });
+  try {
+    const simple = { ...record, slug: 'simple-man', status: 'provisioning', company: { ...record.company, name: 'Simple Man Plumbing' } };
+    assert.equal((await post(handler, { action: 'create', record: simple })).status, 200);
+    const again = await post(handler, { action: 'create', record: { ...simple, company: { ...simple.company, name: 'Someone else' } } });
+    assert.equal(again.status, 409, 'create refuses a short name already in use');
+    assert.equal((await again.json()).issues[0].path, 'slug');
+    const sneaky = await post(handler, { action: 'update', slug: 'simple-man', record: { ...simple, slug: 'simple-man-2' } });
+    assert.equal(sneaky.status, 400, 'an ordinary save cannot change the short name');
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_tenants')).rows[0].n, 1, 'still one company');
+    await pg.query(`INSERT INTO flipspeak_access(slug, code_hash, enabled, issued_at) VALUES ('simple-man', 'abc123', true, now())`);
+    await pg.query(`UPDATE legacy_tenants SET config='{"business":{"legal_name":"Simple Man"}}'::jsonb WHERE slug='simple-man'`);
+    const renamed = await post(handler, { action: 'rename', from: 'simple-man', to: 'simpleman-plumbing' });
+    assert.equal(renamed.status, 200);
+    assert.equal((await renamed.json()).movedCode, true);
+    const rows = (await pg.query('SELECT slug, platform, config FROM legacy_tenants')).rows;
+    assert.deepEqual(rows.map(row => row.slug), ['simpleman-plumbing'], 'the record moved; no copy was left behind');
+    assert.equal(rows[0].platform.slug, 'simpleman-plumbing');
+    assert.equal(rows[0].config.business.legal_name, 'Simple Man', 'trade intake settings moved with it');
+    assert.deepEqual((await pg.query('SELECT slug, code_hash FROM flipspeak_access')).rows, [{ slug: 'simpleman-plumbing', code_hash: 'abc123' }], 'the FlipSpeak code moved with it');
+    await post(handler, { action: 'create', record: { ...simple, slug: 'taken' } });
+    assert.equal((await post(handler, { action: 'rename', from: 'simpleman-plumbing', to: 'taken' })).status, 409, 'rename refuses a short name in use');
+    await post(handler, { action: 'create', record: { ...record } });
+    const current = await post(handler, { action: 'rename', from: 'legacy-ai', to: 'legacy' });
+    assert.equal(current.status, 409, 'the company this deployment runs as keeps its short name');
+    assert.match((await current.json()).error, /this deployment runs as/);
+    assert.equal((await post(handler, { record: simple })).status, 400, 'a request without an action does nothing');
+  } finally { await pg.close(); }
+});
+
+test('archive and restore keep the record and return it to where it was', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const handler = createAdminTenantsHandler({ getDb: () => db, requireAdmin: async () => ({ subject: 'owner' }), env: { TENANT_SLUG: 'legacy-ai' } });
+  try {
+    await post(handler, { action: 'create', record: { ...record, slug: 'psi', status: 'ready' } });
+    assert.equal((await post(handler, { action: 'archive', slug: 'psi' })).status, 200);
+    let row = (await pg.query(`SELECT status, platform FROM legacy_tenants WHERE slug='psi'`)).rows[0];
+    assert.equal(row.status, 'archived'); assert.equal(row.platform.archivedFrom, 'ready');
+    const edit = await post(handler, { action: 'update', slug: 'psi', record: { ...record, slug: 'psi', status: 'ready', company: { ...record.company, name: 'PSI' } } });
+    assert.equal(edit.status, 200);
+    row = (await pg.query(`SELECT status, platform FROM legacy_tenants WHERE slug='psi'`)).rows[0];
+    assert.equal(row.status, 'archived', 'an ordinary save does not un-archive');
+    assert.equal(row.platform.company.name, 'PSI');
+    assert.equal((await (await post(handler, { action: 'restore', slug: 'psi' })).json()).status, 'ready');
+    row = (await pg.query(`SELECT status, platform FROM legacy_tenants WHERE slug='psi'`)).rows[0];
+    assert.equal(row.status, 'ready'); assert.equal(row.platform.archivedFrom, undefined);
+    await post(handler, { action: 'create', record });
+    assert.equal((await post(handler, { action: 'archive', slug: 'legacy-ai' })).status, 409, 'the live deployment company is not archived from here');
+  } finally { await pg.close(); }
 });

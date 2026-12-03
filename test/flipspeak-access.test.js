@@ -24,7 +24,7 @@ async function setup() {
   const pg = new PGlite(); const db = drizzle(pg);
   const tenants = createAdminTenantsHandler({ getDb: () => db, requireAdmin: admin });
   for (const r of [record('rr-pros', 'Restore & Renew Pros'), record('simple-man', 'Simple Man Plumbing')]) {
-    assert.equal((await tenants(post('https://legacyai.space/api/admin/tenants', r))).status, 200);
+    assert.equal((await tenants(post('https://legacyai.space/api/admin/tenants', { action: 'create', record: r }))).status, 200);
   }
   const console_ = createAdminFlipspeakHandler({ getDb: () => db, requireAdmin: admin });
   const access = createFlipspeakAccessHandler({ getDb: () => db, verifyCaller: async () => ({}) });
@@ -85,14 +85,14 @@ test('switching off, suspending the company, or reissuing cuts the old code off'
     assert.equal((await act('simple-man', 'on')).status, 200);
     assert.equal((await signIn(first)).status, 200);
 
-    assert.equal((await tenants(post('https://legacyai.space/api/admin/tenants', record('simple-man', 'Simple Man Plumbing', 'suspended')))).status, 200);
+    assert.equal((await tenants(post('https://legacyai.space/api/admin/tenants', { action: 'update', slug: 'simple-man', record: record('simple-man', 'Simple Man Plumbing', 'suspended') }))).status, 200);
     assert.equal((await signIn(first)).status, 404);
     assert.equal(await active('simple-man'), false);
     // A trade intake save resets the status column to 'ready'; the console's status still holds.
     await pg.exec(`UPDATE legacy_tenants SET status = 'ready' WHERE slug = 'simple-man'`);
     assert.equal((await signIn(first)).status, 404);
     assert.equal(await active('simple-man'), false);
-    assert.equal((await tenants(post('https://legacyai.space/api/admin/tenants', record('simple-man', 'Simple Man Plumbing', 'ready')))).status, 200);
+    assert.equal((await tenants(post('https://legacyai.space/api/admin/tenants', { action: 'update', slug: 'simple-man', record: record('simple-man', 'Simple Man Plumbing', 'ready') }))).status, 200);
 
     const second = (await (await act('simple-man', 'issue')).json()).code;
     assert.notEqual(second, first);
