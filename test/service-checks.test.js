@@ -13,7 +13,7 @@ const configured = {
 const healthy = async url => {
   if (url.startsWith('https://api.resend.com/domains')) return Response.json({ data: [{ name: 'legacyai.space', status: 'verified' }] });
   if (url.includes('/api/relay/rest/phone_numbers')) return Response.json({ data: [{ number: '+18124123454', call_handler: 'relay_script' }] });
-  if (url.startsWith('https://api.mail.hostinger.com')) return Response.json({ name: 'INBOX' });
+  if (url.startsWith('https://api.mail.hostinger.com/api/v1/mailboxes/darla%40legacyai.space/folders/INBOX/messages?')) return Response.json([]);
   return new Response('ok');
 };
 const noWait = async () => {};
@@ -56,9 +56,10 @@ test('missing credentials or keys without read access are skipped, never reporte
   const none = await createServiceChecks({ env: {}, fetcher: healthy, wait: noWait })();
   assert.ok(none.every(check => check.skipped && check.ok));
   const forbidden = async () => new Response('no', { status: 401 });
-  const limited = await createServiceChecks({ env: { RESEND_API_KEY: 're_send_only', ...{ SIGNALWIRE_SPACE_HOST: 'h', SIGNALWIRE_PROJECT_ID: 'p', SIGNALWIRE_API_TOKEN: 't' } }, fetcher: forbidden, wait: noWait })();
+  const limited = await createServiceChecks({ env: { RESEND_API_KEY: 're_send_only', SIGNALWIRE_SPACE_HOST: 'h', SIGNALWIRE_PROJECT_ID: 'p', SIGNALWIRE_API_TOKEN: 't', HOSTINGER_MAIL_API_TOKEN: 'm', OWNER_INTAKE_MAILBOX_ID: 'box' }, fetcher: forbidden, wait: noWait })();
   assert.equal(byTarget(limited, 'Email').skipped, true);
   assert.equal(byTarget(limited, 'Phone').skipped, true);
+  assert.equal(byTarget(limited, 'intake').skipped, true);
 });
 
 test('the monitor records a failing service, alerts the owner once, and the hourly run skips the export', async () => {
