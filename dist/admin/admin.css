@@ -91,7 +91,8 @@ p{margin:0}
 .list-pane{background:var(--surface);padding:var(--s5)}
 .list-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);margin-bottom:var(--s4)}
 .list-head h1{font:500 var(--t6)/1.1 var(--serif);letter-spacing:-.03em;color:var(--deep)}
-.detail{background:var(--paper);padding:var(--s5);display:grid;align-content:start;gap:var(--s4);position:relative}
+.detail{background:var(--paper);padding:var(--s5);display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:var(--s4);position:relative}
+.detail>*{min-width:0}
 .health-pane{background:var(--sheet);border-left:1px solid var(--line);padding:var(--s5)}
 
 /* ---------- Company list ---------- */

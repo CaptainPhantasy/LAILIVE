@@ -80,7 +80,6 @@ export function mountHealthPanel(root, { onSignedOut = () => {}, onData = () => 
       const parts = [a.calls != null && `${a.calls} calls`, a.documentsSent != null && `${a.documentsSent} documents sent`, a.paidCents != null && `${money(a.paidCents)} marked paid`, a.inquiries != null && `${a.inquiries} inquiries`].filter(Boolean);
       activity.textContent = parts.length ? `Last 30 days: ${parts.join(' · ')}.` : '';
       details.hidden = !rows.length && !parts.length;
-      if (tone === 'bad') details.open = true;
       onData(data);
     } catch (error) {
       summary.replaceChildren(el('span', { class: 'mark mark-alert', 'aria-hidden': 'true' }), el('span', { text: error.message }));
