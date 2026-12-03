@@ -90,7 +90,7 @@ test('a job, its technician and an add-on offer all run by email, and a price he
   const { run: wrong, sent: none } = runnerFor(null, { upsell: { job: 'J-77', name: 'Root treatment', price: 199 } });
   const refused = await wrong('upsell', 'Offer Ann on J-77 a root treatment for $149.');
   assert.equal(refused.ok, false);
-  assert.match(refused.message, /price 199 is not in your email/);
+  assert.match(refused.message, /price \$199 is not written as a price in your email/);
   assert.equal(none.length, 0);
 });
 
@@ -118,6 +118,35 @@ test('grounding names every value that is not in the owner\'s own email', () => 
   assert.equal(groundService('review_reply', { rating: 5, review: 'ok' }, 'they gave us four stars').length, 1);
   assert.equal(groundService('competitor_watch', { url: 'https://evil.example' }, 'watch rival.com').length, 1);
   for (const id of SERVICE_IDS) assert.ok(SERVICES[id].label && SERVICES[id].when && SERVICES[id].fields);
+});
+
+test('second review: a value counts only as a whole token of its kind, and a price only where it is written as money', async () => {
+  // A shortened job number is not the job he named, even next to a hyphen.
+  assert.deepEqual(groundService('upsell', { job: '77', price: 149 }, 'Offer root treatment on J-77 for $149'), ['the job 77 is not in your email']);
+  assert.deepEqual(groundService('job_assign', { job: '77', technician: 'Mike' }, 'Assign J-77 to Mike'), ['the job 77 is not in your email']);
+  assert.deepEqual(groundService('job_assign', { job: 'J-77', technician: 'Mike' }, 'Assign Mike to J-77.'), []);
+  // A misread price can't be found in a house number or a job number.
+  assert.deepEqual(groundService('upsell', { job: 'J-77', price: 49 }, 'Offer the $149 root treatment on J-77 at 49 Main St'), ['the price $49 is not written as a price in your email']);
+  assert.deepEqual(groundService('upsell', { job: 'J-49', price: 49 }, 'Offer root treatment on J-49 for $149'), ['the price $49 is not written as a price in your email']);
+  assert.equal(groundService('upsell', { job: 'J-1', price: 149 }, 'job J-1 for $149.99').length, 1);
+  assert.deepEqual(groundService('upsell', { job: 'J-1', price: 149 }, 'job J-1, add it for 149 dollars'), []);
+  // A shortened email address is not the customer he named.
+  assert.equal(groundService('review_request', { customer_name: 'Bob', customer_email: 'bob@x.com' }, 'Ask Bob at a.bob@x.com for a review').length, 1);
+  assert.equal(groundService('review_request', { customer_name: 'Bob', customer_email: 'bob@x.com' }, 'Ask Bob at bob@x.com.au for a review').length, 1);
+  assert.deepEqual(groundService('review_request', { customer_name: 'Bob', customer_email: 'bob@x.com' }, 'Ask Bob for a review, bob@x.com.'), []);
+  // A web address inside another site is not the page he named; www is the same site.
+  assert.equal(groundService('competitor_watch', { url: 'https://rival.com' }, 'watch notrival.com').length, 1);
+  assert.deepEqual(groundService('competitor_watch', { url: 'https://rival.com' }, 'watch www.rival.com please'), []);
+  assert.deepEqual(groundService('competitor_watch', { url: 'https://www.rival.com' }, 'watch rival.com please'), []);
+  // A lone initial is not a name he gave.
+  assert.deepEqual(groundService('job_assign', { job: 'J-7', technician: 'J.' }, 'Assign J-7 to J. Smith'), ['the name J. is not in your email']);
+  assert.deepEqual(groundService('job_assign', { job: 'J-7', technician: "Pat O'Brien" }, "Assign J-7 to Pat O'Brien"), []);
+  // End to end: the shortened job number is refused before anything is saved or sent.
+  const { run, sent } = runnerFor(null, { upsell: { job: '77', name: 'Root treatment', price: 149 } });
+  const refused = await run('upsell', 'Offer Ann on J-77 a root treatment for $149.');
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /job 77 is not in your email/);
+  assert.equal(sent.length, 0);
 });
 
 test('on a client\'s own deployment, services email that client\'s owner and speak in its name, never Legacy AI\'s', async () => {
