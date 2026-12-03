@@ -386,6 +386,35 @@ test('a retried send request reuses its document and does not email the customer
   } finally { await pg.close(); }
 });
 
+// Codex review of PR 56: a retry never sends a stored draft a later reading cannot vouch for,
+// and a delivery left half-done warns him instead of passing as sent.
+test('a retry of a send request keeps an earlier draft in review and warns about an uncertain earlier send', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 41, from: { address: OWNER }, subject: 'Quote for Jane Doe', messageId: '<r2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Quote Jane Doe at Doe LLC for the receptionist setup, $640. Send this quote to jane@doe.test.' }];
+  const box = mailbox(messages);
+  // First reading leaves the price out, so it is held for review, not sent.
+  let reading = { kind: 'quote', title: 'Receptionist setup', content: 'Receptionist setup for Doe LLC.', recipient: 'jane@doe.test', missing: ['the price'], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 0);
+    // The email comes round again and this time the reading is complete.
+    await pg.query("UPDATE legacy_owner_email_receipts SET outcome='retry', claimed_at=now() - interval '1 hour'");
+    reading = { kind: 'quote', title: 'Receptionist setup quote', content: 'Setup of the AI receptionist for Doe LLC.', recipient: 'jane@doe.test', items: [{ description: 'Receptionist setup', qty: 1, unit_price: 640 }], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } };
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], 'review stays the default');
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 0, 'the earlier draft was not sent on the strength of a later reading');
+    // A document left in "sending" by an interrupted run: no resend, and he is warned.
+    await pg.query("UPDATE legacy_owner_documents SET status='sending'");
+    await pg.query("UPDATE legacy_owner_email_receipts SET outcome='retry', claimed_at=now() - interval '1 hour'");
+    const before = sent.length;
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['send-uncertain']);
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 0, 'nothing resent to the customer');
+    assert.ok(sent.slice(before).some(m => m.subject.startsWith('Check before resending')), 'he is told to check before resending');
+  } finally { await pg.close(); }
+});
+
 test('a send request that cannot go out falls back to review with the reason, and APPROVE sends it later', async () => {
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   const mail = async value => { sent.push(value); };
