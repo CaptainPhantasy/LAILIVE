@@ -44,7 +44,13 @@ async function refresh(){
     $('inquiries').replaceChildren();
     if(!data.inquiries.inquiries.length)$('inquiries').append(node('p','No inquiries received yet.'));
     data.inquiries.inquiries.forEach(inquiry=>{const a=node('article','');a.append(node('h3',`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`),node('p',inquiry.message.slice(0,250)),action('Review inquiry',()=>detail(inquiry.id)));$('inquiries').append(a);});
-  } else fail('inquiries','Inquiries');
+    // Quotes the owner sent are kept apart from what visitors submitted, and each one
+    // still opens the same view, where a follow-up draft is prepared and reopened.
+    const quotes=data.inquiries.quotes||[];
+    $('quote-records').replaceChildren();
+    if(!quotes.length)$('quote-records').append(node('p','No quotes sent yet.'));
+    quotes.forEach(quote=>{const a=node('article','');a.append(node('h3',`${quote.name||quote.email}${quote.company?' · '+quote.company:''}`),node('p',quote.message.slice(0,250)),action('Open quote follow-up',()=>detail(quote.id)));$('quote-records').append(a);});
+  } else {fail('inquiries','Inquiries');fail('quote-records','Sent quotes');}
   if(data.jobs){
     $('jobs').replaceChildren();
     if(!data.jobs.jobs.length)$('jobs').append(node('p','No jobs yet.'));
@@ -123,7 +129,8 @@ async function refresh(){
 }
 async function detail(id){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());
-  $('detail').hidden=false;$('detail').replaceChildren(node('h2',inquiry.name),node('p',inquiry.email),node('pre',inquiry.message),node('h3','Recorded consent'));
+  $('detail').hidden=false;$('detail').replaceChildren(node('h2',inquiry.name||'Quote you sent'),node('p',inquiry.email),node('pre',inquiry.message),node('h3','Recorded consent'));
+  if(!inquiry.consent.length)$('detail').append(node('p','None. You sent this quote; the customer did not submit an inquiry, so no email or marketing choice is on record.'));
   inquiry.consent.forEach(c=>$('detail').append(node('p',`${c.purpose}: ${c.choice} · ${new Date(c.created_at).toLocaleString()} · ${c.notice_text}`)));
   $('detail').append(action('Prepare a reply draft',async()=>{status('Preparing a draft; no email will be sent.');const {draft}=await api('/api/owner/follow-up',{method:'POST',body:JSON.stringify({inquiryId:id,instructions:''})}).then(r=>r.json());$('detail').append(node('h3',draft.subject),node('pre',draft.body),node('p','Saved as a draft. Nothing has been sent.'));}));
   inquiry.drafts.forEach(d=>$('detail').append(node('h3',d.subject),node('pre',d.body)));
