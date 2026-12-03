@@ -52,7 +52,7 @@ The receptionist who never calls in works here, too. Her name is Darla. Call 812
 
 DOC · LAI-2026-DOSSIER-01
 
-STATUS · CERTIFIED IN PRODUCTION
+STATUS · IN PRODUCTION
 
 ISSUED · legacyai.space
 
@@ -71,7 +71,7 @@ An IT partner for businesses of every size.
 
 W e believe even the smallest business deserves dependable technical support. Alongside traditional payment, we welcome service trades, advertising exchanges, and combined arrangements with service-industry partners. Every partnership starts with a clear scope, agreed value, and commitments on both sides.
 
-This dossier is the menu. Every solution inside it is already built. Already deployed. Already producing results for an auto body shop in Bloomington, a plumber's office in Nashville, a chiropractor in Columbus, a property inspection company covering every county in Indiana. Read it like a menu. Pick what hurts. We'll handle the rest.
+This dossier is the menu. Every solution inside it is already built. Already deployed. Already running for Simple Man Plumbing on Indianapolis's Northside, Restore & Renew Professionals across the Indianapolis metro, and Precision Sewer Inspections in central Indiana. Read it like a menu. Pick what hurts. We'll handle the rest.
 
 Weighing a bigger call first — a hire, a price change, whether any of this is worth it? Take it to the Board : five AI advisor perspectives give a recommendation, the dissent and the risks, and you and Douglas start the conversation from there.
 
@@ -372,7 +372,7 @@ SEO · Programmatic
 
 ## A Page For Every Neighborhood
 
-Every city, town, and ZIP code you serve gets its own page — written for that exact neighborhood with local landmarks and local lingo. Already in production for a statewide Indiana service business.
+Every city, town, and ZIP code you serve gets its own page — written for that exact neighborhood with local landmarks and local lingo. Already in production for a central Indiana sewer inspection business.
 
 Own the search results where you work.
 
@@ -388,7 +388,7 @@ GEO · AI Answers
 
 ## Get Recommended By ChatGPT
 
-When somebody asks ChatGPT or another AI assistant "who's the best plumber in my town?" — they get a recommendation. We make sure that recommendation is you. Most competitors don't know this matters yet.
+When somebody asks ChatGPT or another AI assistant "who's the best plumber in my town?" — they get a recommendation. We make your business easy for those assistants to find, understand and recommend, and check each month whether they name you. Nobody can promise what an AI will say, but most competitors aren't even trying yet.
 
 When AI recommends someone, it's you.
 
@@ -564,7 +564,7 @@ Compliance
 
 ## Lawyer-Proof Setup
 
-You handle customer information. The law has opinions about that. Privacy policies, data rules, deletion rights — all handled so you're never one bad day away from a lawsuit.
+You handle customer information. The law has opinions about that. Privacy policies, data rules, deletion rights — all set up and kept current, so you're ready when a customer asks for their data or a rule changes.
 
 Sleep at night knowing you're covered.
 
@@ -1032,7 +1032,7 @@ For a customer system fitted to your business, explore Customer List That Actual
 
 > Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, already in production. One call. One person. One bill.
 
-Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as an auto body shop in Bloomington, a plumber's office in Nashville, a chiropractor in Columbus, and a property inspection company covering every county in Indiana.
+Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as Simple Man Plumbing on Indianapolis's Northside, Restore & Renew Professionals across the Indianapolis metro, and Precision Sewer Inspections in central Indiana.
 
 ## How engagements work
 1. You tell us what's broken — describe the pain points on a 30-minute call. No pitch.
@@ -1067,7 +1067,7 @@ Auto body & collision; plumbers, HVAC and contractors; chiropractic & wellness; 
 - High-Converting Landing Pages (Conversion): A focused page turns a campaign click into a phone call. Built in a day for a seasonal promotion or an ad, then tuned to improve the response.
 - Website Rescue (Rescue): We take over a slow or broken website, fix the problems and make it fast. You keep your domain and get a site you can feel comfortable sending customers to.
 - The Customer Portal (Deliverables): Give customers clean, secure links to their reports, videos and invoices. A clear delivery experience makes finding the finished work feel as straightforward as tracking a package.
-- A Page For Every Neighborhood (SEO · Programmatic): Create a page for every city, town and ZIP code you serve, written with local landmarks and local language. This approach is already in production for a statewide Indiana service business.
+- A Page For Every Neighborhood (SEO · Programmatic): Create a page for every city, town and ZIP code you serve, written with local landmarks and local language. This approach is already in production for a central Indiana sewer inspection business.
 - Top Of Google For Your Town (SEO): Improve your visibility for your trade in your area with useful content and sound site structure. Help neighbors find your business when they search for the service you provide.
 - Get Recommended By ChatGPT (GEO · AI Answers): Build your business's presence in answers from ChatGPT and other AI assistants. When someone asks for a local recommendation, your business is prepared to be part of the conversation.
 - The Map Pack (Local · Maps): Manage your Google Business profile with current posts, photos and reviews, supporting visibility in the top three Google Maps results for nearby searches.
@@ -1116,7 +1116,7 @@ Auto body & collision; plumbers, HVAC and contractors; chiropractic & wellness; 
 ## Live client sites
 - Precision Sewer Inspections: https://precisionsewerinspections.com/ — sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
 - Simple Man Plumbing: https://www.simplemanplumbing.tech/ — a residential plumbing practice serving Indianapolis and the Northside.
-- Indiana Drain Company: https://www.indianadraincompany.com/ — drain cleaning, hydro jetting and sewer repair across Central Indiana, affiliated with Precision Sewer Inspections.
+- Restore & Renew Professionals: https://randrpros.com/ — water, fire and smoke, mold and storm restoration for homes and businesses across the Indianapolis metro.
 
 ## Contact
 - Email: douglas@legacyai.space
