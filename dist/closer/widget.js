@@ -11,6 +11,9 @@
   window.__legacyCloser = true;
 
   const endpoint = new URL('/api/closer', script.src).href;
+  // Styles load as a file, not inline, so a page with a strict style policy
+  // still shows the chat correctly.
+  const cssHref = new URL('/closer/widget.css', script.src).href;
   const name = (script.dataset.name || '').trim().slice(0, 60);
   const color = /^#[0-9a-f]{3,8}$/i.test(script.dataset.color || '') ? script.dataset.color : '#1f3d33';
   const ownGreeting = (script.dataset.greeting || '').trim().slice(0, 200);
@@ -30,76 +33,10 @@
 
   const host = document.createElement('div');
   host.setAttribute('data-legacy-closer', '');
+  host.style.display = 'none';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `
-<style>
-  :host { all: initial; }
-  * { box-sizing: border-box; }
-  .wrap { --brand: ${color}; --ink: #1c1f1d; --muted: #5c645f; --line: #e3e6e3; --paper: #ffffff; --soft: #f4f6f4;
-    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--ink);
-    position: fixed; right: 20px; bottom: 20px; z-index: 2147483000; }
-  .wrap.left { right: auto; left: 20px; }
-  .wrap.left .panel { right: auto; left: 0; transform-origin: bottom left; }
-  .launch { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px 0 16px; border: 0; border-radius: 26px;
-    background: var(--brand); color: #fff; font: 600 15px/1 inherit; font-family: inherit; cursor: pointer;
-    box-shadow: 0 6px 20px rgba(0,0,0,.18), 0 1px 3px rgba(0,0,0,.12);
-    transition: transform 200ms cubic-bezier(.2,.8,.2,1), box-shadow 200ms cubic-bezier(.2,.8,.2,1); }
-  .launch:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,.22), 0 2px 4px rgba(0,0,0,.12); }
-  .launch:active { transform: translateY(0) scale(.98); }
-  .launch:focus-visible, button:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in srgb, var(--brand) 45%, #fff); outline-offset: 2px; }
-  .launch svg { width: 22px; height: 22px; }
-  .panel { position: absolute; right: 0; bottom: 0; width: 380px; height: min(600px, calc(100vh - 40px)); display: flex; flex-direction: column;
-    background: var(--paper); border-radius: 16px; overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,.22), 0 2px 6px rgba(0,0,0,.1);
-    opacity: 0; transform: translateY(12px) scale(.98); transform-origin: bottom right; pointer-events: none; visibility: hidden;
-    transition: opacity 240ms cubic-bezier(.2,.8,.2,1), transform 240ms cubic-bezier(.2,.8,.2,1), visibility 0s linear 240ms; }
-  .wrap.open .panel { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0s; }
-  .wrap.open .launch { opacity: 0; pointer-events: none; transform: scale(.9); }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 14px 20px; background: var(--brand); color: #fff; }
-  header h2 { margin: 0; font: 600 16px/1.25 inherit; font-family: inherit; }
-  header p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
-  .close { flex: none; width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: #fff; cursor: pointer; display: grid; place-items: center;
-    transition: background 180ms ease-out; }
-  .close:hover { background: rgba(255,255,255,.14); }
-  .close svg { width: 18px; height: 18px; }
-  .log { flex: 1; overflow-y: auto; padding: 18px 16px 8px; display: flex; flex-direction: column; gap: 10px; background: var(--soft); overscroll-behavior: contain; }
-  .msg { max-width: 85%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; word-wrap: break-word; animation: rise 200ms cubic-bezier(.2,.8,.2,1); }
-  .msg.assistant { align-self: flex-start; background: var(--paper); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
-  .msg.user { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 4px; }
-  .msg.note { align-self: center; max-width: 100%; background: transparent; color: var(--muted); font-size: 13px; padding: 2px 8px; }
-  .booked { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--brand); padding: 0 4px; animation: rise 200ms cubic-bezier(.2,.8,.2,1); }
-  .booked svg { width: 16px; height: 16px; }
-  .typing { align-self: flex-start; display: inline-flex; gap: 4px; padding: 12px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; border-bottom-left-radius: 4px; }
-  .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: dot 1s infinite ease-in-out; }
-  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
-  form { display: flex; align-items: flex-end; gap: 8px; padding: 12px; border-top: 1px solid var(--line); background: var(--paper); }
-  textarea { flex: 1; min-height: 44px; max-height: 120px; resize: none; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; font: inherit; color: inherit; background: var(--paper);
-    transition: border-color 180ms ease-out; }
-  textarea:focus { border-color: var(--brand); outline: none; }
-  .send { flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--brand); color: #fff; cursor: pointer; display: grid; place-items: center;
-    transition: transform 180ms cubic-bezier(.2,.8,.2,1), opacity 180ms ease-out; }
-  .send:hover { transform: translateY(-1px); }
-  .send:disabled { opacity: .45; cursor: default; transform: none; }
-  .send svg { width: 20px; height: 20px; }
-  .fine { margin: 0; padding: 0 14px 10px; background: var(--paper); color: var(--muted); font-size: 11.5px; text-align: center; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-  @keyframes dot { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
-  /* Phones: the chat takes the whole screen, with the input above the keyboard. */
-  @media (max-width: 520px) {
-    .wrap { right: 16px; bottom: 16px; }
-    .wrap.left { right: auto; left: 16px; }
-    .wrap.open { inset: 0; }
-    .panel { position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh; border-radius: 0; transform: translateY(24px); transform-origin: bottom center; }
-    header { padding-top: max(14px, env(safe-area-inset-top)); }
-    form { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-    textarea { font-size: 16px; }
-  }
-  /* Tablets: a taller panel with more room to read. */
-  @media (min-width: 521px) and (max-width: 1024px) { .panel { width: 420px; height: min(680px, calc(100vh - 40px)); } }
-  /* Wide screens: a little more room, still anchored to the corner. */
-  @media (min-width: 1600px) { .wrap { right: 32px; bottom: 32px; } .wrap.left { right: auto; left: 32px; } .panel { width: 420px; height: min(660px, calc(100vh - 64px)); } }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-</style>
+<link rel="stylesheet" href="${cssHref}">
 <div class="wrap">
   <button class="launch" type="button" aria-expanded="false" aria-controls="panel">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>
@@ -128,6 +65,11 @@
   const wrap = $('.wrap'), launch = $('.launch'), panel = $('.panel'), log = $('.log'), form = $('form'), input = $('textarea'), send = $('.send');
   $('#title').textContent = name || 'Chat with us';
   wrap.classList.toggle('left', left);
+  wrap.style.setProperty('--brand', color);
+  // Shown once its styles are in, so it never flashes unstyled.
+  const sheet = root.querySelector('link');
+  sheet.addEventListener('load', () => { host.style.display = ''; });
+  sheet.addEventListener('error', () => { host.remove(); });
 
   const bubble = (role, text) => { const item = document.createElement('div'); item.className = `msg ${role}`; item.textContent = text; log.appendChild(item); log.scrollTop = log.scrollHeight; return item; };
   const bookedMark = () => { const item = document.createElement('div'); item.className = 'booked'; item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'; item.append('On the calendar'); log.appendChild(item); log.scrollTop = log.scrollHeight; };
