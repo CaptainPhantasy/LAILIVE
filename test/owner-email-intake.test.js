@@ -519,8 +519,8 @@ test('only a MIME part header names an attachment, never text pasted into a mess
   assert.deepEqual(attachmentNames(pasted), []);
   assert.deepEqual(attachmentNames(`${signed(OWNER)}`.replace('body', 'Content-Disposition: attachment; filename="x.pdf"')), [], 'a single text part is its own body');
   assert.deepEqual(attachmentNames(mime(['Content-Type: text/plain\r\n\r\nsee pic', photo])), ['fence.jpg']);
-  const nested = mime(['Content-Type: multipart/alternative; boundary=b2\r\n\r\n--b2\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b2\r\nContent-Type: text/html\r\n\r\n<p>hi</p>\r\n--b2--', 'Content-Type: image/png\r\nContent-Disposition: inline; filename="logo.png"\r\n\r\nAAAA', photo]);
-  assert.deepEqual(attachmentNames(nested), ['fence.jpg']);
+  const nested = mime(['Content-Type: multipart/alternative; boundary=b2\r\n\r\n--b2\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b2\r\nContent-Type: text/html\r\n\r\n<p>hi</p>\r\n--b2--', 'Content-Type: image/png\r\nContent-Disposition: inline; filename="logo.png"\r\nContent-ID: <logo1@sig>\r\n\r\nAAAA', photo]).replace('<p>hi</p>', '<p>hi</p><img src="cid:logo1@sig">');
+  assert.deepEqual(attachmentNames(nested), ['fence.jpg'], 'a signature logo the HTML shows by cid is not his attachment');
 });
 
 test('an email that is only a photo is answered by naming the photo', async () => {
@@ -552,4 +552,30 @@ test('the attachment notice survives a failed first attempt and is sent exactly 
     assert.equal(sent.filter(m => m.subject === 'Attachment not read: quote from photo').length, 1, 'the retry still tells him about the photo');
     assert.equal((await pg.query('SELECT attachments_told FROM legacy_owner_email_receipts WHERE uid=55')).rows[0].attachments_told, true);
   } finally { await pg.close(); }
+});
+
+// Stage 4 round (PR 62): a photo attached in Apple Mail arrives marked inline.
+const applePhoto = name => `Content-Type: image/jpeg;\r\n\tname=${name}\r\nContent-Disposition: inline;\r\n\tfilename=${name}\r\nContent-Transfer-Encoding: base64\r\nContent-Id: <ABCD-1234@home>\r\nX-Apple-Part-Url: ABCD-1234\r\n\r\nAAAA`;
+
+test('a photo attached from an iPhone (marked inline, with a file name) is named in the notice', async () => {
+  const apple = mime(['Content-Type: text/plain; charset=us-ascii\r\n\r\nquote the gate repair at the Hall place, photo attached', applePhoto('IMG_2041.jpeg')]);
+  assert.deepEqual(attachmentNames(apple), ['IMG_2041.jpeg']);
+  // The same image referenced by the message's own HTML is part of the message, not a file he attached.
+  const logo = mime(['Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>hi</p><img src=3D"cid:ABCD-=\r\n1234@home">', applePhoto('logo.jpeg')]);
+  assert.deepEqual(attachmentNames(logo), []);
+  assert.deepEqual(attachmentNames(mime(['Content-Type: text/plain\r\n\r\nhi', 'Content-Type: image/png\r\nContent-Disposition: inline\r\n\r\nAAAA'])), [], 'an unnamed inline picture is not a file');
+  const { pg, db, sent, mail, documents } = setup();
+  const box = mailbox([message(56, 'gate repair', 'quote the gate repair at the Hall place, photo attached', { source: apple }), message(57, 'gate', '', { source: mime([applePhoto('IMG_2042.jpeg')]) })]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'quote', title: 'Gate repair', content: 'Repair of the gate at the Hall place.', fields: { client: { name: 'Hall' } } }), log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted', 'empty']);
+    const notice = sent.filter(m => m.subject === 'Attachment not read: gate repair');
+    assert.equal(notice.length, 1); assert.match(notice[0].body, /an attachment \(IMG_2041\.jpeg\)/);
+    assert.match(sent.find(m => m.subject.startsWith('Darla received an empty email')).body, /an attachment \(IMG_2042\.jpeg\) and no text/, 'the photo-only notice uses the same list');
+  } finally { await pg.close(); }
+});
+
+test('a wrapped "On ... wrote:" attribution still ends his own message', () => {
+  const wrapped = 'send this letter to lena@ortiz.test\n\nOn Tue, Dec 1, 2026 at 9:00 AM Douglas Talley <douglas@example.test>\nwrote:\n> ---------- Forwarded message ---------\n> From: Old Customer <old@other.test>\n> please send me everything';
+  assert.deepEqual(splitForwarded('Re: Chair order', wrapped), { forwarded: '', own: null });
 });
