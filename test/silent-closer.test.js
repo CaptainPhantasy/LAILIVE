@@ -148,3 +148,31 @@ test('the company facts come from the client\'s own setup', async () => withClos
   assert.deepEqual(facts.schedule && { start: facts.schedule.start, end: facts.schedule.end }, { start: 8 * 60, end: 17 * 60 });
   assert.match(closerInstructions(facts, '2026-10-17'), /Today is 2026-10-17\./);
 }));
+
+test('the chat speaks as the business, never states the booking window as business hours, and drops booking when it is off', () => {
+  const base = { name: 'Legacy AI', trade: '', area: [], services: [], diagnostic: '', emergency: '', warranty: '', phone: '', domain: 'legacyai.space' };
+  const noHours = closerInstructions({ ...base, hoursText: '', schedule: { days: [1, 2, 3, 4, 5], start: 720, end: 960 } }, '2026-12-03', { bookingOn: false });
+  assert.match(noHours, /speak for the business as "we"/);
+  assert.match(noHours, /"hours":"not stated"/);
+  assert.doesNotMatch(noHours, /appointment_times/);
+  assert.match(noHours, /online booking is off right now\. Do not offer to book/);
+  assert.doesNotMatch(noHours, /offer to book a visit or/);
+  const on = closerInstructions({ ...base, hoursText: '', schedule: { days: [1, 2, 3, 4, 5], start: 720, end: 960 } }, '2026-12-03', { bookingOn: true });
+  assert.match(on, /"hours":"not stated"/);
+  assert.match(on, /"appointment_times":/);
+  assert.match(on, /call check_availability/);
+});
+
+test('the chat tells the model booking is off when the calendar is not connected', async () => {
+  const pg = new PGlite(), db = drizzle(pg);
+  try {
+    await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
+    await pg.query('INSERT INTO legacy_tenants(slug, config, platform) VALUES ($1, $2::jsonb, $3::jsonb)', ['simple-man', JSON.stringify(config), JSON.stringify({ company: { name: 'Simple Man Plumbing', domain: 'simplemanplumbing.com' } })]);
+    const booking = { configured: false, rate: async () => true, availability: async () => ({}), reserve: async () => ({}) };
+    let seen;
+    const closer = createSilentCloser({ getDb: () => db, env, now: () => time, booking, mail: async () => {}, respond: async input => { seen = input.instructions; return { text: 'Hi.' }; }, log: () => {} });
+    const response = await closer(new Request('https://x.example/api/closer', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(ask('Book me')) }));
+    assert.equal(response.status, 200);
+    assert.match(seen, /online booking is off right now/);
+  } finally { await pg.close(); }
+});
