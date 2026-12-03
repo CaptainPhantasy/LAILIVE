@@ -324,6 +324,31 @@ test('an owner email asking for a service runs that service; a stranger asking f
   } finally { await pg.close(); }
 });
 
+test('the same service email delivered twice runs once; reminders and bookings get a plain answer', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const now = new Date().toISOString();
+  const messages = [
+    { uid: 41, from: { address: OWNER }, subject: 'Review for Mark', messageId: '<twice@mail.gmail.com>', date: now, source: signed(OWNER), text: 'Ask Mark Rivera (mark@example.org) for a review.' },
+    { uid: 42, from: { address: OWNER }, subject: 'Review for Mark', messageId: '<twice@mail.gmail.com>', date: now, source: signed(OWNER), text: 'Ask Mark Rivera (mark@example.org) for a review.' },
+    { uid: 43, from: { address: OWNER }, subject: 'Remind Tom', messageId: '<remind@mail.gmail.com>', date: now, source: signed(OWNER), text: 'remind Tom Becker his invoice is due friday' },
+    { uid: 44, from: { address: OWNER }, subject: 'Carol walkthrough', messageId: '<book@mail.gmail.com>', date: now, source: signed(OWNER), text: 'book Carol Henderson for a site walkthrough tuesday at 2' },
+  ];
+  const box = mailbox(messages);
+  const extract = async text => /Review for Mark/.test(text) ? { kind: 'service', service: 'review_request', title: 'Review request', content: 'Ask Mark Rivera for a review' } : { kind: 'service', title: 'Request', content: 'Something' };
+  const ran = [];
+  const services = async id => { ran.push(id); return { ok: true, message: '' }; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, services, log: () => {} });
+  try {
+    const result = await (await intake(hook())).json();
+    assert.deepEqual(ran, ['review_request'], 'the repeated email does not run the service again');
+    assert.ok(result.outcomes.includes('service-review_request-repeat'));
+    assert.ok(sent.some(m => /can't do that by email yet: Remind Tom/.test(m.subject) && /can't send a customer a reminder by email yet/.test(m.body)));
+    assert.ok(sent.some(m => /can't do that by email yet: Carol walkthrough/.test(m.subject) && /can't book an appointment for a customer by email yet/.test(m.body)));
+  } finally { await pg.close(); }
+});
+
 // Rigid rule 1 (2026-12-03): any clear approval counts; a change, a question or a hold never does.
 test('approval accepts any clear approval on the first line, and never a change, question or hold', () => {
   for (const yes of ['APPROVE', 'Approved.', 'yes', 'Yes!', 'yes send it', 'Looks good, send it', 'ok go ahead', 'OK, go ahead.', 'approved, thanks', 'Send to the customer', 'Send the invoice', 'Send it', 'send', 'Yep', 'LGTM', 'It’s good to go', 'Sounds good, send it out', 'Yes please',

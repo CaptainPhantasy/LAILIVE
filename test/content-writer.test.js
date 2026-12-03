@@ -33,7 +33,13 @@ test('a failed writer still stores a usable draft for the owner', async () => {
     const created = await (await writer(add({ topic: 'Water heater lifespan', channel: 'blog' }))).json();
     assert.equal(created.generated, false);
     assert.equal((await pg.query('SELECT draft FROM legacy_content_drafts')).rows[0].draft, '');
-    assert.match(sent[0].body, /No draft was generated/);
+    assert.match(sent[0].subject, /no draft yet/);
+    assert.match(sent[0].body, /no blog draft was written/);
+    assert.doesNotMatch(sent[0].body, /ready for review/);
+    // A request from Darla wants a written draft: nothing is saved and it is tried again.
+    const wanted = await writer(add({ topic: 'Winterizing faucets', channel: 'blog', require_draft: true }));
+    assert.equal(wanted.status, 503);
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_content_drafts')).rows[0].n, 1);
   } finally { await pg.close(); }
 });
 
