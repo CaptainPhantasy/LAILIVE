@@ -6,8 +6,8 @@
    Layouts: phone (to 599) list, then a pushed company page with a back control, section
    stops as a scroller and a sticky Save; tablet (600 to 1099) two panes, list and
    company, stops as a top row; desktop (1100 up) three panes, list, company with the
-   stops as a vertical route, and a health rail; wide (1600 up) adds stop labels in the
-   list, two-column fields and a wider rail.
+   stops as a vertical route, and a health rail; wide (1600 up) two-column fields and a
+   wider sheet; from 1900 the list widens and names each stop under its mark.
    Motion (all cubic-bezier(.2,.7,.3,1), reduced motion honoured):
    M1 row select 200 ms · M2 section change 240 ms · M3 save confirm 320 ms
    M4 stop fill 220 ms · M5 dialog open 240 ms, close 180 ms · M6 phone push 280 ms
@@ -145,7 +145,7 @@ p{margin:0}
 .route-mini{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:start;position:relative;max-width:360px}
 .route-mini::before{content:"";position:absolute;left:7px;right:calc(100% / 6 - 7px);top:6px;height:2px;background:var(--line-strong)}
 .route-mini .stop{position:relative;display:grid;justify-items:start;gap:4px}
-.route-mini .stop-label{display:none;font-size:var(--t0);color:var(--muted);white-space:nowrap}
+.route-mini .stop-label{display:none;font-size:var(--t0);color:var(--muted);white-space:nowrap;max-width:calc(100% - 6px);overflow:hidden;text-overflow:ellipsis}
 
 /* Section stops in the company: a row on phone and tablet, a vertical route on desktop. */
 .sections{position:sticky;top:var(--bar);z-index:5;background:var(--paper);margin:0 calc(var(--s5) * -1);padding:0 var(--s5);border-bottom:1px solid var(--line)}
@@ -391,14 +391,17 @@ input::placeholder,textarea::placeholder{color:#6b746e;opacity:1}
 @media (min-width:1600px){
   .console{grid-template-columns:380px minmax(0,1fr) 380px}
   .route-mini{max-width:none}
-  .route-mini .stop-label{display:block}
-  .route-mini::before{top:6px}
   .detail{grid-template-columns:240px minmax(0,1fr);padding:var(--s7) var(--s7) 0}
   .sheet{max-width:960px}
   .options:not(.options-2):not(.options-3){grid-template-columns:repeat(3,minmax(0,1fr))}
   .detail-head h2{font-size:2.75rem}
 }
 
+/* From 1900 px the list widens so each stop's label has a cell of its own: six labels never run together. */
+@media (min-width:1900px){
+  .console{grid-template-columns:480px minmax(0,1fr) 380px}
+  .route-mini .stop-label{display:block}
+}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after,.dialog,.dialog::backdrop{animation:none!important;transition:none!important}
   .boot-rows span{animation:none}
