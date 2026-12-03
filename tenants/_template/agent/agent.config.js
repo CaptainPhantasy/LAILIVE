@@ -112,8 +112,8 @@ export default {
       onFail: 'save_request was not run: the caller has not clearly agreed yet. Read the name, email and request back and ask whether to save them. Nothing was saved (saved=false).',
     },
     book: {
-      question: 'In `conversation`, after the date, time, name and email were read back, did the caller clearly say yes to booking the appointment in `proposed_function`?',
-      onFail: 'book_appointment was not run: the caller has not clearly agreed yet. Read the time, name and email back and ask whether to book it. Nothing was booked (booked=false).',
+      question: 'In `conversation`, did the caller clearly say yes to booking the appointment in `proposed_function` after its date, time, name and an email or a callback number were read back?',
+      onFail: 'book_appointment was not run: the caller has not clearly agreed yet. Read the time, the name and the email or callback number back and ask whether to book it. Nothing was booked (booked=false).',
     },
   },
 

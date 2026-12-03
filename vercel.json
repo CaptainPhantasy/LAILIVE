@@ -42,7 +42,7 @@
       "maxDuration": 30
     },
     "api/frontdesk/owner.js": {
-      "maxDuration": 60,
+      "maxDuration": 180,
       "includeFiles": "lib/stationery/**"
     },
     "api/frontdesk/document.js": {

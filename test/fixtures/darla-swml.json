@@ -115,10 +115,10 @@
                   "gates": [
                     {
                       "id": "caller_agreed_book",
-                      "question": "In `conversation`, after the date, time, name and email were read back, did the caller clearly say yes to booking the appointment in `proposed_function`?",
+                      "question": "In `conversation`, did the caller clearly say yes to booking the appointment in `proposed_function` after its date, time, name and an email or a callback number were read back?",
                       "threshold": 0.8,
                       "on_fail": {
-                        "response": "book_appointment was not run: the caller has not clearly agreed yet. Read the time, name and email back and ask whether to book it. Nothing was booked (booked=false)."
+                        "response": "book_appointment was not run: the caller has not clearly agreed yet. Read the time, the name and the email or callback number back and ask whether to book it. Nothing was booked (booked=false)."
                       }
                     }
                   ],
@@ -460,10 +460,10 @@
                   "gates": [
                     {
                       "id": "caller_agreed_book",
-                      "question": "In `conversation`, after the date, time, name and email were read back, did the caller clearly say yes to booking the appointment in `proposed_function`?",
+                      "question": "In `conversation`, did the caller clearly say yes to booking the appointment in `proposed_function` after its date, time, name and an email or a callback number were read back?",
                       "threshold": 0.8,
                       "on_fail": {
-                        "response": "book_appointment was not run: the caller has not clearly agreed yet. Read the time, name and email back and ask whether to book it. Nothing was booked (booked=false)."
+                        "response": "book_appointment was not run: the caller has not clearly agreed yet. Read the time, the name and the email or callback number back and ask whether to book it. Nothing was booked (booked=false)."
                       }
                     }
                   ],

@@ -61,6 +61,13 @@ test('P11: the call report is structured, and a plain summary still reads as bef
   for (const key of ['summary', 'name', 'callback_number', 'email', 'need', 'urgency', 'saved', 'booked']) assert.match(prompt, new RegExp(`"${key}"`));
 });
 
+test('the booking confirmation check accepts an email or a callback number', async () => {
+  const ai = aiOf(await swmlFor('+13175550100'));
+  const [gate] = fn(ai, 'book_appointment').gates;
+  assert.match(gate.question, /an email or a callback number/);
+  assert.match(gate.on_fail.response, /email or callback number/);
+});
+
 test('rigid 7, 8, 9: her same-day line stands, "30-minute call" is back, one-sentence notice and a call-back request counts as yes', async () => {
   const ai = aiOf(await swmlFor('+13175550100'));
   assert.doesNotMatch(ai.prompt.text, /Do not promise a reply time/);
@@ -94,7 +101,7 @@ test('rigid 5: owner mode takes several dictations and answers quick questions o
   const after = ownerModeSwml({ ...options, env: { DARLA_LIVE_AGENT_ENABLED: 'true' } });
   assert.match(text(after), /He may dictate several on one call/);
   assert.match(text(after), /answer it on the call from what you know/);
-  assert.match(text(after), /The Board answers it in writing by email/);
+  assert.match(text(after), /writes its memo and emails it to Douglas/);
   assert.equal(after.sections.main[1].record_call.max_length, 1800);
 });
 
@@ -103,7 +110,8 @@ test('rigid 11: stated hours become the booking schedule; anything else pauses b
   assert.deepEqual(parseBookingHours('Tue-Thu 8-5'), { days: [2, 3, 4], start: 480, end: 1020 });
   assert.deepEqual(parseBookingHours('Weekdays 9:30am–4pm'), { days: [1, 2, 3, 4, 5], start: 570, end: 960 });
   assert.deepEqual(parseBookingHours('Mon-Fri 1-5pm'), { days: [1, 2, 3, 4, 5], start: 780, end: 1020 });
-  for (const text of ['By appointment', 'Mon-Fri 5pm-8am', 'Mon-Fri 9am-9:30am', '']) assert.equal(parseBookingHours(text), null, text);
+  for (const text of ['By appointment', 'Mon-Fri 5pm-8am', 'Mon-Fri 9am-9:30am', '', 'Monday–Friday, 8am–5pm, closed noon–1pm', 'Monday–Friday, 8am–5pm; Friday 8am–noon']) assert.equal(parseBookingHours(text), null, text);
+  for (const text of ['Monday–Friday, 8am–5pm Indiana time', 'Mon-Fri 8am-5pm ET', 'Mon-Fri 8am-5pm (Eastern time).']) assert.deepEqual(parseBookingHours(text), { days: [1, 2, 3, 4, 5], start: 480, end: 1020 }, text);
   assert.equal(describeBookingHours({ days: [1, 2, 3, 4, 5], start: 450, end: 990 }), 'Monday–Friday, 7:30am–4:30pm');
 });
 
@@ -129,6 +137,9 @@ test('rigid 10: 8am-5pm slots, a callback number without an email books, and the
     const old = await booking.availability({ fromDate: '2026-10-19', days: 1 });
     assert.deepEqual([old.slots[0].start, old.slots.at(-1).start], ['2026-10-19T16:00:00.000Z', '2026-10-19T19:00:00.000Z'], 'default window unchanged');
     assert.deepEqual(DEFAULT_SCHEDULE, { days: [1, 2, 3, 4, 5], start: 720, end: 960 });
+    // Opening at 8:15 offers 8:30 first: starts stay on the hour or half hour.
+    const quarter = await booking.availability({ fromDate: '2026-10-19', days: 1 }, { schedule: parseBookingHours('Mon-Fri 8:15am-5pm') });
+    assert.equal(quarter.slots[0].start, '2026-10-19T12:30:00.000Z');
 
     const phoneOnly = { slotStart: '2026-10-19T12:00:00Z', name: 'Pat Caller', phone: '(317) 555-0100', approved: true, requestId: 'darla:call-1:a' };
     const refused = await booking.reserve(phoneOnly, { schedule });
@@ -146,5 +157,28 @@ test('rigid 10: 8am-5pm slots, a callback number without an email books, and the
     const handler = createLiveBookingHandler({ booking, env: { RECEPTIONIST_WEBHOOK_SECRET: secret } });
     const response = await handler(new Request('https://legacyai.space/api/frontdesk/booking', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Basic ' + Buffer.from(`frontdesk:${secret}`).toString('base64') }, body: JSON.stringify({ function: 'book_appointment', call_id: 'call-3', argument: { parsed: [{ ...phoneOnly, slotStart: '2026-10-19T13:00:00Z', schedule, allowPhoneOnly: true }] } }) }));
     assert.equal(JSON.parse((await response.json()).response).booked, false);
+  } finally { await pg.close(); }
+});
+
+test('rigid 5: a Board question dictated on the owner line gets its memo by email with no second step', async () => {
+  const { createOwnerDocumentHandler } = await import('../lib/owner-documents.js');
+  const { scryptSync } = await import('node:crypto');
+  const salt = '0123456789abcdef0123456789abcdef';
+  const ownerEnv = { DARLA_LIVE_AGENT_ENABLED: 'true', RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}`, FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' }; // steward:allow
+  const post = (payload, url = 'https://legacyai.space/api/frontdesk/owner', secretHeader = true) => new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(secretHeader ? { 'x-frontdesk-secret': 'test-webhook' } : {}) }, body: JSON.stringify(payload) });
+  const pg = new PGlite(), db = drizzle(pg), sent = [], pending = [];
+  const handlers = createOwnerDocumentHandler({ getDb: () => db, env: ownerEnv, mail: async value => sent.push(value), generateBoard: async () => 'Recommendation: hire in spring.', background: work => pending.push(work) });
+  try {
+    const verified = await (await handlers.owner(post({ call: { call_id: 'call-board-2', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+    const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
+    const saved = await (await handlers.owner(post({ call_id: 'call-board-2', arguments: { kind: 'board_request', title: 'Second technician', content: 'Should I hire a second technician before spring?' } }, tool.web_hook_url, false))).json();
+    assert.match(saved.response, /The Board is answering it now/);
+    assert.equal(pending.length, 1);
+    await Promise.all(pending);
+    const memos = sent.filter(mail => mail.subject === 'Board memo: Second technician');
+    assert.ok(memos.length >= 1 && memos.every(mail => /Recommendation: hire in spring/.test(mail.body)));
+    // A document that isn't a Board question starts nothing in the background.
+    await handlers.owner(post({ call_id: 'call-board-2', arguments: { kind: 'field_report', title: 'Report', content: 'Inspected the line. No damage observed.' } }, tool.web_hook_url, false));
+    assert.equal(pending.length, 1);
   } finally { await pg.close(); }
 });
