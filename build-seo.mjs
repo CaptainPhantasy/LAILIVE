@@ -44,7 +44,7 @@ const llms = `# Legacy AI
 
 > ${summary}
 
-Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as an auto body shop in Bloomington, a plumber's office in Nashville, a chiropractor in Columbus, and a property inspection company covering every county in Indiana. The model is a menu: read the solutions, pick what hurts, and agree on scope, price and timeline in writing before work begins. Service trades, advertising exchanges and combined arrangements are welcome.
+Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as Simple Man Plumbing on Indianapolis's Northside, Restore & Renew Professionals across the Indianapolis metro, and Precision Sewer Inspections in central Indiana. The model is a menu: read the solutions, pick what hurts, and agree on scope, price and timeline in writing before work begins. Service trades, advertising exchanges and combined arrangements are welcome.
 
 ## Pages
 - [Thesis — what Legacy AI is](${site}/): The promise, the proof points and the working philosophy.
@@ -61,7 +61,7 @@ Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. E
 ## Live client sites
 - [Precision Sewer Inspections](https://precisionsewerinspections.com/): Sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
 - [Simple Man Plumbing](https://www.simplemanplumbing.tech/): A residential plumbing practice serving Indianapolis and the Northside.
-- [Indiana Drain Company](https://www.indianadraincompany.com/): Drain cleaning, hydro jetting and sewer repair across Central Indiana, affiliated with Precision Sewer Inspections.
+- [Restore & Renew Professionals](https://randrpros.com/): Water, fire and smoke, mold and storm restoration for homes and businesses across the Indianapolis metro.
 
 ## Contact
 - Email: douglas@legacyai.space
@@ -78,7 +78,7 @@ const llmsFull = `# Legacy AI — full content
 
 > ${summary}
 
-Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as an auto body shop in Bloomington, a plumber's office in Nashville, a chiropractor in Columbus, and a property inspection company covering every county in Indiana.
+Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as Simple Man Plumbing on Indianapolis's Northside, Restore & Renew Professionals across the Indianapolis metro, and Precision Sewer Inspections in central Indiana.
 
 ## How engagements work
 1. You tell us what's broken — describe the pain points on a 30-minute call. No pitch.
@@ -108,7 +108,7 @@ ${catalog.services.map(s => `- ${s.name} (${s.tag}): ${s.body}`).join('\n')}
 ## Live client sites
 - Precision Sewer Inspections: https://precisionsewerinspections.com/ — sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
 - Simple Man Plumbing: https://www.simplemanplumbing.tech/ — a residential plumbing practice serving Indianapolis and the Northside.
-- Indiana Drain Company: https://www.indianadraincompany.com/ — drain cleaning, hydro jetting and sewer repair across Central Indiana, affiliated with Precision Sewer Inspections.
+- Restore & Renew Professionals: https://randrpros.com/ — water, fire and smoke, mold and storm restoration for homes and businesses across the Indianapolis metro.
 
 ## Contact
 - Email: douglas@legacyai.space

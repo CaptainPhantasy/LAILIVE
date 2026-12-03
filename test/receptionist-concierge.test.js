@@ -30,7 +30,7 @@ test('Darla on AgentBase keeps all knowledge and Alloy; no summary callback with
   assert.ok(agent instanceof AgentBase);
   assert.ok(!(agent instanceof ConciergeAgent), 'off the deprecated prefab (audit P5)');
   const source = knowledgeDocuments.map(doc => doc.text).join('');
-  assert.equal(Buffer.byteLength(source), 49340);
+  assert.equal(Buffer.byteLength(source), 49473);
   assert.equal(createHash('sha256').update(source).digest('hex'), KNOWLEDGE_SHA256);
   const swml = JSON.parse(agent.renderSwml(randomUUID()));
   const ai = aiOf(swml);
