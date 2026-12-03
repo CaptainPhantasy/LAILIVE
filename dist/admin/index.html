@@ -42,6 +42,27 @@ button:disabled{opacity:.55;cursor:default}
 .fieldset{border:0;border-top:1px solid var(--line);margin:22px 0 0;padding:0}
 .fieldset legend{font:600 13px/1 inherit;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:0 8px 0 0}
 .hidden[hidden]{display:none}
+.fs-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.fs-head .note{max-width:68ch}
+.fs-rows{display:grid;margin-top:8px;border-top:1px solid var(--line)}
+.fs-row{display:grid;grid-template-columns:minmax(0,1.4fr) auto minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.fs-name small,.fs-used small{display:block;color:var(--muted);font-size:12px}
+.fs-used span{font-size:14px}
+.fs-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.fs-actions button{margin:0}
+.fs-pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:.04em;border:1px solid var(--line);white-space:nowrap}
+.fs-good{background:#e6efe8;border-color:#b9cfbf;color:var(--forest)}
+.fs-idle{background:#f3f0e7;color:var(--muted)}
+.fs-bad{background:#f6e8e6;border-color:#e2c3bf;color:var(--error)}
+.fs-reveal{margin:16px 0 4px;padding:18px;border:1px solid var(--forest);border-radius:8px;background:#eef3ee;animation:fs-in 220ms cubic-bezier(.2,.7,.2,1)}
+.fs-reveal-title{font-weight:600;margin:0 0 6px}
+.fs-code{font:600 clamp(24px,4vw,32px)/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;color:var(--forest);margin:0 0 8px;user-select:all}
+.fs-live{min-height:1.5em;margin:10px 0 0;font-size:14px;color:var(--forest)}
+.fs-live.error{color:var(--error)}
+.fs[aria-busy="true"] button{opacity:.6;pointer-events:none}
+@keyframes fs-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.fs-reveal{animation:none}}
+@media (max-width:760px){.fs-row{grid-template-columns:minmax(0,1fr) auto}.fs-used{grid-column:1}.fs-actions{grid-column:1 / -1;justify-content:flex-start}}
 </style>
 </head>
 <body>
@@ -85,6 +106,7 @@ button:disabled{opacity:.55;cursor:default}
 
   <section id="console" hidden>
     <section id="payments" class="card" style="margin-top:22px" aria-label="Payments"></section>
+    <section id="flipspeak" class="card" style="margin-top:22px" aria-label="FlipSpeak access"></section>
     <div class="layout" style="margin-top:22px">
       <aside class="card">
         <h2>Companies</h2>

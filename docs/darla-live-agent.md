@@ -6,8 +6,18 @@ repository, so what answers the phone is reviewed, tested and versioned with the
 ## What the code serves
 
 - `POST https://legacyai.space/api/receptionist-agent` (SignalWire basic auth `receptionist:RECEPTIONIST_WEBHOOK_SECRET`)
-  renders Darla: the prompt in `lib/receptionist-darla-config.js`, the knowledge search, `save_request`,
-  `check_availability` and `book_appointment`, on the model named by `ai_model`.
+  renders Darla from her folder, `tenants/legacy-ai/agent/` (config, prompts, knowledge; see its README):
+  the knowledge search, `save_request`, `check_availability` and `book_appointment`, on the model named by `ai_model`.
+- **Since 2026-12-03:** a confirmation check (SignalWire semantic gate) before a save or booking; the
+  caller ID confirmed and saved with a request; the last call's summary for a returning number; spoken
+  pronunciations and mishearing fixes; a 20-minute call limit with a polite wrap-up; booking switched on
+  only after real open slots come back. Each has a switch in `agent.config.js`.
+- **Since the AgentBase rebuild (2026-12-03):** off the deprecated ConciergeAgent prefab; SignalWire's default turn
+  timing; fillers while tools run; the greeting can't be talked over; Indianapolis time zone; booking inside her
+  stated hours (8am–5pm) with an email or a callback number; a one-sentence message notice where a call-back
+  request counts as yes; her own same-day and "30-minute call" lines; a structured call report. Owner line:
+  several dictations per call, quick questions answered, and `OWNER_TRUSTED_NUMBERS` (E.164, comma separated)
+  for numbers besides the owner mobile that may reach the PIN prompt.
 - **Model.** `gpt-5.4-mini` unless `DARLA_AI_MODEL` names another (`model@provider` allowed).
   SignalWire runs the conversation on its own supported models and has no setting for a customer
   endpoint or API key; an unlisted name (DeepSeek included) silently runs as `gpt-4o-mini`

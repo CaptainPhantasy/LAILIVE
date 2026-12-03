@@ -40,7 +40,7 @@ test('a caller gets Darla on a named model that does not retire on 2026-12-11, w
   assert.equal(ai.params.ai_model, DARLA_DEFAULT_MODEL);
   assert.doesNotMatch(ai.params.ai_model, /^gpt-5-(mini|nano)/);
   assert.match(ai.params.static_greeting, /Darla/);
-  assert.deepEqual(ai.SWAIG.functions.map(f => f.function).sort(), ['book_appointment', 'check_availability', 'get_directions', 'save_request', 'search_legacy_ai_knowledge']);
+  assert.deepEqual(ai.SWAIG.functions.map(f => f.function).sort(), ['book_appointment', 'check_availability', 'save_request', 'search_legacy_ai_knowledge'], 'the empty directions tool is gone (audit P4)');
   const save = ai.SWAIG.functions.find(f => f.function === 'save_request');
   assert.deepEqual(save.parameters.required, ['name', 'email', 'request', 'approved']);
   const report = new URL(ai.post_prompt_url);

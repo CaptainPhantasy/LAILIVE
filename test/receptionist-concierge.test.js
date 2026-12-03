@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
-import { ConciergeAgent } from '@signalwire/sdk';
+import { AgentBase, ConciergeAgent } from '@signalwire/sdk';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createStore } from '../lib/concierge/store.js';
@@ -25,9 +25,10 @@ const toolUrl = (ai, name) => {
 };
 const toolCall = (name, callId, args) => ({ function: name, call_id: callId, argument: { parsed: [args] } });
 
-test('actual prefab preserves all knowledge and Alloy; no fictitious hours or summary callback', async () => {
+test('Darla on AgentBase keeps all knowledge and Alloy; no summary callback without the live line', async () => {
   const agent = await createLegacyConciergeAgent(options(() => assert.fail('No database access expected')));
-  assert.ok(agent instanceof ConciergeAgent);
+  assert.ok(agent instanceof AgentBase);
+  assert.ok(!(agent instanceof ConciergeAgent), 'off the deprecated prefab (audit P5)');
   const source = knowledgeDocuments.map(doc => doc.text).join('');
   assert.equal(Buffer.byteLength(source), 49340);
   assert.equal(createHash('sha256').update(source).digest('hex'), KNOWLEDGE_SHA256);
@@ -35,14 +36,13 @@ test('actual prefab preserves all knowledge and Alloy; no fictitious hours or su
   const ai = aiOf(swml);
   assert.equal(ai.params.static_greeting, "Thank you for calling Legacy AI. I'm Darla, the AI receptionist. How can I help?");
   assert.match(ai.prompt.text, /^SYSTEM PROMPT — Darla · Front Desk, Legacy AI Solutions/, 'the unprovisioned prompt keeps its exact wording');
-  assert.match(ai.prompt.text, /Appointments are one hour, Monday–Friday noon–4pm America\/Indianapolis/, 'the default booking window stays in place');
+  assert.match(ai.prompt.text, /Appointments are one hour, Monday–Friday, 8am–5pm Indiana time/, 'booking follows her stated hours (rigid fix 10)');
   assert.equal(agent.customHours, false);
   assert.equal(swml.sections.main.find(verb => verb.answer).answer.max_duration, undefined, 'leave the provider maximum in place');
   assert.equal(ai.languages.length, 2);
   assert.ok(ai.languages.every(language => language.voice === 'openai.alloy'));
   assert.equal(ai.post_prompt_url, undefined);
   assert.equal(ai.post_prompt, undefined);
-  assert.equal(agent.hoursOfOperation.default, undefined);
 });
 
 test('the company record drives the receptionist name, greeting, hours and consent', async () => {
@@ -50,7 +50,7 @@ test('the company record drives the receptionist name, greeting, hours and conse
   const record = {
     company: { name: 'Precision Sewer Inspection', domain: 'psi.example' },
     owner: { signInEmail: 'owner@psi.example', notificationEmails: [], mobile: '' },
-    receptionist: { name: 'Ava', enabled: true, greeting: 'Thank you for calling Precision Sewer Inspection.', hours: 'Monday–Friday, 7am–4pm Eastern time' },
+    receptionist: { name: 'Ava', enabled: true, greeting: 'Thank you for calling Precision Sewer Inspection.', hours: 'By appointment, most weekdays' },
   };
   const tenantEnv = { ...env, TENANT_SLUG: 'psi' };
   try {
@@ -62,19 +62,19 @@ test('the company record drives the receptionist name, greeting, hours and conse
     assert.match(ai.prompt.text, /^SYSTEM PROMPT — Ava · Front Desk, Precision Sewer Inspection/);
     assert.doesNotMatch(ai.prompt.text, /Darla/);
     assert.doesNotMatch(ai.prompt.text, /Legacy AI/);
-    assert.match(ai.prompt.text, /Monday–Friday, 7am–4pm Eastern time/);
-    assert.match(ai.prompt.text, /I agree that Precision Sewer Inspection may save/);
+    assert.match(ai.prompt.text, /works By appointment, most weekdays/);
+    assert.match(ai.prompt.text, /I'll pass your name, email and request along so Precision Sewer Inspection can get back to you\./);
     assert.equal(agent.customHours, true);
-    assert.doesNotMatch(ai.prompt.text, /Appointments are one hour, Monday–Friday noon–4pm/, 'custom hours never claim the fixed booking window');
+    assert.doesNotMatch(ai.prompt.text, /Appointments are one hour/, 'hours that are not a schedule never claim a booking window');
     assert.match(ai.prompt.text, /live calendar booking is paused/);
     const availability = JSON.parse((await agent.checkAvailability()).response);
     assert.equal(availability.available, false);
-    assert.match(availability.reason, /Custom working hours/);
+    assert.match(availability.reason, /could not be read as a booking schedule/);
     const calls = [];
     const savingAgent = await createLegacyConciergeAgent({ ...options(() => ({ saveInquiry: async (...args) => { calls.push(args); return { id: randomUUID() }; } })), getDb: () => db, env: tenantEnv });
     const saved = await savingAgent.saveRequest({ name: 'Casey Caller', email: 'caller@example.test', request: 'Please call me about a quote.', approved: true }, { call_id: randomUUID() });
     assert.equal(JSON.parse(saved.response).saved, true);
-    assert.equal(calls[0][2].replyNoticeText, 'I agree that Precision Sewer Inspection may save the details and service interests in this inquiry and email me about this inquiry.', 'the stored consent matches the notice the caller approved');
+    assert.equal(calls[0][2].replyNoticeText, "I'll pass your name, email and request along so Precision Sewer Inspection can get back to you.", 'the stored consent matches the one-sentence notice the caller heard (rigid fix 9)');
     // The live handler answers with the record and rebuilds after a console edit.
     const handler = createConciergeFetch({ env: tenantEnv, getStore: () => ({}), getDb: () => db, authDiagnostic: () => {} });
     const body = async () => (await handler(request(`${origin}${AGENT_ROUTE}`))).text();
