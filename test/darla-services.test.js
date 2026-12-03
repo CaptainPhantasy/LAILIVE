@@ -31,7 +31,7 @@ test('a review request asked for by email saves a draft and emails only the owne
     assert.ok(sent.every(message => ![].concat(message.to).includes('jo@example.com')), 'nothing goes to the customer before approval');
     assert.match(sent[0].body, /Approve and send/);
     const row = (await pg.query('SELECT job_id, customer_email, status FROM legacy_review_requests')).rows[0];
-    assert.equal(row.job_id, '20261203-jo-rivera');
+    assert.match(row.job_id, /^20261203-jo-rivera-[a-f0-9]{4}$/);
     assert.equal(row.status, 'draft');
   } finally { await pg.close(); }
 });
@@ -131,4 +131,43 @@ test('on a client\'s own deployment, services email that client\'s owner and spe
     assert.deepEqual(sent.map(message => message.to), ['dave@example.test'], 'only the client\'s own owner gets the approval link');
     assert.ok(!sent.some(message => /douglas|legacyai/i.test(String(message.to))));
   } finally { await pg.close(); }
+});
+
+test('review findings: whole values, named people, distinct jobs, the right channel, and retries for server failures', async () => {
+  // Whole values only.
+  assert.deepEqual(groundService('upsell', { job: 'J-7', price: 49 }, 'Offer root treatment on J-77 for $149').length, 2);
+  assert.deepEqual(groundService('upsell', { job: 'J-77', price: 149 }, 'Offer root treatment on J-77 for $149'), []);
+  assert.deepEqual(groundService('upsell', { job: 'J-1', price: 1500 }, 'job J-1 for $1,500'), []);
+  // A misread name is refused.
+  assert.deepEqual(groundService('job_assign', { job: 'J-77', technician: 'Luis' }, 'Assign J-77 to Mike'), ['the name Luis is not in your email']);
+  assert.deepEqual(groundService('followup', { customer_name: 'Pat Inquiry' }, 'follow up with Pat Inquiry'), []);
+
+  const pg = new PGlite(); const db = drizzle(pg);
+  const { run } = runnerFor(db, {
+    job_create: { customer_name: 'Ann Lee', service: 'Drain cleaning' },
+    followup: { customer_name: 'Pat Inquiry' },
+  }, { draftFollowups: async () => [{ subject: 'Checking in', body: 'Pat, just checking in on the water heater. Reply any time.', delay_days: 0 }] });
+  try {
+    // Two jobs for the same customer on the same day get their own numbers; the phone is recorded as the phone.
+    assert.equal((await run('job_create', 'New job for Ann Lee: drain cleaning.')).ok, true);
+    const second = await run('job_create', 'Another job for Ann Lee: furnace repair.', { channel: 'phone' });
+    assert.equal(second.ok, true, second.message);
+    const jobs = (await pg.query('SELECT job_id, source FROM legacy_jobs ORDER BY created_at')).rows;
+    assert.equal(new Set(jobs.map(job => job.job_id)).size, 2);
+    assert.deepEqual(jobs.map(job => job.source).sort(), ['email', 'phone']);
+    // One person with two inquiries is not ambiguous.
+    await pg.query('CREATE TABLE legacy_contacts (id uuid PRIMARY KEY, name text NOT NULL, email text NOT NULL)');
+    await pg.query("CREATE TABLE legacy_inquiries (id uuid PRIMARY KEY, contact_id uuid NOT NULL, message text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now())");
+    await pg.query("INSERT INTO legacy_contacts VALUES ('99999999-8888-4777-8666-555555555555','Pat Inquiry','pat@example.com')");
+    await pg.query("INSERT INTO legacy_inquiries(id,contact_id,message,created_at) VALUES ('11111111-2222-4333-8444-555555555551','99999999-8888-4777-8666-555555555555','first','2026-11-01'),('11111111-2222-4333-8444-555555555552','99999999-8888-4777-8666-555555555555','second','2026-11-20')");
+    const follow = await run('followup', 'Follow up with Pat Inquiry about the water heater.');
+    assert.equal(follow.ok, true, follow.message);
+    assert.equal((await pg.query('SELECT DISTINCT inquiry_id FROM legacy_followup_steps')).rows[0].inquiry_id, '11111111-2222-4333-8444-555555555552', 'the newest inquiry of that one person');
+  } finally { await pg.close(); }
+
+  // A server failure is retried, not reported as a refusal.
+  const { run: failing } = runnerFor(null, { prospects: {} }, { factories: { prospects: () => async () => Response.json({ error: 'mail down' }, { status: 500 }) } });
+  const failed = await failing('prospects', 'Who should I call today?');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.retryable, true);
 });
