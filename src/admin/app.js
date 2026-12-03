@@ -460,8 +460,8 @@ function listRow(row) {
     class: `row${selected ? ' is-selected' : ''}${state.savedSlug === row.slug ? ' is-saved' : ''}`, href: hashOf({ view: 'company', slug: row.slug, section: selected ? state.route.section : 'profile' }), 'aria-current': selected ? 'page' : null,
     onclick: event => { event.preventDefault(); go(hashOf({ view: 'company', slug: row.slug, section: 'profile' })); },
   },
-  el('span', { class: 'row-top' }, el('span', { class: 'row-name', text: record.company.name || row.slug }), row.slug === state.current ? el('span', { class: 'this-deployment', text: 'This deployment' }) : null, el('span', { class: 'row-go', 'aria-hidden': 'true' }, icon('next', { size: 18 }))),
-  el('span', { class: 'row-meta' }, el('span', { class: `status-pill status-${record.status}` }, el('span', { class: 'dot', 'aria-hidden': 'true' }), STATUS_LABEL[record.status] || record.status), el('span', { class: 'mono', text: row.slug })),
+  el('span', { class: 'row-top' }, el('span', { class: 'row-name', text: record.company.name || row.slug }), el('span', { class: 'row-go', 'aria-hidden': 'true' }, icon('next', { size: 18 }))),
+  el('span', { class: 'row-meta' }, el('span', { class: `status-pill status-${record.status}` }, el('span', { class: 'dot', 'aria-hidden': 'true' }), STATUS_LABEL[record.status] || record.status), el('span', { class: 'mono', text: row.slug }), row.slug === state.current ? el('span', { class: 'this-deployment', text: 'This deployment' }) : null),
   el('span', { class: 'route route-mini', role: 'img', 'aria-label': `Route to live: ${SECTIONS.map(s => `${s.label} ${STATE_TEXT[stops[s.id].state]}`).join(', ')}` },
     ...SECTIONS.map(s => el('span', { class: 'stop', title: `${s.label}: ${STATE_TEXT[stops[s.id].state]}${stops[s.id].note ? ` (${stops[s.id].note})` : ''}` }, el('span', { class: `mark mark-${stops[s.id].state}` }), el('span', { class: 'stop-label', text: s.short }))))));
 }
