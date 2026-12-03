@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { createJobHandler } from '../lib/jobs.js';
+import { createJobHandler, jobTime } from '../lib/jobs.js';
 import { createOwnerJobsHandler } from '../lib/owner-jobs.js';
 
 // Owner lane ISSUE-010 (2026-12-03): the workspace listed jobs as text with no way to open one,
@@ -43,9 +43,10 @@ test('the signed-in owner opens a job from the workspace; nobody else can', asyn
     const response = await w.owner(open('JOB-1001'));
     assert.equal(response.status, 303);
     const location = response.headers.get('location');
-    assert.match(location, /^https:\/\/legacyai\.space\/api\/frontdesk\/jobs\?token=[A-Za-z0-9._-]+$/);
+    // A path, not an address: the job opens on the deployment the owner is signed in to (a preview stays on the preview).
+    assert.match(location, /^\/api\/frontdesk\/jobs\?token=[A-Za-z0-9._-]+$/);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    const page = await w.jobs(new Request(location));
+    const page = await w.jobs(new Request(new URL(location, 'https://preview.example.test')));
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<h1>Marian Okafor<\/h1>/);
     assert.equal((await w.owner(open('JOB-NOPE'))).status, 404);
@@ -60,14 +61,30 @@ test('the signed-in owner opens a job from the workspace; nobody else can', asyn
 test('the technician page shows when the job is and the notes saved with it', async () => {
   const w = await world();
   try {
-    const pageFor = async id => (await w.jobs(new Request((await w.owner(new Request(`https://legacyai.space/api/owner/jobs?open=${id}`))).headers.get('location')))).text();
+    const pageFor = async id => (await w.jobs(new Request(new URL((await w.owner(new Request(`https://legacyai.space/api/owner/jobs?open=${id}`))).headers.get('location'), 'https://legacyai.space')))).text();
     const first = await pageFor('JOB-1001');
-    assert.match(first, /Saturday, December 5 at 6:30 PM \(Indiana time\)/);
+    assert.match(first, /Saturday, December 5 at 6:30 PM EST \(Indiana time\)/);
     assert.match(first, /Walk through the phone menu &amp; after-hours rules\. &lt;b&gt;Gate code 4411&lt;\/b&gt;/);
     assert.doesNotMatch(first, /<b>Gate code/, 'notes are shown as text, never as markup');
     const second = await pageFor('JOB-1002');
     assert.match(second, /Time not set/);
     assert.doesNotMatch(second, /Notes/);
+  } finally { await w.close(); }
+});
+
+test('the two 1:30 AM hours on the night the clocks go back can be told apart', async () => {
+  const w = await world();
+  try {
+    assert.equal(jobTime('2026-11-01T05:30:00Z'), 'Sunday, November 1 at 1:30 AM EDT (Indiana time)');
+    assert.equal(jobTime('2026-11-01T06:30:00Z'), 'Sunday, November 1 at 1:30 AM EST (Indiana time)');
+    assert.equal(jobTime(null), ''); assert.equal(jobTime('not a date'), '');
+    assert.equal((await w.jobs(create({ job_id: 'JOB-A', customer_name: 'First Hour', scheduled_at: '2026-11-01T05:30:00Z' }))).status, 200);
+    assert.equal((await w.jobs(create({ job_id: 'JOB-B', customer_name: 'Second Hour', scheduled_at: '2026-11-01T06:30:00Z' }))).status, 200);
+    const pageFor = async id => (await w.jobs(new Request(new URL((await w.owner(new Request(`https://legacyai.space/api/owner/jobs?open=${id}`))).headers.get('location'), 'https://legacyai.space')))).text();
+    assert.match(await pageFor('JOB-A'), /1:30 AM EDT \(Indiana time\)/);
+    assert.match(await pageFor('JOB-B'), /1:30 AM EST \(Indiana time\)/);
+    // The workspace formats the same way.
+    assert.match(readFileSync('src/owner/app.js', 'utf8'), /time\(\{hour:'numeric',minute:'2-digit',timeZoneName:'short'\}\)/);
   } finally { await w.close(); }
 });
 
