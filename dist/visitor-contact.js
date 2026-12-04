@@ -1,3 +1,4 @@
+import { firstTouch } from './lead-source.js';
 // Public contact enrichment only. A draft checkbox state never grants outreach permission.
 export const VISITOR_NOTICE_VERSION = 'visitor-contact-2026-09-25-v1';
 export const CAPTURE_LIMIT = 60;
@@ -149,6 +150,8 @@ export function installVisitorContact(win = window, doc = document) {
     const payload = visitorPayload({ visitorId: visitorId(), page: win.location.pathname, fieldName, value: field.value,
       labelledIdentifier, ...draftSignals(field) });
     if (!payload) return;
+    // Where this visitor first came from, kept with their contact record.
+    const source = firstTouch(win, doc); if (source) payload.source = source;
     const signature = JSON.stringify(payload);
     if (attempted.has(signature) || pending.get(field)?.signature === signature) return;
     pending.set(field, { payload, signature }); lastField = field; lastByContext.set(contextFor(field), field);
