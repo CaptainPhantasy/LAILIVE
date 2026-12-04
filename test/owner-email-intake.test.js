@@ -735,6 +735,45 @@ test('"yes" with a price change on a later line never sends the old price', asyn
   } finally { await t.pg.close(); }
 });
 
+// Review round 2: the shapes an owner types on a phone.
+const SIGNATURE = 'Douglas Talley\nLegacy AI\n(812) 412-3454\nSent from my iPhone';
+
+test('"yes" with a price in plainer wording never sends the old price: politeness after the figure, a dollar figure on its own line, a correction above a signature', async () => {
+  for (const yes of ['yes\nmake it 450 please', 'yes\nmake it 450 dollars, thanks', 'yes\n$450', `yes\n$450\n${SIGNATURE}`, `Change 400 to 450\n${SIGNATURE}`]) {
+    assert.equal(mentionsPriceCorrection(yes), true, yes);
+    assert.equal(isApproval(yes.split('\n')[0]) && !mentionsPriceCorrection(yes), false, `${yes} is not a plain approval`);
+  }
+  // A signature alone is still not a price change.
+  for (const no of [`yes\n\n${SIGNATURE}`, 'approve\nSent from my iPhone']) assert.equal(mentionsPriceCorrection(no), false, no);
+  for (const reply of ['yes\nmake it 450 please', 'yes\n$450', `Change 400 to 450\n${SIGNATURE}`]) {
+    const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }]));
+    try {
+      t.reply(t.first.subject, reply);
+      assert.deepEqual(await t.run(), ['edited'], reply);
+      assert.equal(t.toCustomer().length, 0, `${reply}: the $400 invoice was not emailed`);
+      assert.equal((await t.pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items[0].unit_price, 450, reply);
+    } finally { await t.pg.close(); }
+  }
+});
+
+test('a dollar figure alone on a document with several lines is refused in words he can act on, and two price changes in one reply are refused', async () => {
+  const two = [{ description: 'Gutter page', qty: 1, unit_price: 400 }, { description: 'Care plan', qty: 1, unit_price: 300 }];
+  const many = applyPriceCorrection(two, 'Change 400 to 450\nChange 300 to 400');
+  assert.equal(many.ok, false); assert.match(many.error, /more than one price change/);
+  assert.equal(applyPriceCorrection(two, `Change 400 to 450\n${SIGNATURE}`).items[0].unit_price, 450, 'one instruction above a signature is read');
+  const t = await priceSetup(invoice(two));
+  try {
+    t.reply(t.first.subject, 'yes\n$450');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    assert.equal(t.toCustomer().length, 0, 'nothing was emailed');
+    assert.ok(t.sent.some(m => m.subject.startsWith('Not changed:') && /2 priced lines/.test(m.body)));
+    t.reply(t.notice().subject, 'Change 400 to 450\nChange 300 to 400');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    assert.ok(t.sent.some(m => m.subject.startsWith('Not changed:') && /more than one price change/.test(m.body)));
+    assert.deepEqual((await t.pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items.map(item => Number(item.unit_price)), [400, 300], 'no price was changed');
+  } finally { await t.pg.close(); }
+});
+
 test('a price reply to an older review email is refused instead of matching a different line', async () => {
   const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }, { description: 'Care plan', qty: 1, unit_price: 300 }]));
   try {
