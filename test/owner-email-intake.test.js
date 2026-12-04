@@ -695,3 +695,21 @@ test('a second address or a number after the send holds it, and a polite line un
   for (const no of ['Approve\nThanks Darla, make it 450', 'Approve\nSent from my phone change the total', 'Approve\nThanks Jane', 'Yes\nSend it Monday'])
     assert.equal(isApproval(no), false, no);
 });
+
+// Readiness re-run at 7b62f4d (PR56-7): his own line starting "On" above a quoted header is his words, not the header.
+test('his own "On ..." line above a quoted header is not cut, and real attributions still are', () => {
+  const header = 'On Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <darla@legacyai.space> wrote:';
+  for (const no of [`yes\nOn second thought make it 450\n${header}\n> Your invoice was saved.`, `yes\nOn hold for now\n${header}`, `Approve\nOn Dec 15 send it\n${header}`])
+    assert.equal(isApproval(no), false, no);
+  assert.equal(cleanReplyBody(`yes\nOn second thought make it 450\n${header}\n> Your invoice was saved.`), 'yes\nOn second thought make it 450');
+  for (const reply of [
+    `Approve\n\n${header}\n> Your invoice was saved.`,
+    'Approve\n\nOn Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <darla@legacyai.space>\nwrote:\n> saved',
+    'Approve\n\nOn Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <\ndarla@legacyai.space> wrote:\n> saved',
+    'Approve\n\nOn Dec 3, 2026, at 5:00 PM, Darla <darla@legacyai.space> wrote:\n> saved',
+    'Approve\n\nOn 12/3/2026 5:00 PM, Darla wrote:\n> saved',
+  ]) {
+    assert.equal(isApproval(reply), true, reply);
+    assert.equal(cleanReplyBody(reply), 'Approve', reply);
+  }
+});
