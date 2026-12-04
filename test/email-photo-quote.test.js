@@ -77,9 +77,53 @@ test('the photos he attached are found; a signature logo and pasted header text 
   assert.deepEqual(imageAttachments(mime([plain('hi'), 'Content-Type: application/pdf; name="plan.pdf"\r\nContent-Disposition: attachment; filename="plan.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA'])), [], 'a PDF is not a photo');
 });
 
-test('only a request for a new quote or price starts a photo quote', () => {
-  for (const text of ['quote this', 'price this out for the Millers', 'how much for this fence', 'need an estimate on the gate', 'what would we charge for this', 'can you get me a price on this', 'quote please']) assert.equal(asksForPhotoQuote(text), true, text);
-  for (const text of ['see pic', 'invoice this, 400, see pic', 'write a letter about the quote', 'field report, photo attached', 'fyi', 'FYI, the customer already accepted our quote. Here is the finished fence', 'send the quote to greg@example.com, pic attached', 'she signed the estimate, photo of the finished gate']) assert.equal(asksForPhotoQuote(text), false, text);
+const REQUESTS = ['quote this', 'price this out for the Millers', 'how much for this fence', 'how much to fix this', 'need an estimate on the gate', 'what would we charge for this', 'how much would we charge to redo this', 'can you get me a price on this', 'a price on this fence please', 'quote please', 'quote for the Millers', 'estimate the gate repair', 'please price out the deck'];
+// Emails that mention a price or a quote without asking Darla to price the pictured work.
+const NOT_REQUESTS = [
+  ['a question about past billing', 'How much did we bill the Hendersons last month?'],
+  ['a question about what is owed', 'How much do we still owe the lumber yard? Picture of their statement attached.'],
+  ['a complaint about a price', 'Dana Miller is unhappy about the price on the fence. Photo of the finished work attached so you have it.'],
+  ['a remark about an old price', 'The price for the Miller job was too low, see photo'],
+  ['a reminder to bid', 'remind me to bid on the school job, site photo attached'],
+  ['a status update on a quote', 'FYI, the customer already accepted our quote. Here is the finished fence'],
+  ['an instruction to send a quote', 'send the quote to greg@example.com, pic attached'],
+  ['a sentence where the words only sit together', 'at that price this job loses money, see the photo'],
+  ['a reference to an existing price', 'tell Dana we can do it for the price on that quote'],
+];
+test('only a request to price the pictured work starts a photo quote', () => {
+  for (const text of REQUESTS) assert.equal(asksForPhotoQuote(text), true, text);
+  for (const [, text] of NOT_REQUESTS) assert.equal(asksForPhotoQuote(text), false, text);
+  for (const text of ['see pic', 'invoice this, 400, see pic', 'write a letter about the quote', 'field report, photo attached', 'fyi', 'she signed the estimate, photo of the finished gate', 'what did we charge the Hendersons', 'how much is the lumber yard charging us now']) assert.equal(asksForPhotoQuote(text), false, text);
+});
+
+// Each of these, with a real-sized JPEG on the email, must reach the ordinary reading as it does on main.
+for (const [what, text] of NOT_REQUESTS) {
+  test(`${what} with a photo attached goes to the ordinary reading, not a photo quote: "${text.slice(0, 48)}"`, async () => {
+    const w = await world([email(90, 'question', text, [photoPart('IMG_3001.jpeg', PHONE_JPEG)])], { extract: async () => ({ kind: 'nonsense' }) });
+    try {
+      assert.deepEqual(await w.run(), ['unreadable'], 'handled by the ordinary path (this stand-in reading is not usable, which is beside the point)');
+      assert.equal(w.readings.length >= 1, true, 'his words reached the reading');
+      assert.match(w.readings[0], new RegExp(text.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      assert.equal((await w.drafts()).length, 0, 'no photo quote draft');
+      assert.equal(w.links().length, 0);
+    } finally { await w.pg.close(); }
+  });
+}
+
+test('a question with only a JPEG banner in his signature is read as the question it is', async () => {
+  // No attachment: the only image is a 125 KB banner the signature shows by its Content-ID.
+  const banner = jpeg(125000);
+  for (const name of ['signature-banner.jpg', 'IMG_0001.jpg']) {
+    const source = mime([htmlPart('<p>How much did we bill the Hendersons last month?</p><p>Doug</p><img src="cid:BANNER-1@sig">'), applePart(name, banner, 'BANNER-1@sig')]);
+    const w = await world([email(91, 'hendersons', 'How much did we bill the Hendersons last month?', [], { source })], { extract: async () => ({ kind: 'nonsense' }) });
+    try {
+      assert.deepEqual(await w.run(), ['unreadable'], `${name}: the ordinary path`);
+      assert.equal(w.readings.length >= 1, true, 'the question reached the reading');
+      assert.equal((await w.drafts()).length, 0, 'no draft of his own banner');
+    } finally { await w.pg.close(); }
+  }
+  // And a rendered image that names itself a banner is never taken for the job photo, even under a real request.
+  assert.deepEqual(imageAttachments(mime([htmlPart('<p>quote this</p><img src="cid:BANNER-1@sig">'), applePart('signature-banner.jpg', banner, 'BANNER-1@sig')])), []);
 });
 
 test('the customer address is carried only when his words leave no doubt whose it is', () => {
