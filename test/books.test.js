@@ -201,9 +201,9 @@ test('he corrects an entry by replying, and the next receipt from that vendor fo
 
 test('an expense with no receipt is written in a line', async t => {
   const { email, entries, read } = await world(t);
-  const told = await email('expense 45.10 Shell gas yesterday\nexpense $300 Becker Brothers 12/1\nexpense parking downtown', { subject: 'expenses' });
+  const told = await email('expense 45.10 Shell gas yesterday\nexpense $300 Becker Brothers 12/1', { subject: 'expenses' });
   assert.equal(told.outcome, 'books-expense');
-  assert.match(told.mail[0].body, /^L1: \$45\.10 paid to Shell on December 3, 2026, filed under Car and truck\. No receipt file is attached to it\.\nL2: \$300\.00 paid to Becker Brothers on December 1, 2026, with no category yet\. No receipt file is attached to it\.\n   Tell me the category\. Reply: L2 category supplies\nNot recorded: "expense parking downtown" has no amount I could read\./);
+  assert.match(told.mail[0].body, /^L1: \$45\.10 paid to Shell on December 3, 2026, filed under Car and truck\. No receipt file is attached to it\.\nL2: \$300\.00 paid to Becker Brothers on December 1, 2026, with no category yet\. No receipt file is attached to it\.\n   Tell me the category\. Reply: L2 category supplies\n/);
   assert.deepEqual((await entries()).map(e => [e.amount_cents, e.category, e.source, e.amount_by]), [[4510, 'Car and truck', 'expense', 'email'], [30000, UNSORTED, 'expense', 'email']]);
   // Ordinary email is untouched.
   assert.notEqual((await email('What did the Becker job cost us?', { subject: 'question' })).outcome, 'books-expense'); assert.equal(read.length, 1);
@@ -615,4 +615,53 @@ test('the reading is told what a receipt is, and what is not one', async () => {
   assert.match(requestInstructions, /Leave it false for everything else, including: a photo of a job or of damage; a question about a job, a price or what to charge; a message he wants passed to someone/);
   assert.equal(requestSchema.parse({ kind: 'question', title: 'Receipt', content: 'Home Depot 84.12', from_receipt: true }).from_receipt, true);
   assert.equal(requestSchema.parse({ kind: 'question', title: 'Q', content: 'x' }).from_receipt, undefined);
+});
+
+// PR 79 final review, round three: only a line that is nothing but an expense entry is recorded unread.
+test('an email that starts with Receipt or Expenses but says more is read by Darla, never booked', async t => {
+  const { expenseEntry } = await import('../lib/books.js');
+  const today = '2026-12-04';
+  const requests = [
+    'Receipt for Pat Rivera, he paid $350 cash today for the gutter repair. Please email it to pat.rivera@example.test',
+    'Receipt for Tom Becker - paid in full 1,125.00 by check for the roof patch, send to tom.becker@example.test',
+    'Expenses on the Miller job came to $1,240.50, add that to her invoice and send it to me to look over',
+    'Expense report for November, can you put one together for my accountant? Roughly 2,300.00 in materials.',
+  ];
+  for (const line of [...requests, 'expense report for November', 'expense parking downtown', 'expense 40 parts 2 boxes', 'expense 350 from Pat for the gutter repair he did last week please', 'expense 60 Shell, and send Tom his invoice', 'receipt 84.12 Home Depot', 'expense 45.10']) assert.equal(expenseEntry(line, today), null, line);
+  assert.deepEqual(expenseEntry('expense 45.10 Shell gas yesterday', today), { cents: 4510, day: '2026-12-03', words: 'Shell gas' });
+  assert.deepEqual(expenseEntry('Expenses: $1,204.50 Becker Lumber Nov 20.', today), { cents: 120450, day: '2026-11-20', words: 'Becker Lumber' });
+  const { email, entries, read } = await world(t);
+  for (const [n, text] of requests.entries()) assert.equal((await email(text, { subject: `request ${n}` })).outcome, 'answered', text);
+  // One clean entry beside a line that is not one: the whole email is read, nothing is booked from it.
+  assert.equal((await email('expense 45.10 Shell gas yesterday\nexpense parking downtown', { subject: 'mixed' })).outcome, 'answered');
+  assert.equal(read.length, 5, 'every one reached Darla\'s usual reading');
+  assert.deepEqual(await entries().catch(() => []), [], 'no customer payment, and nothing else, went in as money out');
+  // The plain form still records without a reading.
+  assert.equal((await email('expense 45.10 Shell gas yesterday', { subject: 'gas' })).outcome, 'books-expense');
+  assert.equal(read.length, 5);
+});
+
+test('the books are kept by month: a ledger asked for by job is answered, not guessed at', async t => {
+  const { monthNamed } = await import('../lib/books.js');
+  assert.equal(monthNamed('the Henderson job', '2026-12-04'), ''); assert.equal(monthNamed('the Maytag install', '2026-12-04'), ''); assert.equal(monthNamed('november', '2026-12-04'), '2026-11'); assert.equal(monthNamed('this month', '2026-12-04'), '2026-12');
+  const { email, sent } = await world(t, { nowMs: Date.parse('2026-12-04T15:00:00Z') });
+  await email('expense 60 Shell 12/1', { subject: 'x' });
+  const job = await email('Can you send me the ledger for the Henderson job?', { subject: 'ledger' });
+  assert.equal(job.outcome, 'books-question');
+  assert.match(job.mail[0].body, /^I keep the books by month, not by job or customer, so there is no ledger for "the Henderson job"\. Nothing was sent\.\n\nFor a month, send: books for December\./);
+  assert.equal(job.mail[0].attachments, undefined, 'no package went out');
+  assert.equal((await email('send me the books for december', { subject: 'books' })).outcome, 'books-package');
+  assert.equal(sent.at(-1).attachments.length, 2);
+});
+
+test('the vendor is the name the rules know, not everything he wrote after it', async t => {
+  const { vendorIn } = await import('../lib/books.js');
+  assert.equal(vendorIn('Menards 212.47 for the Alvarez deck boards'), 'Menards'); assert.equal(vendorIn('212.40 Menards Alvarez deck boards'), 'Menards');
+  assert.equal(vendorIn('Becker Lumber 300.00 for the Alvarez deck'), 'Becker Lumber'); assert.equal(vendorIn("lunch with the Becker crew 38.40 at Culver's"), "Culver's");
+  const { email, sent } = await world(t, { nowMs: Date.parse('2026-11-18T15:00:00Z') });
+  const told = await email('Menards 212.47 for the Alvarez deck boards', { files: [{ name: 'm.pdf', mime: 'application/pdf', bytes: fakeFile(1, 'pdf') }] });
+  assert.match(told.mail[0].body, /^L1: \$212\.47 paid to Menards on November 18, 2026, filed under Materials and supplies\./);
+  await email('send me the books', { subject: 'books' });
+  const row = csvText(attachment(sent.at(-1), /^ledger/)).trim().split('\r\n')[1];
+  assert.match(row, /,Menards,Menards 212\.47 for the Alvarez deck boards,.*,L1-2026-11-18-menards\.pdf,/, 'his full words stay in the description; the file is named for the vendor');
 });
