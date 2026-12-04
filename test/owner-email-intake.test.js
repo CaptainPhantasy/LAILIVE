@@ -802,3 +802,17 @@ test('a carrier footer and "thx" count as courtesy, and a device line with a fig
   for (const no of ['Approve\nSent from my phone, make it 450', 'Approve\nSent from my phone 450', 'Approve\nSent from my phone bill Jane instead'])
     assert.equal(isApproval(no), false, no);
 });
+
+// Stage 2 review 6183157524 at 79d9f51: a question without its mark or its full stop holds a send; "Do it right" is not a yes.
+test('a question about the amount or customer, or with no full stop before it, holds a send; "Do it right" does not approve', () => {
+  const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const no of ['Invoice Jane Doe $500 for website setup. Is $500 right. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Is 500 the right total. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Is Jane Doe the right customer. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test. Is $500 right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test is that right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test and is that right', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test is that right. Send it to her.', 'Invoice Jane Doe $500 for website setup send it to jane@example.test is that right', 'Invoice Jane Doe $500 for website setup. Now is it right to send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test, right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test. That right'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.', 'Invoice Jane Doe $500 for website setup. The total is $500. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. The customer is Jane Doe. Send it to jane@example.test right away.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  assert.equal(sendRequested('Invoice Will Smith $500 for website setup. Will Smith is the customer. Send it to will@example.test.', 'will@example.test', { fields: { client: { name: 'Will Smith' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] }), true, 'a customer named Will is not a question');
+  for (const no of ['Do it right', 'Do it right, Darla.', 'Send it right', 'Do it right this time'])
+    assert.equal(isApproval(no), false, no);
+  for (const yes of ['Right, send it', 'Yes, correct. Send it.', 'Correct, send it', 'Send it right now', 'Ok right send it'])
+    assert.equal(isApproval(yes), true, yes);
+});
