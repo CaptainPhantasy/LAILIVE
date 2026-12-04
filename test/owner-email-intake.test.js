@@ -940,3 +940,16 @@ test('a sentence that states a fact beside the send holds it, and only a known m
   for (const yes of ['Yes\nGet Outlook for iOS', 'Approve\nGet Outlook for Android <https://aka.ms/AAb9ysg>'])
     assert.equal(isApproval(yes), true, yes);
 });
+
+// Review 4795956485 and 4795956494 at 54d91ff: a second person or a second document anywhere in his email holds the send.
+test('a second person or a repeat of the document\'s own line outside the send holds it', () => {
+  const facts = { kind: 'invoice', title: 'Website setup', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  const sewer = { kind: 'invoice', title: 'Sewer inspection report', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Sewer inspection report', qty: 1, unit_price: 500 }] };
+  for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test. And to him.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test. And to the client.', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her. And to him.', 'Invoice Jane Doe $500 for website setup. To him and to her. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test. And the website setup.', 'Invoice Jane Doe $500 for website setup. Send it. Send it to jane@example.test.'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  for (const no of ['Invoice Jane Doe $500 for the sewer inspection report. Send it to jane@example.test. Send her the sewer inspection report.', 'Invoice Jane Doe $500 for the sewer inspection report. Send the invoice to jane@example.test. Email her the sewer inspection report.', 'Invoice Jane Doe $500 for the sewer inspection report. Send it to jane@example.test. And the sewer inspection report.', 'Invoice Jane Doe $500 for the sewer inspection report. Send it to jane@example.test. With the sewer inspection report.'])
+    assert.equal(sendRequested(no, 'jane@example.test', sewer), false, no);
+  assert.equal(sendRequested('Invoice Jane Doe $500 for the sewer inspection report. Send it to jane@example.test.', 'jane@example.test', sewer), true);
+  assert.equal(sendRequested('Invoice to Jane Doe $500 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true);
+  assert.equal(sendRequested('Bill to Jane Doe $500 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true);
+});
