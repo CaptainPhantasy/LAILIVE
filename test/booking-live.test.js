@@ -237,6 +237,13 @@ test('calendar provider uses exact API calls and accepts observed Zapier resourc
   await provider.get('abc123'); assert.equal(calls.at(-1).params.name, 'google_get');
   assert.equal(calls.at(-1).params.arguments.url, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(LEGACY_BOOKING_CALENDAR_ID)}/events/abc123`);
   assert.equal(calls.at(-1).params.arguments.output_hint, eventHint);
+  // A correction is a PATCH of this booking's own event, with guest updates.
+  responseResource = { kind: 'calendar#event', id: 'abc123', status: 'confirmed' };
+  await provider.patch('abc123', { attendees: [{ email: 'dana@example.com' }] }); action = calls.at(-1).params.arguments;
+  assert.equal(calls.at(-1).params.name, 'google_write');
+  assert.equal(action.method, 'PATCH');
+  assert.equal(action.url, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(LEGACY_BOOKING_CALENDAR_ID)}/events/abc123?sendUpdates=all`);
+  assert.deepEqual(JSON.parse(action.body), { attendees: [{ email: 'dana@example.com' }] });
   responseResource = { message: 'Success! Appointment booked!' };
   await assert.rejects(provider.get('abc123'), /verifiable resource/);
   const previousCalls = calls.length;
