@@ -180,6 +180,10 @@
       "schedule": "5 14 1 * *"
     },
     {
+      "path": "/api/owner/books",
+      "schedule": "35 14 1 * *"
+    },
+    {
       "path": "/api/frontdesk/intake",
       "schedule": "*/10 * * * *"
     }
