@@ -688,7 +688,7 @@ test('the whole of the owner\'s own reply is read: greeting, thanks, sign-off an
     await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
     await w.jobs(create({ job_id: 'JOB-Q2', customer_name: 'Rosa Alvarez', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
     await w.dispatcher.assign('JOB-Q2', 'Pat Lowe');
-    const say = text => w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-Q2 [Dispatch JOB-Q2]', text });
+    const say = text => w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-Q2 [Dispatch JOB-Q2]', text, sender: DOUGLAS });
     const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-Q2'`)).rows[0].assigned_to;
     // A thank-you on the first line does not hide the correction on the second.
     assert.equal((await say('Thanks!\nActually send Alex instead.')).outcome, 'dispatched'); assert.equal(await has(), 'Alex Rivers');
@@ -815,9 +815,9 @@ test('the plain ways of saying yes are a yes; a yes with anything else is not', 
     let number = 0;
     const ask = async () => { const id = `JOB-Y${++number}`; await w.jobs(create({ job_id: id, customer_name: `Customer ${id}`, service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' })); const subject = w.sent.find(message => message.subject.includes(`[Dispatch ${id}`)).subject; const job = (await w.dispatcher.board()).jobs.find(item => item.jobId === id); return { id, subject: `Re: ${subject}`, suggested: job.suggested.name, ranked: job.ranked }; };
     const has = async id => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id=$1`, [id])).rows[0].assigned_to;
-    for (const make of [() => 'Yes, go ahead', () => 'Ok, do it.', name => `Yes ${name}`, name => `Yes, send ${name}`, name => `yes, ${name} please`, () => 'Yes\n\nDouglas Talley\nLegacy AI\n317-555-0100', () => 'Yes.\n\nDouglas Talley\nOwner, Legacy AI\ndouglas@example.test\nwww.legacyai.space']) {
+    for (const make of [() => 'Yes, go ahead', () => 'Ok, do it.', name => `Yes ${name}`, name => `Yes, send ${name}`, name => `yes, ${name} please`, () => 'Yes\n\nDouglas Talley\nLegacy AI', () => 'Yes.\n\nDouglas Talley\nOwner, Legacy AI\ndouglas@example.test\nwww.legacyai.space']) {
       const q = await ask(), text = make(q.suggested);
-      assert.equal((await w.dispatcher.fromOwnerEmail({ subject: q.subject, text })).outcome, 'dispatched', text); assert.equal(await has(q.id), q.suggested, text);
+      assert.equal((await w.dispatcher.fromOwnerEmail({ subject: q.subject, text, sender: DOUGLAS })).outcome, 'dispatched', text); assert.equal(await has(q.id), q.suggested, text);
     }
     // A line copied from Darla's own list, truck and all.
     const copied = await ask(), other = copied.ranked.find(entry => entry.name !== copied.suggested && entry.truck);
@@ -830,12 +830,85 @@ test('the plain ways of saying yes are a yes; a yes with anything else is not', 
     }
     // Non-instructions are not filed as notes: a yes that could not be used, or "ok great" to a notice.
     await w.dispatcher.assign(q.id, 'Alex Rivers');
-    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: Assigned: ${q.id} [Dispatch ${q.id} r1]`, text: 'ok great' }))?.silent, true);
+    assert.match((await w.dispatcher.fromOwnerEmail({ subject: `Re: Assigned: ${q.id} [Dispatch ${q.id} r1]`, text: 'ok great' })).body, /^I didn't change anything\. To move it, reply with just the name; to cancel, reply undo\./);
     const kept = (await w.dispatcher.board()).jobs.find(job => job.jobId === q.id).ownerNotes;
     assert.ok(!kept.some(note => /Legacy AI|ok great/.test(note)), JSON.stringify(kept)); assert.ok(kept.some(note => note.endsWith('Yes but not before noon')), 'a condition is still worth keeping');
     // A late yes on a job someone has: the subject says so, and the example is a name that means one person.
     const late = await w.dispatcher.fromOwnerEmail({ subject: q.subject, text: 'yes' });
     if (q.suggested !== 'Alex Rivers') { assert.match(late.subject, new RegExp(`^No change: ${q.id} `)); assert.doesNotMatch(late.body, /send Sam\./); }
+  } finally { await w.close(); }
+});
+
+// ---- stage 4, round 6: only the owner's own name or business is a signature; courtesy never hides a line ----
+
+const DOUGLAS = { name: 'Douglas Talley', address: 'douglas@example.test' };
+
+test('a line under a yes is a signature only when it is the owner\'s own name or business', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'Sam Lee', email: 'samlee@crew.test', home_zip: '46220', equipment: 'sewer camera' });
+    let number = 0;
+    const ask = async () => { const id = `JOB-Z${++number}`; await w.jobs(create({ job_id: id, customer_name: `Customer ${id}`, service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' })); return { id, subject: `Re: ${w.sent.find(message => message.subject.includes(`[Dispatch ${id}`)).subject}` }; };
+    const has = async id => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id=$1`, [id])).rows[0].assigned_to;
+    // Any other line under a yes means the reply is not just a yes.
+    const q = await ask();
+    for (const [first, second] of [['Ok', 'Wait'], ['Yes', 'Tomorrow'], ['Okay', 'Hold'], ['Ok', 'Later'], ['Yes', 'Maybe'], ['Ok', 'Cancel'], ['Yes', 'After Lunch'], ['Ok', 'Not Sam Lee'], ['Yes', 'Pat Smith'], ['Yes', '317-555-0100']]) for (const gap of ['\n', '\n\n']) {
+      const text = `${first}${gap}${second}`, answer = await w.dispatcher.fromOwnerEmail({ subject: q.subject, text, sender: DOUGLAS });
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await has(q.id), '', text);
+      assert.match(answer.body, /^I didn't change anything\. Nobody has JOB-Z1 yet\. To send someone, reply with just the name/, text);
+    }
+    // His name is known only from the mail itself: without it, "Douglas Talley" is just another line.
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: q.subject, text: 'Yes\n\nDouglas Talley' })).outcome, 'dispatch-question'); assert.equal(await has(q.id), '');
+    // The owner's own name, the business name, his address and the company's site: a signature, so the yes stands.
+    for (const text of ['Yes\n\nDouglas Talley', 'Yes\n\nDouglas', 'Yes\n\nDouglas Talley\nLegacy AI', 'Yes.\n\nDouglas Talley\nOwner, Legacy AI\ndouglas@example.test\nwww.legacyai.space', 'Yes\nThanks,\nDouglas', 'Yes\nRegards, Douglas Talley', 'Yes\n- Douglas', 'Yes\n-- \nAnything At All\nWait', 'Ok.\n\nThanks,\nDouglas Talley\nLegacy AI']) {
+      const next = await ask();
+      assert.equal((await w.dispatcher.fromOwnerEmail({ subject: next.subject, text, sender: DOUGLAS })).outcome, 'dispatched', text); assert.notEqual(await has(next.id), '', text);
+    }
+    // The business name is in the company record, so it is known with or without the sender's name.
+    const plain = await ask();
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: plain.subject, text: 'Yes\n\nLegacy AI' })).outcome, 'dispatched');
+  } finally { await w.close(); }
+});
+
+test('a courtesy line never swallows the line after it', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'Sam Lee', email: 'samlee@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-Z20', customer_name: 'Rosa Alvarez', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-Z20'`)).rows[0].assigned_to;
+    let notice = (await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'send Alex to JOB-Z20' })).subject;
+    const say = text => w.dispatcher.fromOwnerEmail({ subject: `Re: ${notice}`, text, sender: DOUGLAS });
+    // "Thanks," then an instruction: the instruction is followed.
+    const moved = await say('Thanks,\nSend Sam Lee'); assert.equal(moved.outcome, 'dispatched'); assert.equal(await has(), 'Sam Lee'); notice = moved.subject;
+    // "Thanks," then something that is not an instruction: not silent, nothing changed.
+    for (const text of ['Thanks,\nWait', 'Thanks,\nTomorrow Morning', 'Regards,\nHold Off', 'Thanks,\nPat Smith']) { const answer = await say(text); assert.equal(answer?.outcome, 'dispatch-question', text); assert.notEqual(answer.silent, true, text); assert.equal(await has(), 'Sam Lee', text); }
+    // "Thanks," then his own name: a thank-you, and silent.
+    for (const text of ['Thanks,\nDouglas', 'Thanks,\nDouglas Talley\nLegacy AI', 'Thanks, Douglas']) { assert.equal((await say(text))?.silent, true, text); assert.equal(await has(), 'Sam Lee', text); }
+    // "Thanks," then undo: undone.
+    assert.match((await say('Thanks,\nUndo')).body, /^Nobody has JOB-Z20 now \(it was Sam Lee's\)\./); assert.equal(await has(), '');
+  } finally { await w.close(); }
+});
+
+test('"ok, got it", "ok cool" and "ok great" are not a yes', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-Z30', customer_name: 'Rosa Alvarez', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const question = `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-Z30')).subject}`;
+    const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-Z30'`)).rows[0].assigned_to;
+    for (const text of ['Ok, got it', 'Ok cool', 'Ok great', 'Okay, sounds good to me', 'Yes perfect']) {
+      const answer = await w.dispatcher.fromOwnerEmail({ subject: question, text });
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await has(), '', text);
+      assert.match(answer.body, /^I didn't change anything\. Nobody has JOB-Z30 yet\./, text);
+    }
+    const notice = (await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'send Alex to JOB-Z30' })).subject;
+    for (const text of ['Ok, got it', 'Ok cool', 'Ok great']) {
+      const answer = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${notice}`, text });
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.ok(answer.body.startsWith("I didn't change anything. To move it, reply with just the name; to cancel, reply undo. Alex Rivers still has JOB-Z30."), text);
+    }
+    assert.ok(!(await w.dispatcher.board()).jobs.find(job => job.jobId === 'JOB-Z30').ownerNotes.some(note => /got it|cool|great|perfect/i.test(note)), 'an acknowledgement is not filed as a note');
+    // A plain yes and a yes with a thank-you are unchanged.
+    await w.jobs(create({ job_id: 'JOB-Z31', customer_name: 'Lee Stone', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-Z31')).subject}`, text: 'Ok, thanks!' })).outcome, 'dispatched');
   } finally { await w.close(); }
 });
 
