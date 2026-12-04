@@ -73,6 +73,12 @@
     "api/frontdesk/intake.js": {
       "maxDuration": 300,
       "includeFiles": "lib/stationery/**"
+    },
+    "api/closer.js": {
+      "maxDuration": 60
+    },
+    "api/book.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
@@ -94,6 +100,15 @@
     }
   ],
   "headers": [
+    {
+      "source": "/closer/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=300, must-revalidate"
+        }
+      ]
+    },
     {
       "source": "/owner/(.*)",
       "headers": [

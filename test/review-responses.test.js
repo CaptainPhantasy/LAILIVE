@@ -66,7 +66,7 @@ test('the owner can edit, save, and approve once, and nothing is posted', async 
     const approved = await handler(save(token, 2, 'approve', 'Thanks Lee — noted on timing, and glad the work was right.'));
     const html = await approved.text();
     assert.match(html, /Approved reply/);
-    assert.match(html, /Nothing was posted by Legacy AI/);
+    assert.match(html, /Nothing was posted anywhere/);
     const before = sent.length;
     await handler(save(token, 3, 'approve', 'second try'));
     assert.equal(sent.length, before);

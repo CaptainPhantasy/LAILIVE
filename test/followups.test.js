@@ -149,3 +149,19 @@ test('cancellation cannot interrupt a claimed send or change a sent step', async
     assert.equal(sent.length, 1);
   } finally { release(); if (sending) await sending; await pg.close(); }
 });
+
+test('stage 2 review: two plans started at once for one inquiry make one plan', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const handler = createFollowupHandler({ getDb: () => db, mail: async message => { sent.push(message); return true; }, env });
+  try {
+    await setup(pg);
+    const [a, b] = await Promise.all([handler(post({ inquiry_id: inquiryId, steps: steps() })), handler(post({ inquiry_id: inquiryId, steps: steps() }))]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+    const refused = await (a.status === 409 ? a : b).json();
+    assert.deepEqual(refused.active, { draft: 2, moving: 0, sent: 0 });
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_followup_steps')).rows[0].n, 2);
+    // A plan with nothing left running makes room for a new one.
+    await pg.query("UPDATE legacy_followup_steps SET status='cancelled'");
+    assert.equal((await handler(post({ inquiry_id: inquiryId, steps: steps() }))).status, 200);
+  } finally { await pg.close(); }
+});
