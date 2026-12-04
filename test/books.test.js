@@ -546,7 +546,8 @@ test('a job photo with a short note is never a receipt: the reading decides, and
   assert.equal(read.length, 3, 'all three reached Darla\'s usual reading');
   assert.deepEqual(await entries().catch(() => []), [], 'nothing was booked');
   // The reading is shown the files by name, so it can tell a receipt from a job photo.
-  assert.deepEqual(shown[0].context, { attachedFiles: ['IMG_1.jpg'] });
+  // Only the files field is this test's concern: other readers (PR 73's photos) may add their own fields.
+  assert.deepEqual(shown[0].context.attachedFiles, ['IMG_1.jpg']);
   // The same kind of short note is a receipt when the reading says so, whatever its length or words.
   const lunch = await email('Culvers with the crew, forty one twelve', { subject: 'today', files: photo(4), receipt: true });
   assert.equal(lunch.outcome, 'books-receipt');
