@@ -1114,3 +1114,58 @@ test('an expense line with two whole numbers is asked about; a day, phone, ZIP, 
   assert.equal((await email('expense 45 Phillips 66 gas', { subject: 'gas' })).outcome, 'books-expense');
   assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[4500, 'Marathon'], [4500, 'Phillips 66']]);
 });
+
+// PR 79 final review, round twelve: a price glued to letters, a dollar sign or a hyphen was blanked as a name, so the count was booked.
+test('every digit sequence is a price candidate unless it is a day, phone, ZIP, time, percent, #, size or a known name', async t => {
+  const { expenseEntry, vendorIn, withoutAmount } = await import('../lib/books.js');
+  const today = '2026-12-04';
+  const asked = [
+    ['expense 3 tarps at Marathon $45ea', ['3', '$45']],
+    ['expense 3 tarps at Marathon-45', ['3', '45']],
+    ['expense 2 sheets Decker 64USD', ['2', '64']],
+    ['expense 3 tarps 15ea Marathon', ['3', '15']],
+    ['expense 3 tarps at Marathon 45-ish', ['3', '45']],
+    ['expense 3 tarps at Marathon x45', ['3', '45']],
+    ['expense 3 tarps at Marathon total45', ['3', '45']],
+    ['expense 3 tarps at Marathon 45 dollars', ['3', '45']],
+    ['expense 3 x 15 Marathon', ['3', '15']],
+    ['expense 12 2x4s Home Depot 51.36', ['12', '51.36']],
+    ['expense 60 gas for the F150', ['60', '150']],
+  ];
+  for (const [line, choices] of asked) { const entry = expenseEntry(line, today); assert.equal(entry.unsure, true, line); assert.deepEqual(entry.choices, choices, line); assert.equal(entry.cents, undefined, line); }
+  // Recognisably not a price: the one number left is the amount.
+  const recorded = [
+    ['expense 45 Phillips 66 gas', 4500, '', 'Phillips 66 gas'],
+    ['expense 60 Rural King 11/22', 6000, '2026-11-22', 'Rural King'],
+    ['expense 20 7-Eleven coffee', 2000, '', '7-Eleven coffee'],
+    ['expense 40 3M tape', 4000, '', '3M tape'],
+    ['expense 300 84 Lumber', 30000, '', '84 Lumber'],
+    ['expense 12 WD-40', 1200, '', 'WD-40'],
+    ['expense 45 Marathon on Highway 37', 4500, '', 'Marathon on Highway 37'],
+    ['expense 80 4x8 sheets', 8000, '', '4x8 sheets'],
+    ['expense 45 Shell at 3pm', 4500, '', 'Shell at 3pm'],
+    ['expense 45 Shell 10% off', 4500, '', 'Shell 10% off'],
+    ['expense $45 Marathon 3 tarps', 4500, '', 'Marathon 3 tarps'],
+  ];
+  for (const [line, cents, day, words] of recorded) assert.deepEqual(expenseEntry(line, today), { cents, day, words }, line);
+  // The chosen number leaves the description whole, without its dollar sign, suffix or hyphen; the vendor is the name.
+  assert.equal(withoutAmount('2 sheets Decker 64USD', '64'), '2 sheets Decker'); assert.equal(vendorIn('2 sheets Decker'), 'Decker');
+  assert.equal(withoutAmount('3 tarps at Marathon $45ea', '$45'), '3 tarps at Marathon');
+  assert.equal(withoutAmount('3 tarps at Marathon-45', '45'), '3 tarps at Marathon');
+  assert.equal(withoutAmount('345 tarps 45', '45'), '345 tarps', 'the 45 inside 345 is not the number he chose');
+  // A name with a number in it keeps its number (it was cut to '-Eleven coffee', 'Lumber', 'M', 'WD-').
+  for (const [words, vendor] of [['7-Eleven coffee', '7-Eleven'], ['84 Lumber', '84 Lumber'], ['3M tape', '3M'], ['WD-40', 'WD-40'], ['Phillips 66 gas', 'Phillips 66']]) assert.equal(vendorIn(words), vendor, words);
+  // On the intake route: the four lines from the review are asked, nothing is booked; his answers book the price to the vendor.
+  const { email, entries } = await world(t);
+  const questions = [];
+  for (const [n, [line, [count, price]]] of asked.slice(0, 4).entries()) {
+    const question = await email(line, { subject: `g${n}` });
+    assert.equal(question.outcome, 'books-question', line);
+    assert.ok(question.mail[0].subject.endsWith(`Which amount did you pay: ${count} or ${price}?`), line);
+    questions.push(question);
+  }
+  assert.deepEqual(await entries(), [], 'no count is booked');
+  await email('45', { subject: `Re: ${questions[0].mail[0].subject}` });
+  await email('64', { subject: `Re: ${questions[2].mail[0].subject}` });
+  assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[4500, 'Marathon'], [6400, 'Decker']]);
+});
