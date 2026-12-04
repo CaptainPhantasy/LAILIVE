@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createServiceRunner, SERVICE_IDS, SERVICES, groundService, serviceMenu } from '../lib/darla-services.js';
 import { requestInstructions, requestSchema } from '../lib/owner-email-intake.js';
+import { createInvoiceHandler, ensureInvoiceSchema } from '../lib/invoices.js';
 
 const env = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' };
 const fixed = Date.parse('2026-12-03T15:00:00Z');
@@ -255,5 +256,74 @@ test('readiness email lane: a missing detail is named, a bare address works, one
     assert.match(stacked.message, /Marian Okafor already has a follow-up plan \(1 approved and due to send, 1 waiting for your approval\)/);
     assert.equal(drafted, false);
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_followup_steps')).rows[0].n, 2);
+  } finally { await pg.close(); }
+});
+
+test('a payment reminder by email sends him the unpaid invoice\'s own reminder page, never the customer', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  await pg.query("CREATE TABLE legacy_owner_documents (id uuid PRIMARY KEY, call_id text NOT NULL, kind text NOT NULL, title text NOT NULL, content text NOT NULL, recipient text NOT NULL DEFAULT '', status text NOT NULL DEFAULT 'draft', version integer NOT NULL DEFAULT 1, notified_to text[] NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(), delivered_at timestamptz, reference text, fields jsonb)");
+  await ensureInvoiceSchema(db);
+  const tom = 'aaaaaaaa-1111-4222-8333-444444444444', paid = 'bbbbbbbb-1111-4222-8333-444444444444';
+  await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status,reference,fields) VALUES ($1::uuid,'c1','invoice','Invoice INV-007','Gutters.','tom@example.com','sent','INV-007','{"client":{"name":"Tom Becker"}}'::jsonb), ($2::uuid,'c2','invoice','Invoice INV-006','Drain.','tom@example.com','sent','INV-006','{"client":{"name":"Tom Becker"}}'::jsonb)`, [tom, paid]);
+  await pg.query("INSERT INTO legacy_invoices(document,amount_cents,due_date,status) VALUES ($1::uuid,12000,'2026-12-04','open'), ($2::uuid,9000,'2026-11-01','paid')", [tom, paid]);
+  try {
+    const { run, sent } = runnerFor(db, { reminder: { customer_name: 'Tom Becker' } });
+    const result = await run('reminder', 'remind Tom Becker his invoice is due friday');
+    assert.equal(result.ok, true, result.message);
+    assert.ok(sent.length > 0 && sent.every(message => !/tom@example\.com/.test(String(message.to))), 'nothing goes to the customer');
+    const owner = sent[0];
+    assert.match(owner.subject, /Payment reminder ready: Tom Becker/);
+    assert.match(owner.body, /Invoice INV-007 \(\$120\.00, due 2026-12-04, to tom@example\.com\)/);
+    assert.doesNotMatch(owner.body, /INV-006/, 'a paid invoice is not offered');
+    // The link opens the invoice's own reminder page, where he reads and sends the text.
+    const link = /https:\/\/legacyai\.space\/api\/frontdesk\/invoices\?token=\S+/.exec(owner.body)[0];
+    const invoices = createInvoiceHandler({ getDb: () => db, mail: async () => true, env });
+    const page = await (await invoices(new Request(link))).text();
+    assert.match(page, /Remind Invoice INV-007/);
+    // An invoice number works too; a customer with nothing unpaid is told so.
+    const { run: byNumber, sent: numberSent } = runnerFor(db, { reminder: { invoice: 'INV-007' } });
+    assert.equal((await byNumber('reminder', 'send a reminder on INV-007')).ok, true);
+    assert.match(numberSent[0].body, /INV-007/);
+    const { run: nobody } = runnerFor(db, { reminder: { customer_name: 'Ann Lee' } });
+    assert.match((await nobody('reminder', 'remind Ann Lee about her invoice')).message, /I found no unpaid invoice for Ann Lee/);
+  } finally { await pg.close(); }
+});
+
+test('a booking by email checks the calendar and sends him a Book Online link to confirm; nothing is booked from the email', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
+  // Thursday 2026-12-03 at 14:00 Indiana time; Tuesday the 8th at 2 PM is 19:00 UTC.
+  const tuesday2 = Date.parse('2026-12-08T19:00:00Z');
+  const slots = [Date.parse('2026-12-08T17:00:00Z'), tuesday2, Date.parse('2026-12-09T18:00:00Z')].map(at => ({ start: new Date(at).toISOString(), label: new Date(at).toLocaleString('en-US', { timeZone: 'America/Indianapolis', weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }));
+  const reserved = [];
+  const engine = (open) => ({ configured: true, availability: async () => ({ available: true, slots: open }), reserve: async args => { reserved.push(args); return { booked: true }; } });
+  try {
+    const { run, sent } = runnerFor(db, { booking: { customer_name: 'Carol Henderson', customer_email: 'carol@example.com', when: '2026-12-08T14:00', need: 'site walkthrough' } }, { booking: engine(slots), now: () => Date.parse('2026-12-03T19:00:00Z') });
+    const result = await run('booking', 'book Carol Henderson (carol@example.com) for a site walkthrough tuesday at 2');
+    assert.equal(result.ok, true, result.message);
+    assert.equal(reserved.length, 0, 'nothing is put on the calendar from the email');
+    assert.ok(sent.every(message => !/carol@example\.com/.test(String(message.to))), 'nothing goes to the customer');
+    assert.match(sent[0].subject, /Booking ready to confirm: Carol Henderson/);
+    assert.match(sent[0].body, /Tuesday, December 8 at 2:00 PM is open/);
+    const link = new URL(/https:\/\/legacyai\.space\/book\/\?\S+/.exec(sent[0].body)[0]);
+    assert.equal(link.searchParams.get('slot'), new Date(tuesday2).toISOString());
+    assert.equal(link.searchParams.get('name'), 'Carol Henderson');
+    assert.equal(link.searchParams.get('email'), 'carol@example.com');
+    assert.equal(link.searchParams.get('need'), 'site walkthrough');
+
+    // A time that is taken offers the nearest open ones.
+    const { run: taken, sent: takenSent } = runnerFor(db, { booking: { customer_name: 'Carol Henderson', when: '2026-12-08T14:00' } }, { booking: engine(slots.filter(slot => Date.parse(slot.start) !== tuesday2)), now: () => Date.parse('2026-12-03T19:00:00Z') });
+    assert.equal((await taken('booking', 'book Carol Henderson tuesday at 2')).ok, true);
+    assert.match(takenSent[0].body, /Tuesday, December 8 at 2:00 PM is not open on the calendar\. The nearest open times/);
+    assert.match(takenSent[0].body, /add their email address/);
+    assert.equal((takenSent[0].body.match(/\/book\/\?/g) || []).length, 2);
+
+    // No calendar connected: a plain answer, nothing sent.
+    const { run: off, sent: offSent } = runnerFor(db, { booking: { customer_name: 'Carol Henderson', when: '2026-12-08T14:00' } }, { booking: { configured: false }, now: () => Date.parse('2026-12-03T19:00:00Z') });
+    assert.match((await off('booking', 'book Carol Henderson tuesday at 2')).message, /Online booking is not connected/);
+    assert.equal(offSent.length, 0);
+    // A past time is refused.
+    const { run: past } = runnerFor(db, { booking: { customer_name: 'Carol Henderson', when: '2026-12-01T14:00' } }, { booking: engine(slots), now: () => Date.parse('2026-12-03T19:00:00Z') });
+    assert.match((await past('booking', 'book Carol Henderson for Carol Henderson')).message, /has already passed/);
   } finally { await pg.close(); }
 });

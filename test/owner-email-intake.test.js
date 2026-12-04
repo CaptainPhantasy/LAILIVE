@@ -324,7 +324,7 @@ test('an owner email asking for a service runs that service; a stranger asking f
   } finally { await pg.close(); }
 });
 
-test('the same service email delivered twice runs once; reminders and bookings get a plain answer', async () => {
+test('the same service email delivered twice runs once; a booking with no service named goes to booking', async () => {
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   const mail = async value => { sent.push(value); };
   const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
@@ -332,7 +332,6 @@ test('the same service email delivered twice runs once; reminders and bookings g
   const messages = [
     { uid: 41, from: { address: OWNER }, subject: 'Review for Mark', messageId: '<twice@mail.gmail.com>', date: now, source: signed(OWNER), text: 'Ask Mark Rivera (mark@example.org) for a review.' },
     { uid: 42, from: { address: OWNER }, subject: 'Review for Mark', messageId: '<twice@mail.gmail.com>', date: now, source: signed(OWNER), text: 'Ask Mark Rivera (mark@example.org) for a review.' },
-    { uid: 43, from: { address: OWNER }, subject: 'Remind Tom', messageId: '<remind@mail.gmail.com>', date: now, source: signed(OWNER), text: 'remind Tom Becker his invoice is due friday' },
     { uid: 44, from: { address: OWNER }, subject: 'Carol walkthrough', messageId: '<book@mail.gmail.com>', date: now, source: signed(OWNER), text: 'book Carol Henderson for a site walkthrough tuesday at 2' },
   ];
   const box = mailbox(messages);
@@ -342,10 +341,9 @@ test('the same service email delivered twice runs once; reminders and bookings g
   const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, services, log: () => {} });
   try {
     const result = await (await intake(hook())).json();
-    assert.deepEqual(ran, ['review_request'], 'the repeated email does not run the service again');
+    assert.equal(ran.filter(id => id === 'review_request').length, 1, 'the repeated email does not run the service again');
+    assert.ok(ran.includes('booking'), 'a booking ask with no service named goes to the booking service');
     assert.ok(result.outcomes.includes('service-review_request-repeat'));
-    assert.ok(sent.some(m => /can't do that by email yet: Remind Tom/.test(m.subject) && /can't send a customer a reminder by email yet/.test(m.body)));
-    assert.ok(sent.some(m => /can't do that by email yet: Carol walkthrough/.test(m.subject) && /can't book an appointment for a customer by email yet/.test(m.body)));
   } finally { await pg.close(); }
 });
 

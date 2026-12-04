@@ -10,7 +10,8 @@
   const today = new Date().toLocaleDateString('en-CA', { timeZone: ZONE });
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 
-  const state = { from: today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false, phone: '' };
+  let wanted = (() => { const value = new URLSearchParams(location.search).get('slot') || ''; return Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : ''; })();
+  const state = { from: wanted && dayKey(wanted) > today ? dayKey(wanted) : today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false, phone: '' };
   const main = document.querySelector('main');
 
   const closedText = () => state.phone ? `Online booking is not open right now. Call ${state.phone}, or leave a message and we will get back to you.` : 'Online booking is not open right now. Leave a message and we will get back to you.';
@@ -80,6 +81,13 @@
     const first = state.slots[0];
     state.day = first ? dayKey(first.start) : state.from;
     state.slot = null;
+    // A link the owner got from Darla picks its time when it is still open.
+    if (wanted) {
+      const match = state.slots.find(slot => slot.start === wanted);
+      if (match) { state.day = dayKey(match.start); state.slot = match; }
+      else showError('That time has just been taken. Choose another one.');
+      wanted = '';
+    }
     renderDays(); renderSlots(); setChosen();
     if (body.error) { $('empty').hidden = false; $('empty').textContent = body.error; }
     main.setAttribute('aria-busy', 'false');
@@ -89,6 +97,9 @@
   $('next').addEventListener('click', () => { state.from = addDays(state.from, 7); load(); });
 
   const field = id => $(id).value.trim();
+  // Details a Darla booking link carries in, for the owner to check and confirm.
+  const params = new URLSearchParams(location.search);
+  for (const id of ['name', 'email', 'phone', 'need']) { const value = (params.get(id) || '').slice(0, id === 'need' ? 500 : id === 'email' ? 254 : 120); if (value) $(id).value = value; }
   $('form').addEventListener('submit', event => {
     event.preventDefault();
     if (!state.slot) return;
