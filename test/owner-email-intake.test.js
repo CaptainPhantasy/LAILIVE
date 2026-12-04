@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
-import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest, sendRequested } from '../lib/owner-email-intake.js';
+import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest, sendRequested, approvalDecision } from '../lib/owner-email-intake.js';
 import { cleanReplyBody } from '../lib/owner-reply.js';
 import { canSendDraft } from '../lib/owner-documents.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
@@ -101,12 +101,12 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     // A reply that is neither an approval nor an edit gets a plain answer, not edit-grammar jargon.
     messages.push({ uid: 13, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a5@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Hmm, not sure about this one' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
-    assert.equal(sent.at(-1).body, 'I did not send it and did not change it. Reply APPROVE to send it, or tell me what to change.');
+    assert.equal(sent.at(-1).body, 'I did not send it and did not change it. Reply APPROVE to email it to pat@rivera.test, or tell me what to change.');
     assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
     // A reply naming another kind of document ("Send an invoice" on a quote) is not an approval of the quote.
     messages.push({ uid: 16, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a8@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Send an invoice' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['kind-mismatch']);
-    assert.match(sent.at(-1).body, /^This draft is a quote .*, not an invoice\. I did not send it or change it\. Reply APPROVE to send the quote, or email me a new request for the invoice\.$/);
+    assert.match(sent.at(-1).body, /^This draft is a quote .*, not an invoice, so I did not send or change it\. Reply APPROVE to email it to pat@rivera\.test, or email me a new request for the invoice\.$/);
     assert.ok(!sent.some(m => m.to === 'pat@rivera.test'));
     assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
     // Approving a revision that is no longer current is refused.
@@ -853,10 +853,13 @@ test('"Good, send it", phone footers and a send request written in one sentence 
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
 });
 
-// Readiness at 269c6f0: any "Get <app> for <platform>" footer is a sign-off.
-test('a "Get <app> for <platform>" footer under an approval still approves', () => {
-  for (const yes of ['Approve\nGet Outlook for Android', 'Yes\nGet Yahoo Mail for iPhone', 'Approve\nGet BlueMail for Android<https://bluemail.me>'])
+// Readiness at 269c6f0: "Get <app> for <platform>" footers. Strict gate (orchestrator, 2026-12-04): only
+// Outlook's exact "Get Outlook for iOS/Android/Mac" is a footer; any other "Get ..." line holds.
+test('only the exact "Get Outlook for ..." footer under an approval still approves', () => {
+  for (const yes of ['Approve\nGet Outlook for Android', 'Approve\nGet Outlook for Mac', 'Approve\nGet Outlook for iOS<https://aka.ms/o0ukef>'])
     assert.equal(isApproval(yes), true, yes);
+  for (const held of ['Yes\nGet Yahoo Mail for iPhone', 'Approve\nGet BlueMail for Android<https://bluemail.me>'])
+    assert.equal(isApproval(held), false, held);
   assert.equal(isApproval('Approve\nGet the total fixed for iOS users first'), false);
 });
 
@@ -968,7 +971,7 @@ test('a second person or a repeat of the document\'s own line outside the send h
 test('a send on request is one plain send sentence and nothing else; any other text holds it', () => {
   const invoice = { kind: 'invoice', title: 'Website setup', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
   const quote = { ...invoice, kind: 'quote' };
-  for (const sends of ['Send it to jane@example.test.', 'Send the invoice to jane@example.test now.', 'Darla, please send it to jane@example.test, thanks.\nDoug', 'Email it out to jane@example.test asap!\nSent from my iPhone', 'Just send this to jane@example.test', 'Ok, send the document to jane@example.test right now.', 'Send it to jane@example.test.\nOn Tue, Dec 2, 2026 at 9:14 AM Jane Doe <jane@example.test> wrote:\n> Please send the report too'])
+  for (const sends of ['Send it to jane@example.test.', 'Hi Darla, send it to jane@example.test.', 'Send the invoice to jane@example.test now.', 'Darla, please send it to jane@example.test, thanks.\nDoug', 'Email it out to jane@example.test asap!\nSent from my iPhone', 'Just send this to jane@example.test', 'Ok, send the document to jane@example.test right now.', 'Send it to jane@example.test.\nOn Tue, Dec 2, 2026 at 9:14 AM Jane Doe <jane@example.test> wrote:\n> Please send the report too'])
     assert.equal(sendRequested(sends, 'jane@example.test', invoice), true, sends);
   assert.equal(sendRequested('Send the estimate to jane@example.test.', 'jane@example.test', quote), true);
   for (const held of [
@@ -984,7 +987,6 @@ test('a send on request is one plain send sentence and nothing else; any other t
     'Send it to jane@example.test\nGet confirmation for Mac',
     'Send it to jane@example.test\nSent from my phone, make it 450',
     'Send it to jane@example.test\nSent via my phone to Pat',
-    'Hi Darla, send it to jane@example.test.',
     'Send it to jane@example.test if she pays.',
     'Send it to jane@example.test tomorrow.',
     'Do not send it to jane@example.test.',
@@ -1011,4 +1013,111 @@ test('a second person beside "send the invoice to ...", or a question opening wi
   for (const held of ['Invoice Jane Doe at Are You Ready Fitness $500 for website setup. Are you ready for the invoice. Send it to jane@example.test.', 'Are you ready for the invoice. Send it to jane@example.test.'])
     assert.equal(sendRequested(held, 'jane@example.test', ready), false, held);
   assert.equal(sendRequested('Send the invoice to jane@example.test.', 'jane@example.test', ready), true);
+});
+
+// Strict gate (orchestrator, 2026-12-04, branch es-ready/pr56-strict-gate). Every synthetic case the email
+// lane ran against PR 56 (findings/pr56.md rounds PR56-1 to PR56-22, the adversarial and 15-case sets),
+// with the fixed reading it was run with. Each case is asserted in its own direction: the replies listed
+// as approvals approve, every other reply holds, and every new request holds (each one carries the
+// document's facts, so none is one plain send sentence).
+test('every email-lane case from the PR 56 rounds approves or holds exactly as the strict gate says', async () => {
+  const cases = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./fixtures/owner-email-gate-cases.json', import.meta.url), 'utf8'));
+  assert.equal(cases.length, 410);
+  for (const item of cases) {
+    if (item.type === 'reply') assert.equal(isApproval(item.text, item.kind ?? undefined), item.approve, `${item.id}: ${item.text}`);
+    else assert.equal(sendRequested(item.text, item.recipient, { kind: item.kind, fields: { client: { name: item.name ?? undefined } } }, { subject: item.subject }), item.send, `${item.id}: ${item.text}`);
+  }
+  assert.equal(cases.filter(item => item.approve).length, 56);
+  assert.equal(cases.filter(item => item.send).length, 0);
+  for (const id of ['QA4', 'QA12', 'QA14', 'QA1', 'QA6', 'QA7', 'QA8', 'TA9'])
+    for (const item of cases.filter(entry => entry.id === id || entry.id === `${id}r`)) assert.ok(!item.approve && !item.send, `${item.id} is a recorded false send and must hold`);
+});
+
+test('strict gate: anything he writes below or between quoted history holds an approval and a send', () => {
+  const N = ' ';
+  const quote = `On Thu, Dec 3, 2026 at 5:45${N}PM Darla at Legacy AI <darla@legacyai.space>\nwrote:\n> Your invoice was saved.\n> Reply APPROVE to email it`;
+  for (const held of [
+    `Yes\n\n${quote}\nActually change the total to 450 first`, // PR56-21
+    `Yes\n\n${quote}\n\nAnd drain inspection`,
+    `Approve\n> Reply APPROVE to email it\nbut make it 450`, // QA13
+    `Approve\n\n> Your invoice was saved.\nwait\n> Reply APPROVE to email it`,
+    `\n\n${quote}\nYes`, // bottom-posted approval: his words are below the quote
+  ]) {
+    assert.equal(isApproval(held, 'invoice'), false, held);
+    assert.equal(approvalDecision(held, 'invoice').belowQuote, true, held);
+  }
+  for (const yes of [`APPROVE\r\n\r\nOn Fri, Nov 20, 2026 at 12:04${N}PM Darla <darla@example.test> wrote:\r\n\r\n> Your quote Q-002 is ready.\r\n`, `APPROVE\r\n\r\n${quote.replace(/\n/g, '\r\n')}\r\n\r\n`, `Yes\n\n${quote}\n>\n>> older\n\n`])
+    assert.equal(isApproval(yes, 'quote'), true, yes);
+  const facts = { kind: 'invoice', fields: { client: { name: 'Jane Doe' } } };
+  assert.equal(sendRequested(`Send it to jane@example.test.\n\n${quote}\nmake it 450 first`, 'jane@example.test', facts), false);
+  assert.equal(sendRequested(`Send it to jane@example.test.\n\n${quote}`, 'jane@example.test', facts), true);
+  // A forwarded or "Original Message" block carries the old email below it by design.
+  assert.equal(isApproval('Approve\n-----Original Message-----\nFrom: Darla\nSent: Thursday\nYour invoice was saved.', 'invoice'), true);
+  // A "From:" line on its own is his words, not a header block.
+  assert.equal(isApproval('Yes\nFrom: Jane, she wants it at 450', 'invoice'), false);
+});
+
+test('strict gate: approval is an exact entry of the fixed list once greeting, courtesy, sign-off, name and known footers are off', () => {
+  for (const yes of ['Approve', 'APPROVE!', 'Hi Darla, approved, thanks', 'Darla: yes', 'Ok, send it', 'Thanks. Go ahead and send it to the customer.', 'Approve\nThanks,\nDoug', 'Yes\nBest regards,\nDouglas Talley\nLegacy AI\n(812) 412-3454\nSent from my iPhone',
+    'Send it\nSent from my iPhone 15 Pro Max', 'Approve\nSent via Superhuman', 'Approve\nSent via Verizon', 'Approve\nSent from Outlook for iOS', 'Approve\nGet Outlook for Android <https://aka.ms/AAb9ysg>', 'Yes\nSent from Yahoo Mail for Android'])
+    assert.equal(isApproval(yes, 'invoice'), true, yes);
+  for (const held of ['Ok send it to the new address', 'yes, but 450', 'Approve\nSent from my phone with the old price', 'Approve\nSent from my iPhone. Change the total to 450', 'Approve\nSent via my phone to Pat', 'Approve\nSent from Gmail',
+    'Approve\nSent from my Tablet at the office', 'Approve\nGet Outlook for Windows', 'Yes\nLegacy AI pricing is wrong', 'Yes\n812-555-0100', 'Yes\nbilling@legacyai.space', 'Approve.\nAlso cc Pat', 'Approve it at 450', 'no', 'Not yet', 'Approve?', 'Yes please hold', 'Thanks', 'ok.', 'Darla'])
+    assert.equal(isApproval(held, 'invoice'), held === 'ok.', held);
+  // A greeting or courtesy word is taken off only when punctuation follows it; the remainder must still be listed.
+  assert.equal(isApproval('Great send it', 'invoice'), false);
+  assert.equal(isApproval('Great, send it', 'invoice'), true);
+});
+
+test('strict gate: an approval naming another kind of document holds and says which document he has', () => {
+  assert.deepEqual(approvalDecision('Send the quote', 'invoice'), { approved: false, namedKind: 'quote' });
+  assert.deepEqual(approvalDecision('Approve the invoice', 'quote'), { approved: false, namedKind: 'invoice' });
+  assert.deepEqual(approvalDecision('Send an invoice', 'quote'), { approved: false, namedKind: 'invoice' });
+  assert.equal(isApproval('Send an invoice', 'invoice'), false, '"send an invoice" may mean a new one');
+  assert.equal(isApproval('Approve the estimate', 'quote'), true);
+  assert.equal(isApproval('Send the bill', 'invoice'), true);
+  assert.equal(isApproval('Send the document', 'letter'), true);
+  assert.equal(isApproval('Send the report', 'field_report'), true);
+});
+
+test('strict gate: a direct send is one plain send sentence naming this kind and this customer, and nothing else', () => {
+  const invoice = { kind: 'invoice', fields: { client: { name: 'Jane Doe' } } };
+  const quote = { kind: 'quote', fields: { client: { name: 'Jane Doe' } } };
+  const to = 'jane@example.test';
+  // The address must be in what he wrote: "Send it." alone names nobody.
+  for (const bare of ['send it', 'Send it.', 'Email this to Jane Doe right now.']) assert.equal(sendRequested(bare, to, invoice), false, bare);
+  for (const sends of ['Send it to jane@example.test.', 'Please send it to jane@example.test now', 'Just email the invoice out to jane@example.test today!', 'Send the document off to jane@example.test asap', 'Hey Darla! Send it to jane@example.test'])
+    for (const subject of ['', 'Invoice', 'Re: invoice', '(no subject)'])
+      assert.equal(sendRequested(sends, to, invoice, { subject }), true, `${subject} | ${sends}`);
+  assert.equal(sendRequested('Send the estimate to jane@example.test', to, quote), true);
+  for (const held of ['Send the quote to jane@example.test', 'Send the invoice to jane@example.test', 'Send it to jane@example.test and pat@example.test', 'Send it to pat@example.test', 'Send it to jane@example.test tomorrow', 'Send it over to jane@example.test',
+    'Send it to jane@example.test.\nMake it 450.', 'Send it to jane@example.test. Thanks for waiting', 'Forward it to jane@example.test', 'Send it to jane@example.test please', 'please, send it to jane@example.test', 'Send it to her at jane@example.test'])
+    assert.equal(sendRequested(held, to, held.includes('quote') || held.includes('invoice') ? (held.includes('quote') ? invoice : quote) : invoice), false, held);
+  // The subject is his words too unless it is empty or only the kind.
+  for (const subject of ['Invoice Jane Doe $500 website setup', 'hold till monday', 'Re: Invoice for Jane'])
+    assert.equal(sendRequested('Send it to jane@example.test.', to, invoice, { subject }), false, subject);
+});
+
+test('strict gate through the intake: "Yes" with a correction typed below the quoted review email sends nothing and says what to reply (PR56-21)', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 31, from: { address: OWNER }, subject: 'Invoice', messageId: '<b1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe $500 for website setup. Send it to jane@doe.test' }];
+  const box = mailbox(messages);
+  const reading = { kind: 'invoice', title: 'Website setup', content: 'Website setup.', recipient: 'jane@doe.test', items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Jane Doe' } } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], 'a request with its facts in it is held for APPROVE');
+    assert.ok(sent.some(m => m.subject === 'Not sent yet: Website setup' && /Reply APPROVE to the review email to email it to jane@doe\.test\.$/.test(m.body)));
+    const doc = (await pg.query('SELECT id,version FROM legacy_owner_documents')).rows[0];
+    const subject = `Re: Draft for approval: Website setup [Draft ${doc.id.slice(0, 8)} v${doc.version}]`;
+    const quote = 'On Thu, Dec 3, 2026 at 5:45 PM Darla <darla@legacyai.space> wrote:\n> Your invoice was saved.\n> Reply APPROVE to email it to jane@doe.test';
+    messages.push({ uid: 32, from: { address: OWNER }, subject, messageId: '<b2@g>', date: new Date().toISOString(), source: signed(OWNER), text: `Yes\n\n${quote}\nActually change the total to 450 first` });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['held-below-quote']);
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 0, 'nothing reached the customer');
+    assert.equal(sent.at(-1).body, 'I did not send or change it because you wrote below the quoted email. Reply APPROVE to email it to jane@doe.test, or write your changes above the quoted text.');
+    messages.push({ uid: 33, from: { address: OWNER }, subject, messageId: '<b3@g>', date: new Date().toISOString(), source: signed(OWNER), text: `Approve\n\n${quote}\n` });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved']);
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
+  } finally { await pg.close(); }
 });
