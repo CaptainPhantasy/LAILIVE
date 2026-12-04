@@ -105,7 +105,8 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
     // A reply naming another kind of document ("Send an invoice" on a quote) is not an approval of the quote.
     messages.push({ uid: 16, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a8@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Send an invoice' });
-    assert.notDeepEqual((await (await intake(hook())).json()).outcomes, ['approved']);
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['kind-mismatch']);
+    assert.match(sent.at(-1).body, /^This draft is a quote .*, not an invoice\. I did not send it or change it\. Reply APPROVE to send the quote, or email me a new request for the invoice\.$/);
     assert.ok(!sent.some(m => m.to === 'pat@rivera.test'));
     assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
     // Approving a revision that is no longer current is refused.
@@ -839,8 +840,9 @@ test('"Good, send it", phone footers and a send request written in one sentence 
   for (const no of ['Good', 'Fine', 'Good but change it', 'Approve\nSent from my phone, make it 450', 'Approve\nSent via my phone to Pat'])
     assert.equal(isApproval(no), false, no);
   const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
-  for (const yes of ['Send an invoice to jane@example.test for $500 for website setup. Customer is Jane Doe.', 'Send an invoice to Jane Doe at jane@example.test for $500 for website setup.', 'Send a $500 invoice for website setup to Jane Doe at jane@example.test.', 'Send this invoice to jane@example.test for Jane Doe, $500 for website setup.', 'Email an invoice to jane@example.test: Jane Doe, $500, website setup.', 'Invoice Jane Doe $500 for website setup. Send invoice to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test - thanks', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test, please and thank you.', 'Invoice Jane Doe $500 for website setup. Send it to Jane Doe <jane@example.test>.', 'Invoice Jane Doe $500 for website setup. Send it to Jane Doe - jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it right to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it on to jane@example.test.', 'Send it to jane@example.test - Invoice Jane Doe $500 for website setup.'])
-    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  // Readiness decision after d6aa18b: a send written with its facts in the same sentence waits for APPROVE (the safe direction).
+  for (const held of ['Send an invoice to jane@example.test for $500 for website setup. Customer is Jane Doe.', 'Send a $500 invoice for website setup to Jane Doe at jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to Jane Doe - jane@example.test.', 'Send it to jane@example.test - Invoice Jane Doe $500 for website setup.'])
+    assert.equal(sendRequested(held, 'jane@example.test', facts), false, held);
   for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test, right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test is that right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test as discussed', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test with the usual note', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test today', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test on my go', 'Send an invoice to jane@example.test for $600 for website setup.'])
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
 });
@@ -873,4 +875,14 @@ test('"Ok to send it" and its forms approve; a negated or questioned one does no
     assert.equal(isApproval(yes, 'invoice'), true, yes);
   for (const no of ['Not ok to send', 'Is it ok to send', 'Ok to send a quote'])
     assert.equal(isApproval(no, 'invoice'), false, no);
+});
+
+// Readiness after d6aa18b (PR56-11/12): two documents, a second recipient or another kind of document holds a direct send.
+test('a send that names a second document, a second recipient or another kind of document is held', () => {
+  const facts = { kind: 'invoice', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const no of ['Send the Jane Doe invoice to her and the quote to him at jane@example.test for website setup 500', 'Invoice Jane Doe $500 for website setup. Send the quote to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to her and him. Her email is jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test and a quote for 500', 'Invoice Jane Doe $500 for website setup. Send it to her. Send it to jane@example.test.'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Send the invoice to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  assert.equal(sendRequested('Quote Jane Doe $500 for website setup. Send the estimate to jane@example.test.', 'jane@example.test', { ...facts, kind: 'quote' }), true);
 });
