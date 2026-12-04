@@ -205,6 +205,10 @@ test('Legacy AI\'s own chat answers from its public site; a client\'s chat never
   await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
   await pg.query("INSERT INTO legacy_tenants(slug, config) VALUES ('legacy-ai', '{}'::jsonb), ('simple-man', $1::jsonb)", [JSON.stringify(config)]);
   try {
+    // A client with trade settings but no company record is not yet set up:
+    // its chat does not speak at all, rather than as Legacy AI.
+    await assert.rejects(companyFacts({ getDb: () => db, env: { TENANT_SLUG: 'simple-man' } }), /company record is missing/);
+    await pg.query(`UPDATE legacy_tenants SET platform='{"company":{"name":"Simple Man Plumbing","domain":"simplemanplumbing.com"}}'::jsonb WHERE slug='simple-man'`);
     const own = await companyFacts({ getDb: () => db, env: {} });
     assert.equal(own.name, 'Legacy AI');
     assert.equal(own.offerings.length, 54);
