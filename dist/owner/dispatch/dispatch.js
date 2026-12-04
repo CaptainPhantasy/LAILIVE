@@ -61,7 +61,10 @@ function renderDetail(open = false) {
   const needs = el('div', undefined, 'tags');
   if (job.needs.length) for (const need of job.needs) needs.append(el('span', need, 'tag')); else needs.append(el('span', 'Nothing special needed', 'muted'));
   const needsNote = el('p', job.needs.length ? (job.needsListed ? 'Needs, as you listed them.' : 'Needs, read from the job\'s wording.') : '', 'muted');
-  pane.append(el('p', job.assigned ? `Assigned to ${job.assigned.name}` : job.assignedAs ? `Assigned to ${job.assignedAs}` : 'Needs someone', 'kicker'), title, facts, needs, needsNote);
+  // What the owner told Darla by email about this job that was not an instruction. Only the owner sees it.
+  const notes = el('div', undefined, 'owner-notes');
+  if (job.ownerNotes && job.ownerNotes.length) { notes.append(el('p', 'Your notes by email', 'kicker')); for (const note of job.ownerNotes) notes.append(el('p', note, 'muted')); }
+  pane.append(el('p', job.assigned ? `Assigned to ${job.assigned.name}` : job.assignedAs ? `Assigned to ${job.assignedAs}` : 'Needs someone', 'kicker'), title, facts, needs, needsNote, notes);
 
   // The owner's corrections: where it is, what it needs, how long it takes.
   const editor = el('details', undefined, 'editor'); const summary = el('summary', 'Change what this job needs');

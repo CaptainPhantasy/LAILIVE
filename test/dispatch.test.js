@@ -258,7 +258,7 @@ test('the owner decides by email to Darla: yes, a name, or a plain line', async 
     assert.equal(fresh.outcome, 'dispatched'); assert.match(fresh.body, /^Sam Ortiz has JOB-63\./);
     assert.match((await read('change', 'assign JOB-63 to Pat Lowe')).body, /^Pat Lowe has JOB-63 \(it was Sam Ortiz's\)\./);
     // Unclear or impossible: asked back, nothing changed.
-    assert.match((await read('Re: [Dispatch JOB-62]', 'hmm not sure, wait')).body, /I could not tell who to send for JOB-62/);
+    assert.match((await read('Re: [Dispatch JOB-62]', 'hmm not sure, wait')).body, /^I didn't change anything\. To move it, reply with just the name; to cancel, reply undo\. Alex Rivers still has JOB-62, /);
     assert.match((await read('x', 'send Chris to JOB-63')).body, /Nobody active on your crew is called "Chris"/);
     assert.equal(await read('x', 'send Sam to JOB-999'), null, 'a job that does not exist is not taken for a dispatch line');
   } finally { await w.close(); }
@@ -591,7 +591,7 @@ test('a reply to an Assigned notice that corrects the choice moves the job; only
     assert.equal(count('alex@crew.test', 'New job'), 3); assert.equal(count('alex@crew.test', 'No longer yours'), 3);
     // Unclear: asked back, nothing changed.
     const unclear = await say('Hmm, actually let me think about Tuesday');
-    assert.equal(unclear.outcome, 'dispatch-question'); assert.match(unclear.body, /I could not tell who to send for JOB-K1/); assert.equal(await has(), 'José Peña');
+    assert.equal(unclear.outcome, 'dispatch-question'); assert.match(unclear.body, /^I didn't change anything\. To move it, reply with just the name; to cancel, reply undo\. José Peña still has JOB-K1\./); assert.equal(await has(), 'José Peña');
     // A thank-you and nothing else: silent.
     for (const text of ['Great, thanks!', 'Ok, thanks', 'Thanks Darla!', 'Perfect.']) assert.equal((await say(text))?.silent, true, text);
     assert.equal(await has(), 'José Peña');
@@ -637,6 +637,112 @@ test('an accent typed as a separate mark is the same name', async () => {
     assert.equal((await w.dispatcher.fromOwnerEmail({ subject: 'x', text: `assign JOB-M2 to ${decomposed}` })).outcome, 'dispatched'); assert.equal(await has('JOB-M2'), 'José Peña');
     await w.dispatcher.assign('JOB-M3', 'Alex Rivers');
     assert.equal((await w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-M3 [Dispatch JOB-M3]', text: `No, ${decomposed}` })).outcome, 'dispatched'); assert.equal(await has('JOB-M3'), 'José Peña');
+  } finally { await w.close(); }
+});
+
+// ---- stage 4, round 4: act only on a whole reply that is one of a few exact forms ---------------------
+
+const SAID_NOTHING_CHANGED = "I didn't change anything. To move it, reply with just the name; to cancel, reply undo.";
+
+test('a sentence that only mentions a crew member changes nothing', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'Sam Lee', email: 'samlee@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-Q1', customer_name: 'Rosa Alvarez', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const asked = `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-Q1')).subject}`;
+    const state = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-Q1'`)).rows[0].assigned_to;
+    const crewMail = () => w.sent.filter(message => /@crew\.test$/.test(message.to)).length;
+    const sentences = ["Don't send Sam Lee, he is on vacation that week.", 'Hold off on Alex until I call the customer.', 'Is Sam Ortiz free that morning?', "Don't send Alex to this one, he is on vacation.", 'Anyone but José.', 'Sam Lee is out sick that day.', 'What time is that one again'];
+    // As replies to Darla's question: nobody is sent.
+    for (const text of sentences) {
+      const answer = await w.dispatcher.fromOwnerEmail({ subject: asked, text });
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await state(), '', text); assert.equal(crewMail(), 0, text);
+      assert.match(answer.body, /^I didn't change anything\. Nobody has JOB-Q1 yet\. To send someone, reply with just the name/, text);
+      assert.match(answer.subject, /^Not assigned yet: JOB-Q1 \[Dispatch JOB-Q1/, text);
+    }
+    // As replies to the Assigned notice: the job stays where it is and nobody is stood down.
+    await w.dispatcher.assign('JOB-Q1', 'Sam Lee');
+    const before = crewMail();
+    for (const text of sentences) {
+      const answer = await w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-Q1 [Dispatch JOB-Q1]', text });
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await state(), 'Sam Lee', text); assert.equal(crewMail(), before, text);
+      assert.ok(answer.body.startsWith(`${SAID_NOTHING_CHANGED} Sam Lee still has JOB-Q1.`), `${text}: ${answer.body}`);
+      assert.equal(answer.subject, 'No change: JOB-Q1 [Dispatch JOB-Q1]', text);
+      assert.doesNotMatch(answer.body, /already has/, text);
+    }
+    // A question is answered with how the crew looks; a note is kept for the owner, on the board only.
+    const question = await w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-Q1 [Dispatch JOB-Q1]', text: 'Is Sam Ortiz free that morning?' });
+    assert.match(question.body, /How your crew looks for JOB-Q1:[\s\S]*Sam Ortiz \(Van 1\):/);
+    const job = (await w.dispatcher.board()).jobs.find(item => item.jobId === 'JOB-Q1');
+    assert.ok(job.ownerNotes.some(note => note.endsWith('Hold off on Alex until I call the customer')), JSON.stringify(job.ownerNotes));
+    assert.equal((await w.pg.query(`SELECT notes FROM legacy_jobs WHERE job_id='JOB-Q1'`)).rows[0].notes, '', 'the job record the technician sees is untouched');
+    // An instruction that is not exactly one of the forms is not half-followed either.
+    assert.equal(await w.dispatcher.fromOwnerEmail({ subject: 'dispatch', text: 'send Alex to JOB-Q1 only if Sam Lee calls in sick' }), null);
+    assert.equal(await state(), 'Sam Lee');
+  } finally { await w.close(); }
+});
+
+test('the whole of the owner\'s own reply is read: greeting, thanks, sign-off and quoted mail aside', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-Q2', customer_name: 'Rosa Alvarez', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    await w.dispatcher.assign('JOB-Q2', 'Pat Lowe');
+    const say = text => w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-Q2 [Dispatch JOB-Q2]', text });
+    const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-Q2'`)).rows[0].assigned_to;
+    // A thank-you on the first line does not hide the correction on the second.
+    assert.equal((await say('Thanks!\nActually send Alex instead.')).outcome, 'dispatched'); assert.equal(await has(), 'Alex Rivers');
+    assert.equal((await say('Thanks Darla.\nActually send Sam Ortiz instead.')).outcome, 'dispatched'); assert.equal(await has(), 'Sam Ortiz');
+    // Sign-off, phone footer and the quoted notice are not part of the reply.
+    assert.equal((await say('Hi Darla,\n\nJosé\n\nThanks,\nDouglas\n\nOn Thu, Dec 3, 2026 at 9:14 PM Darla <darla@legacyai.space>\nwrote:\n> Sam Ortiz has JOB-Q2. Send Alex Rivers?')).outcome, 'dispatched'); assert.equal(await has(), 'José Peña');
+    assert.equal((await say('Great, thanks!\n\nSent from my iPhone\n\n> send Alex')).silent, true); assert.equal(await has(), 'José Peña');
+    // "Thanks," then a crew member's name could be a signature or a choice: nothing changes, and Darla says so.
+    const signed = await say('Thanks,\nAlex');
+    assert.equal(signed.outcome, 'dispatch-question'); assert.notEqual(signed.silent, true); assert.equal(await has(), 'José Peña');
+    // A thank-you with more words after it is not silent and not an instruction.
+    const more = await say('Thanks!\nHe should bring the long cable.');
+    assert.equal(more.outcome, 'dispatch-question'); assert.ok(more.body.startsWith(SAID_NOTHING_CHANGED)); assert.match(more.body, /I kept your note with JOB-Q2 on the dispatch board: "He should bring the long cable"/);
+  } finally { await w.close(); }
+});
+
+test('a note with "wrong" or "stop" in it stands nobody down; only an exact undo does', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-Q3', customer_name: 'Rosa Alvarez', service: 'Drain clearing', address: 'Bloomington, IN 47404' }));
+    await w.dispatcher.assign('JOB-Q3', 'José Peña');
+    const say = text => w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-Q3 [Dispatch JOB-Q3]', text });
+    const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-Q3'`)).rows[0].assigned_to;
+    const stoodDown = () => w.sent.filter(message => message.subject.startsWith('No longer yours')).length;
+    for (const text of ['Wrong address on this one, it is 4412 N Keystone.', 'Tell him to stop by the shop for the camera first.', 'Cancel the 2pm if it rains', 'No rush on this one', 'Wrong.', 'Not sure about him']) {
+      const answer = await say(text);
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await has(), 'José Peña', text); assert.equal(stoodDown(), 0, text);
+      assert.ok(answer.body.startsWith(`${SAID_NOTHING_CHANGED} José Peña still has JOB-Q3.`), text);
+    }
+    assert.deepEqual((await w.dispatcher.board()).jobs.find(job => job.jobId === 'JOB-Q3').needs, [], 'a note that says "camera" does not become a need');
+    // The exact undo forms, each on its own.
+    let expected = 0;
+    for (const text of ['undo', 'Undo that.', 'Cancel that', 'cancel', 'take him off', 'No', 'Wrong, undo that', 'Nobody.']) {
+      const answer = await say(text);
+      assert.match(answer.body, /^Nobody has JOB-Q3 now \(it was José Peña's\)\./, text); assert.equal(await has(), '', text); assert.equal(stoodDown(), ++expected, text);
+      await w.dispatcher.assign('JOB-Q3', 'José Peña');
+    }
+  } finally { await w.close(); }
+});
+
+test('the hint for sending a busy technician uses their name, and that reply works', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-Q4', customer_name: 'First Job', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z' }));
+    await w.dispatcher.assign('JOB-Q4', 'José Peña');
+    await w.jobs(create({ job_id: 'JOB-Q5', customer_name: 'Second Job', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404', scheduled_at: '2026-12-05T19:30:00Z' }));
+    const asked = `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-Q5')).subject}`;
+    const busy = await w.dispatcher.fromOwnerEmail({ subject: asked, text: 'No, José' });
+    assert.equal(busy.outcome, 'dispatch-question'); assert.match(busy.body, /José Peña is busy then: JOB-Q4[\s\S]*reply: send José anyway\./);
+    assert.doesNotMatch(busy.body, /[0-9a-f]{8}-[0-9a-f]{4}-/);
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${busy.subject}`, text: 'send José anyway' })).outcome, 'dispatched');
   } finally { await w.close(); }
 });
 
