@@ -469,6 +469,105 @@ test('a finished job still says where the technician is coming from', async () =
   } finally { await w.close(); }
 });
 
+// ---- stage 4 (2026-12-03): a technician who loses a job, names with accents, and a thank-you ---------
+
+test('a technician who loses a job is told once, their link stops working, and the owner is told what happened', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-C1', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z' }));
+    await w.dispatcher.assign('JOB-C1', 'Alex Rivers');
+    const alexMail = w.sent.find(message => message.to === 'alex@crew.test' && message.subject.startsWith('New job'));
+    const alexJob = (alexMail.body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/jobs\?token=\S+/) || [])[0];
+    assert.equal((await w.jobs(new Request(alexJob))).status, 200, 'his link opens while the job is his');
+    // He sets off, then the owner gives the job to Sam.
+    const advance = url => w.jobs(new Request(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: new URL(url).searchParams.get('token'), action: 'advance' }) }));
+    assert.equal((await advance(alexJob)).status, 200);
+    const moved = await w.dispatcher.assign('JOB-C1', 'Sam Ortiz');
+    assert.match(w.dispatcher.said(moved), /^Sam Ortiz has JOB-C1 \(it was Alex Rivers's\)\. Sam Ortiz was emailed the job and the page that lists their jobs\. Alex Rivers was emailed that it is no longer theirs\. Note: Alex Rivers had already marked it en route\./);
+    const off = w.sent.filter(message => message.to === 'alex@crew.test' && /^No longer yours/.test(message.subject));
+    assert.equal(off.length, 1);
+    assert.match(off[0].subject, /^No longer yours: Dana Field, Saturday, December 5 at 2:00 PM EST$/);
+    assert.match(off[0].body, /Sam Ortiz has it now\. Please do not go\./);
+    // His old link now says so, for looking and for pressing; the job does not move.
+    const looked = await w.jobs(new Request(alexJob));
+    assert.equal(looked.status, 410); assert.match(await looked.text(), /This job is no longer yours\.[\s\S]*Sam Ortiz has it now/);
+    assert.equal((await advance(alexJob)).status, 410);
+    assert.equal((await w.pg.query(`SELECT status FROM legacy_jobs WHERE job_id='JOB-C1'`)).rows[0].status, 'en_route', 'his press changed nothing');
+    // Sam's link works, and so does the owner's own link from the "Job created" email (it names no technician).
+    const samJob = (w.sent.find(message => message.to === 'sam@crew.test').body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/jobs\?token=\S+/) || [])[0];
+    assert.equal((await w.jobs(new Request(samJob))).status, 200);
+    const ownerJob = (w.sent.find(message => message.subject === 'Job created: Dana Field').body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/jobs\?token=[A-Za-z0-9._-]+/) || [])[0];
+    assert.equal((await w.jobs(new Request(ownerJob))).status, 200);
+    // Given back: Alex's same link works again, and Sam is told once.
+    await w.dispatcher.assign('JOB-C1', 'Alex Rivers');
+    assert.equal((await w.jobs(new Request(alexJob))).status, 200);
+    assert.equal(w.sent.filter(message => message.to === 'sam@crew.test' && /^No longer yours/.test(message.subject)).length, 1);
+    // Someone with no email cannot be told: the owner's notice says to tell them himself.
+    await w.jobs(create({ job_id: 'JOB-C2', customer_name: 'Lee Stone', service: 'Tank swap', needs: ['water heaters'], address: 'Bloomington, IN 47401' }));
+    await w.dispatcher.assign('JOB-C2', 'Pat Lowe');
+    assert.match(w.dispatcher.said(await w.dispatcher.assign('JOB-C2', 'Sam Ortiz')), /Pat Lowe has no email on file, so tell them yourself it is no longer theirs\./);
+    // The job route's own assign action moves a job too: the person who lost it is told the same way.
+    await w.jobs(create({ action: 'assign', job_id: 'JOB-C2', technician: 'Alex Rivers' }));
+    assert.equal(w.sent.filter(message => message.to === 'sam@crew.test' && /^No longer yours: Lee Stone/.test(message.subject)).length, 1);
+  } finally { await w.close(); }
+});
+
+test('names are matched without regard to accents or capitals, by first name when only one person has it', async () => {
+  const w = await world();
+  try {
+    const jose = (await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' })).technician;
+    for (const id of ['JOB-N1', 'JOB-N2', 'JOB-N3', 'JOB-N4', 'JOB-N5']) await w.jobs(create({ job_id: id, customer_name: `Customer ${id}`, service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const tagged = id => `Re: ${w.sent.find(message => message.subject.includes(`[Dispatch ${id}`)).subject}`;
+    const has = async id => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id=$1`, [id])).rows[0].assigned_to;
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'send José to JOB-N1' })).outcome, 'dispatched'); assert.equal(await has('JOB-N1'), 'José Peña');
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'assign JOB-N2 to José Peña' })).outcome, 'dispatched'); assert.equal(await has('JOB-N2'), 'José Peña');
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: tagged('JOB-N3'), text: 'send José Peña' })).outcome, 'dispatched'); assert.equal(await has('JOB-N3'), 'José Peña');
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: tagged('JOB-N4'), text: 'send Jose' })).outcome, 'dispatched'); assert.equal(await has('JOB-N4'), 'José Peña');
+    assert.equal((await w.dispatcher.assign('JOB-N5', 'JOSE PENA')).technician.id, jose.id);
+    // Two people with that first name: asked for the full name, nobody guessed.
+    await w.dispatcher.saveTechnician({ name: 'Jose Marín', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-N6', customer_name: 'Customer N6', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const unsure = await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'send jose to JOB-N6' });
+    assert.equal(unsure.outcome, 'dispatch-question'); assert.match(unsure.body, /More than one person on your crew is called jose: Jose Marín, José Peña\. Use the full name\. Nothing was changed\./);
+    assert.equal(await has('JOB-N6'), '');
+    // The job route's own assign action finds the same person.
+    await w.jobs(create({ action: 'assign', job_id: 'JOB-N6', technician: 'jose pena' }));
+    assert.equal((await w.dispatcher.board()).jobs.find(job => job.jobId === 'JOB-N6').assigned.name, 'José Peña');
+  } finally { await w.close(); }
+});
+
+test('a thank-you to Darla\'s "Assigned" email is not an instruction and gets no reply', async () => {
+  const w = await world();
+  const OWNER = OWNER_ADDRESSES[1];
+  const source = from => `Authentication-Results: mx1.hostinger.com;\r\n dkim=pass header.d=${from.split('@')[1]} header.s=s1;\r\n dmarc=pass (p=NONE) header.from=${from.split('@')[1]}\r\nFrom: ${from}\r\nSubject: x\r\n\r\nbody`;
+  try {
+    await w.jobs(create({ job_id: 'JOB-T1', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const assigned = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-T1')).subject}`, text: 'yes' });
+    for (const text of ['Great, thanks!', 'Perfect, thank you Darla', 'Good deal.', 'Thanks!!']) {
+      const noted = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${assigned.subject}`, text });
+      assert.equal(noted?.outcome, 'dispatch-noted', text); assert.equal(noted.silent, true, text);
+    }
+    // A real instruction in the same thread still works, and an unclear line about a job with nobody on it is still asked about.
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${assigned.subject}`, text: 'send Sam' })).outcome, 'dispatched');
+    await w.jobs(create({ job_id: 'JOB-T2', customer_name: 'Lee Stone', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-T2')).subject}`, text: 'Great, thanks!' })).outcome, 'dispatch-question');
+    // Through the real intake: the thank-you is closed with no email to anyone.
+    const messages = [{ uid: 1, from: { address: OWNER }, subject: `Re: ${assigned.subject}`, messageId: '<t1@t>', date: new Date().toISOString(), source: source(OWNER), text: 'Great, thanks!' }];
+    const fetchImpl = async (url, init = {}) => {
+      const path = new URL(url).pathname.replace('/api/v1/mailboxes/ACdarla', '');
+      if (path === '/folders/INBOX/messages') return Response.json({ data: messages.map(({ source: _s, text: _t, ...summary }) => summary) });
+      const match = /^\/folders\/INBOX\/messages\/(\d+)(\/source|\/text)?$/.exec(path); const found = messages.find(m => m.uid === Number(match?.[1]));
+      if (match?.[2] === '/source') return new Response(found.source); if (match?.[2] === '/text') return Response.json({ data: { text: found.text, html: '' } });
+      return Response.json({ data: found });
+    };
+    const mail = async message => { w.sent.push(message); return true; };
+    const intake = createOwnerEmailIntake({ getDb: () => w.db, documents: createOwnerDocumentHandler({ getDb: () => w.db, env, mail }), mail, env, fetchImpl, dispatcher: w.dispatcher, extract: async () => assert.fail('a thank-you must not reach the AI reading'), log: () => {} });
+    const before = w.sent.length;
+    assert.deepEqual((await (await intake(new Request('https://legacyai.space/api/frontdesk/intake', { method: 'POST', headers: { Authorization: 'Bearer hook-secret', 'Content-Type': 'application/json' }, body: '{}' }))).json()).outcomes, ['dispatch-noted']);
+    assert.equal(w.sent.length, before, 'no reply was sent');
+  } finally { await w.close(); }
+});
+
 test('the dispatch board page is its own page with three layouts, named motion and no stray scripts', () => {
   const html = readFileSync('dist/owner/dispatch/index.html', 'utf8'), css = readFileSync('dist/owner/dispatch/dispatch.css', 'utf8'), js = readFileSync('dist/owner/dispatch/dispatch.js', 'utf8');
   assert.match(html, /<script type="module" src="\/owner\/dispatch\/dispatch\.js"><\/script>/);
