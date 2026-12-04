@@ -1458,3 +1458,29 @@ test('strict gate through the intake: only APPROVE answers a hold notice, and a 
     assert.equal(toFay(), 1, 'Fay got the invoice once');
   } finally { await pg.close(); }
 });
+
+// Review 4798530421 at 0902d1c: the hold notice that says "reply APPROVE" gives the amount the PDF asks for (an
+// invoice's balance: items plus tax, less paid and credit), not the bare sum of the line items.
+test('the "reply APPROVE" hold notice states the invoice balance the PDF asks for, with tax and payment', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 91, from: { address: OWNER }, subject: 'Invoice', messageId: '<w1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Fay Vale $500 for website setup, plus $40 tax, less the $100 she already paid. Send it to fay.vale@example.com' }];
+  const box = mailbox(messages);
+  const reading = { kind: 'invoice', title: 'Website setup', content: 'Website setup.', recipient: 'fay.vale@example.com', items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Fay Vale' }, tax: '40', paid: '100' } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  const push = (uid, subject, text) => messages.push({ uid, from: { address: OWNER }, subject, messageId: `<w${uid}@g>`, date: new Date().toISOString(), source: signed(OWNER), text });
+  const run = async () => (await (await intake(hook())).json()).outcomes;
+  try {
+    assert.deepEqual(await run(), ['drafted']);
+    const review = sent.find(m => m.subject.startsWith('Draft for approval:'));
+    const header = ['From: Darla at Legacy AI <darla@legacyai.space>', `Sent: ${quotedNow().outlook}`, `To: Douglas Talley <${OWNER}>`, `Subject: ${review.subject}`].join('\n');
+    push(92, `RE: ${review.subject}`, `Approve\n\n________________________________\n${header}\n\n${review.body}\n\nMake it 450 before it goes to her.`);
+    assert.deepEqual(await run(), ['held-below-quote']);
+    const held = sent.at(-1);
+    push(93, `Re: ${held.subject}`, 'Do it');
+    assert.deepEqual(await run(), ['held-hold-reply']);
+    assert.match(sent.at(-1).body, /as it is, with \$440\.00, to fay\.vale@example\.com, reply APPROVE/, 'the balance: $500 + $40 tax - $100 paid');
+    assert.equal(sent.filter(m => m.to === 'fay.vale@example.com').length, 0);
+  } finally { await pg.close(); }
+});
