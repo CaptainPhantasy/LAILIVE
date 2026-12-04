@@ -737,3 +737,15 @@ test('any number in a send request that is not one of the document\'s figures ho
   assert.equal(sendRequested('Invoice Jane Doe $500.00 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true);
   assert.equal(sendRequested('Invoice Jane Doe, 12 Oak St, Nashville IN 47448: 2 hours at $95 and setup $500. Send it to jane@example.test.', 'jane@example.test', { fields: { client: { name: 'Jane Doe', address: ['12 Oak St', 'Nashville IN 47448'] } }, items: [{ description: 'Hours', qty: 2, unit_price: 95 }, { description: 'Setup', qty: 1, unit_price: 500 }] }), true, 'street number, zip, quantity and prices are all facts');
 });
+
+// Stage 2 review 6182607593 at cbc8808: "over", "correct" and "right" approve only in their approval phrases; "on my go" and a question without "?" hold.
+test('"Do it over" or "Send the correct invoice" is not an approval, and "on my go" or "Is it right to send" holds a send', () => {
+  for (const no of ['Do it over', 'Send the correct invoice', 'Send it to the right customer', 'Ok correct it', 'Is it right to send it'])
+    assert.equal(isApproval(no), false, no);
+  for (const yes of ['Send it over', 'Looks right, send it', "That's correct", 'All good', 'Yes that is right'])
+    assert.equal(isApproval(yes), true, yes);
+  const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test on my go.', 'Invoice Jane Doe $500 for website setup. Is it right to send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Its fine to send it to jane@example.test'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  assert.equal(sendRequested('Invoice Jane Doe $500 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true);
+});
