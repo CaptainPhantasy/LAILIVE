@@ -97,6 +97,7 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     messages.push({ uid: 11, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a3@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Change "Receptionist setup and test calls" to "Receptionist setup and 3 test calls"' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
     assert.ok(sent.some(m => m.subject.startsWith('Not changed:') && /line items/.test(m.body)));
+    assert.match(sent.at(-1).body, /Reply APPROVE to send the draft as it is, or send the change again\.$/, 'a held edit tells him what to reply');
     // A reply that is neither an approval nor an edit gets a plain answer, not edit-grammar jargon.
     messages.push({ uid: 13, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a5@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Hmm, not sure about this one' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
@@ -792,4 +793,12 @@ test('ordinary approvals split into whole phrases, a question anywhere in a send
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
   for (const yes of ['Darla send this invoice to jane@example.test. Invoice Jane Doe $500 for website setup.', 'Invoice Jane Doe $500 for website setup - send it to jane@example.test', 'Thanks Darla. Now send it to jane@example.test. Invoice Jane Doe $500 for website setup.', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+});
+
+// Readiness lane at 03cc10f (PR56-9): a carrier footer and "thx" are courtesy; a held edit tells him what to reply.
+test('a carrier footer and "thx" count as courtesy, and a device line with a figure or a change does not', () => {
+  for (const yes of ['Approve\nSent from my Verizon, Samsung Galaxy smartphone', 'Approved thx', 'Yes\nthx', 'Send it\nSent from my iPhone 15'])
+    assert.equal(isApproval(yes), true, yes);
+  for (const no of ['Approve\nSent from my phone, make it 450', 'Approve\nSent from my phone 450', 'Approve\nSent from my phone bill Jane instead'])
+    assert.equal(isApproval(no), false, no);
 });
