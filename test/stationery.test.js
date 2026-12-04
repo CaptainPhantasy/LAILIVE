@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { PDFDocument } from 'pdf-lib';
 import { normalizeDocument, InputError } from '../lib/stationery/contract.js';
 import { renderStationery } from '../lib/stationery/layout.js';
-import { ownerDocumentToKit, renderOwnerDocument, customerDocumentEmail, documentFieldsSchema } from '../lib/stationery/owner-documents.js';
+import { ownerDocumentToKit, renderOwnerDocument, customerDocumentEmail, documentFieldsSchema, ownerDocumentAmountCents, formatCents } from '../lib/stationery/owner-documents.js';
 import { brandedNotice, bodyBlocks } from '../lib/stationery/email.js';
 import { createOwnerMailer } from '../lib/assistant.js';
 
@@ -205,4 +205,24 @@ test('an invoice defaults to how to pay, never to typing a name on a sign-off li
   const quiet = customerDocumentEmail({ doc: base, data: noPay.data, pdfUrl: 'https://legacyai.space/p', signoffUrl: 'https://legacyai.space/s', origin: 'https://legacyai.space' });
   assert.match(quiet.body, /Reply to the email this invoice came with to arrange payment\./);
   assert.match(quiet.html, /background:#FFFFFF;[^"]*"><a href="https:\/\/legacyai\.space\/s"/, 'the sign-off button is the plain, secondary one');
+});
+
+// Review 4798530421: one amount function for the PDF, the registered invoice and every notice that states an amount.
+test('ownerDocumentAmountCents is the figure the PDF prints as Amount due or Quote total', () => {
+  const issued = '2026-12-04';
+  const items = [{ description: 'Website setup', qty: 1, unit_price: '500.00' }];
+  const printed = doc => normalizeDocument(ownerDocumentToKit(doc, { issued })).totals.at(-1).amount;
+  const invoice = { kind: 'invoice', title: 'Website setup', content: 'Website setup.', items, fields: { client: { name: 'Fay Vale' }, tax: '40', paid: '100' } };
+  assert.equal(ownerDocumentAmountCents(invoice, { issued }), 44000);
+  assert.equal(formatCents(ownerDocumentAmountCents(invoice, { issued })), '$440.00');
+  assert.equal(printed(invoice), '$440.00');
+  const quote = { ...invoice, kind: 'quote' };
+  assert.equal(formatCents(ownerDocumentAmountCents(quote, { issued })), printed(quote), 'a quote asks for its total');
+  assert.equal(printed(quote), '$540.00');
+  const overpaid = { ...invoice, fields: { tax: '0', paid: '600' } };
+  assert.equal(ownerDocumentAmountCents(overpaid, { issued }), 0, 'an overpaid invoice asks for $0.00, as printed');
+  assert.equal(printed(overpaid), '$0.00');
+  assert.equal(formatCents(125000), '$1,250.00');
+  assert.equal(ownerDocumentAmountCents({ ...invoice, items: [] }, { issued }), undefined);
+  assert.equal(ownerDocumentAmountCents({ kind: 'letter', content: 'Hi' }, { issued }), undefined);
 });
