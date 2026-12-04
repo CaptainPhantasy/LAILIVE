@@ -1007,3 +1007,67 @@ test('an answered line is dated the day he sent it, not the day he answered', as
   await email('612.40', { subject: `Re: ${dated.mail[0].subject}` });
   assert.equal((await entries()).at(-1).day, '2026-11-28');
 });
+
+test('a store name that begins like a month is not a day: Marathon 45 and Decker 64 are amounts', async t => {
+  const { email, entries } = await world(t);
+  // Both offered numbers are in these replies once the store name is not a day: asked again, never $3 or $2.
+  for (const [line, reply, choices] of [['expense 3 tarps at Marathon $45', 'Paid Marathon 45 for the 3 tarps', '3 or \\$45'], ['expense 2 sheets at Decker Supply $64', 'Decker 64, the 2 is the sheets', '2 or \\$64']]) {
+    const asked = await email(line, { subject: 'store' });
+    const again = await email(reply, { subject: `Re: ${asked.mail[0].subject}` });
+    assert.match(again.mail[0].body, new RegExp(`Your reply named more than one of ${choices}\\. Reply with just the one you paid\\.`), reply);
+    assert.equal((await entries()).length, 0, reply);
+  }
+  for (const [line, reply, cents] of [
+    ['expense 3 tarps at Marathon $45', 'Marathon 45', 4500],
+    ['expense 2 sheets at Decker Supply $64', 'Decker 64', 6400],
+    ['expense 3 tarps at Marathon 45.20', 'Marathon 45.20', 4520],
+    ['expense 3 tarps at Marathon 45.20', 'Paid 45.20 at Marathon on Dec 3', 4520],
+    ['expense 2 sheets at Decker Supply $64', 'Decker, 64, paid 12/3/26', 6400],
+    ['expense 2 sheets at Decker Supply $64', 'It was 64 on December 3rd', 6400],
+  ]) {
+    const asked = await email(line, { subject: 'store' });
+    assert.match(asked.mail[0].subject, /^\[Books Q\d+\] Which amount did you pay/, line);
+    const answered = await email(reply, { subject: `Re: ${asked.mail[0].subject}` });
+    assert.match(answered.mail[0].subject, new RegExp(`Recorded: 1 expense, \\$${(cents / 100).toFixed(2).replace('.', '\\.')}$`), reply);
+    assert.equal((await entries()).at(-1).amount_cents, cents, reply);
+  }
+  // The day reader itself: only a real month word (whole word) with a day 1-31 not followed by
+  // ".digit", or m/d, m/d/yy, m/d/yyyy.
+  const today = '2026-12-04';
+  for (const [said, day] of [['Dec 3', '2026-12-03'], ['dec. 3rd, 2025', '2025-12-03'], ['Sept 3', '2026-09-03'], ['September 30', '2026-09-30'], ['MAR 3', '2026-03-03'], ['12/3', '2026-12-03'], ['12/3/25', '2025-12-03'], ['12/3/2025', '2025-12-03'],
+    ['Marathon 45', ''], ['Marathon 12', ''], ['Decker 12', ''], ['Junction 4', ''], ['Mayfair 2', ''], ['Dec 45', ''], ['Dec 3.50', ''], ['13/3', ''], ['4/1.50', '']]) {
+    assert.equal(dayIn(said, today), day, said);
+  }
+  assert.equal(monthIn('send the books for Marathon', today), '2026-12', 'Marathon is not March');
+});
+
+test('an answer close to an offered number, but not one of them, is asked again with both named', async t => {
+  const { email, entries } = await world(t);
+  const asked = await email('expense 3 tarps at Marathon $45', { subject: 'tarps' });
+  const reply = `Re: ${asked.mail[0].subject}`;
+  for (const said of ['Marathon 45.20', '45.20', 'it was 44.50 with the coupon']) {
+    const again = await email(said, { subject: reply });
+    assert.match(again.mail[0].body, /which is not one of the numbers I asked about, 3 or \$45\. I did not round it to either\. Which did you pay\? Reply with just the one you paid\./, said);
+    assert.equal((await entries()).length, 0, said);
+  }
+  const far = await email('it was 120', { subject: reply });
+  assert.match(far.mail[0].body, /Your reply did not name 3 or \$45\. Reply with just the one you paid\./);
+  assert.match((await email('45', { subject: reply })).mail[0].subject, /Recorded: 1 expense, \$45\.00$/);
+  assert.deepEqual((await entries()).map(e => e.amount_cents), [4500]);
+});
+
+test('a wrapped quote header with no time is cut when it carries the sender address', async t => {
+  for (const header of ['On Fri, Dec 4, 2026 Darla Proving <\ndarla@legacyai.space> wrote:', 'On Fri, Dec 4, 2026, Darla Proving\n<darla@legacyai.space> wrote:', 'On 12/4/2026 Darla <darla@legacyai.space>\nwrote:']) {
+    assert.equal(cleanReplyBody(`45\r\n\r\n${header.replace(/\n/g, '\r\n')}\r\n\r\n> Which amount did you pay: 3 or $45?`), '45', header);
+  }
+  // Without a time and without an address it is his own writing, kept.
+  for (const mine of ['On Fri, Dec 4 I paid Darla\nand she wrote:', 'On the Visa, Darla\nwrote:']) {
+    assert.equal(cleanReplyBody(mine), mine);
+  }
+  const { email, entries } = await world(t);
+  const asked = await email('expense 3 tarps at Marathon $45', { subject: 'tarps' });
+  const answered = await email(`45\n\nOn Fri, Dec 4, 2026 Darla Proving <\ndarla@legacyai.space> wrote:\n\n> ${asked.mail[0].body.split('\n').join('\n> ')}`, { subject: `Re: ${asked.mail[0].subject}` });
+  assert.match(answered.mail[0].subject, /Recorded: 1 expense, \$45\.00$/);
+  assert.doesNotMatch(answered.mail[0].body, /note/);
+  assert.deepEqual((await entries()).map(e => e.amount_cents), [4500]);
+});
