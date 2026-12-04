@@ -1172,3 +1172,29 @@ test('every digit sequence is a price candidate unless it is a day, phone, ZIP, 
   await email('64', { subject: `Re: ${questions[2].mail[0].subject}` });
   assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[4500, 'Marathon'], [6400, 'Decker']]);
 });
+
+test('a package with receipt files retried later is the same bytes and the same emails, so delivered parts are not sent again', async t => {
+  const { books, sent, setNow } = await world(t, { nowMs: Date.parse('2026-11-18T15:00:00Z') });
+  await books.recordReceipts({ owner: { addresses: [OWNER] }, text: 'receipts', subject: 'receipts', key: 'big-retry', files: [1, 2, 3].map(n => ({ filename: `r${n}.jpg`, mime: 'image/jpeg', bytes: fakeFile(n, 'jpg', 4 * 1024 * 1024) })) });
+  const before = sent.length;
+  setNow(Date.parse('2026-12-01T14:35:00Z'));
+  await books.sendPackage('2026-11', { request: 'retry-me' });
+  // The retry comes minutes later (a new run after part 2 failed); the archives' file dates do not move.
+  setNow(Date.parse('2026-12-01T14:47:13Z'));
+  await books.sendPackage('2026-11', { request: 'retry-me' });
+  const [a1, a2, b1, b2] = sent.slice(before);
+  assert.equal(a1.idempotencyKey, b1.idempotencyKey); assert.equal(a2.idempotencyKey, b2.idempotencyKey);
+  assert.equal(a2.attachments[0].content, b2.attachments[0].content);
+});
+
+test('card payments past the forty asked about in one run are still counted as missing a fee', async t => {
+  const fetcher = async () => Response.json({ payment_intent: { latest_charge: { balance_transaction: { fee: 100 } } } });
+  const { books, pg } = await world(t, { nowMs: Date.parse('2026-12-20T15:00:00Z'), fetcher });
+  await paidInvoiceTables(pg);
+  for (let n = 1; n <= 45; n++) await paidByCard(pg, n, '2026-11-05T17:00:00Z', `cs_test_many${n}`);
+  const first = await books.buildPackage('2026-11');
+  assert.equal(first.feesUnknown, 5, 'forty fees were found; five payments were not reached this run');
+  assert.match(first.body, /Stripe's fee is not known for 5 card payments this run/);
+  const second = await books.buildPackage('2026-11');
+  assert.equal(second.feesUnknown, 0); assert.doesNotMatch(second.body, /fee is not known/);
+});

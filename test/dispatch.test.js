@@ -1070,3 +1070,39 @@ test('a place, street or web line must have its real shape; a condition shaped l
     }
   } finally { await w.close(); }
 });
+
+test('two owners giving one job to two people at once: one wins, and only that person is told', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-R1', customer_name: 'Race Case', service: 'Sewer camera inspection', address: 'Nashville, IN 47448', scheduled_at: '2026-12-05T19:00:00Z' }));
+    const results = await Promise.all([w.dispatcher.assign('JOB-R1', 'Alex Rivers'), w.dispatcher.assign('JOB-R1', 'Sam Ortiz')]);
+    assert.deepEqual(results.map(result => result.ok).sort(), [false, true], 'exactly one assignment stands');
+    const lost = results.find(result => !result.ok), won = results.find(result => result.ok);
+    assert.equal(lost.status, 409);
+    assert.match(lost.error, new RegExp(`JOB-R1 was changed at the same moment: ${won.technician.name} has it now\\. Nothing was changed\\.`));
+    const told = w.sent.filter(message => /^New job: Race Case/.test(message.subject)).map(message => message.to);
+    assert.equal(told.length, 1, 'one new-job email, to the winner only');
+    assert.equal((await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-R1'`)).rows[0].assigned_to, won.technician.name);
+  } finally { await w.close(); }
+});
+
+test('a technician who keeps a photo stays on their own link, so a later reassignment still stops their page', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-P1', customer_name: 'Photo Case', service: 'Sewer camera inspection', address: 'Nashville, IN 47448', scheduled_at: '2026-12-05T19:00:00Z' }));
+    await w.dispatcher.assign('JOB-P1', 'Alex Rivers');
+    const alexJob = (w.sent.find(message => message.to === 'alex@crew.test' && message.subject.startsWith('New job')).body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/jobs\?token=\S+/) || [])[0];
+    const form = new FormData(); form.set('token', new URL(alexJob).searchParams.get('token')); form.set('action', 'photo'); form.set('slot', 'before');
+    form.set('photo', new File([Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=', 'base64')], 'p.jpg', { type: 'image/jpeg' }));
+    const kept = await w.jobs(new Request(alexJob, { method: 'POST', body: form }));
+    assert.equal(kept.status, 303);
+    const landed = new URL(kept.headers.get('location'), alexJob);
+    assert.equal(landed.searchParams.get('as'), new URL(alexJob).searchParams.get('as'), 'the redirect keeps whose link it is');
+    assert.equal((await w.jobs(new Request(landed))).status, 200);
+    await w.dispatcher.assign('JOB-P1', 'Sam Ortiz');
+    assert.equal((await w.jobs(new Request(landed))).status, 410, 'the page he landed on after the photo stops working');
+    const advance = await w.jobs(new Request(landed, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: landed.searchParams.get('token'), action: 'advance' }) }));
+    assert.equal(advance.status, 410);
+    assert.equal((await w.pg.query(`SELECT status FROM legacy_jobs WHERE job_id='JOB-P1'`)).rows[0].status, 'scheduled');
+  } finally { await w.close(); }
+});
