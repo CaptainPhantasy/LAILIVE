@@ -75,4 +75,4 @@ Storage is the configured PostgreSQL database; migrations apply in filename orde
 
 FlipSpeak access lives on the same console, in the FlipSpeak card: one row per company record, where the admin issues a code (shown once; issuing again replaces it) and switches FlipSpeak on or off. Only code hashes are stored (`flipspeak_access`). The FlipSpeak app asks `/api/flipspeak/access` whether a code or a company is valid; LAILIVE accepts that call only with a Vercel OIDC token for audience `lailive-flipspeak` from the FlipSpeak project's production or preview deployments, verified against the team's JWKS, so there is no shared secret. A company that is suspended or archived, or switched off here, is refused within 30 seconds.
 
-Testing: the complete suite runs as part of the Vercel build (`npm run test:build`).
+Testing: the suite runs as part of the Vercel build (`npm run test:build`). `npm test` runs the same suite and then one full boot of the local proving ground (`npm run test:proving-ground`), which the build leaves out because the proving ground is never deployed.
