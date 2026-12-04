@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
-import { createOwnerEmailIntake, asksForPhotoQuote, customerAddress } from '../lib/owner-email-intake.js';
+import { createOwnerEmailIntake, customerAddress, requestSchema, requestInstructions } from '../lib/owner-email-intake.js';
 import { createQuotePhotoHandler } from '../lib/quote-photo.js';
 import { createAdminTenantsHandler } from '../lib/platform-admin.js';
 import { imageAttachments } from '../lib/email-attachments.js';
@@ -37,8 +37,11 @@ function mailbox(messages) {
 const hook = () => new Request('https://legacyai.space/api/frontdesk/intake', { method: 'POST', headers: { Authorization: 'Bearer hook-secret', 'Content-Type': 'application/json' }, body: '{}' });
 const sweep = () => new Request('https://legacyai.space/api/frontdesk/intake', { headers: { Authorization: 'Bearer cron-secret' } });
 const email = (uid, subject, text, parts, extra = {}) => ({ uid, from: { address: extra.from || BUILT_IN }, subject, messageId: `<pq${uid}@g>`, date: new Date().toISOString(), text, source: mime([plain(text), ...parts], extra.from || BUILT_IN), ...extra });
-async function world(messages, { describePhoto, mailDown = () => false, extract, tenant, failStatement } = {}) {
-  const pg = new PGlite(); const db = drizzle(pg); const sent = []; const readings = [];
+// What a correct reading returns for a request to price pictured work, and for a plain question.
+const FROM_PHOTO = { kind: 'quote', title: 'Fence work', content: 'Work shown in the photo.', from_photo: true };
+const QUESTION = text => ({ kind: 'question', research: false, title: 'Question', content: text });
+async function world(messages, { describePhoto, mailDown = () => false, extract = async () => FROM_PHOTO, tenant, failStatement } = {}) {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = []; const readings = []; const contexts = []; const answered = [];
   const env = { ...base, ...(tenant ? { TENANT_SLUG: tenant.slug } : {}) };
   if (tenant) {
     const tenants = createAdminTenantsHandler({ getDb: () => db, requireAdmin: async () => ({}), env });
@@ -51,12 +54,12 @@ async function world(messages, { describePhoto, mailDown = () => false, extract,
   const getDb = () => fail ? new Proxy(db, { get: (target, key) => key === 'execute' ? async query => { if (fail.times > 0 && fail.match.test(JSON.stringify(query))) { fail.times--; fail.hits++; throw new Error('connection terminated'); } return target.execute(query); } : Reflect.get(target, key) }) : db;
   const mail = async value => { if (mailDown(value)) throw new Error('Resend 503'); sent.push(value); };
   const documents = createOwnerDocumentHandler({ getDb, env, mail });
-  const intake = createOwnerEmailIntake({ getDb, documents, mail, env, fetchImpl: mailbox(messages), describePhoto, log: () => {}, extract: async text => { readings.push(text); if (extract) return extract(text); throw Object.assign(new Error('the reading model is not expected here'), { name: 'ZodError' }); } });
+  const intake = createOwnerEmailIntake({ getDb, documents, mail, env, fetchImpl: mailbox(messages), describePhoto, log: () => {}, answer: async question => { answered.push(question); return 'Answered.'; }, extract: async (text, problem, context) => { readings.push(text); contexts.push(context); return extract(text); } });
   const run = async request => (await (await intake(request || hook())).json()).outcomes;
   const drafts = async () => (await pg.query("SELECT to_regclass('legacy_quote_photos') AS t")).rows[0].t ? (await pg.query('SELECT id, filename, mime, note, description, customer_email, status, length(photo) AS size FROM legacy_quote_photos')).rows : [];
   const due = () => pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'; UPDATE legacy_owner_photo_quote_runs SET notice_claimed_at = now() - interval '10 minutes' WHERE notice_claimed_at IS NOT NULL").catch(() => pg.exec("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'; UPDATE legacy_owner_photo_quote_runs SET notice_claimed_at = now() - interval '10 minutes' WHERE notice_claimed_at IS NOT NULL"));
   const links = () => sent.filter(m => m.subject.startsWith('Photo quote draft'));
-  return { pg, env, sent, readings, run, drafts, due, links, fail };
+  return { pg, env, sent, readings, contexts, answered, run, drafts, due, links, fail };
 }
 
 test('the photos he attached are found; a signature logo and pasted header text are not', () => {
@@ -75,55 +78,6 @@ test('the photos he attached are found; a signature logo and pasted header text 
   assert.deepEqual(imageAttachments(mime([plain('what is this?\r\nContent-Type: image/jpeg; name="x.jpg"\r\nContent-Disposition: attachment; filename="x.jpg"')])), []);
   assert.deepEqual(imageAttachments(mime([plain('hi'), 'Content-Type: image/jpeg; name="empty.jpg"\r\nContent-Disposition: attachment; filename="empty.jpg"\r\nContent-Transfer-Encoding: base64\r\n\r\n'])), [], 'an image part with no data is not a photo');
   assert.deepEqual(imageAttachments(mime([plain('hi'), 'Content-Type: application/pdf; name="plan.pdf"\r\nContent-Disposition: attachment; filename="plan.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA'])), [], 'a PDF is not a photo');
-});
-
-const REQUESTS = ['quote this', 'price this out for the Millers', 'how much for this fence', 'how much to fix this', 'need an estimate on the gate', 'what would we charge for this', 'how much would we charge to redo this', 'can you get me a price on this', 'a price on this fence please', 'quote please', 'quote for the Millers', 'estimate the gate repair', 'please price out the deck'];
-// Emails that mention a price or a quote without asking Darla to price the pictured work.
-const NOT_REQUESTS = [
-  ['a question about past billing', 'How much did we bill the Hendersons last month?'],
-  ['a question about what is owed', 'How much do we still owe the lumber yard? Picture of their statement attached.'],
-  ['a complaint about a price', 'Dana Miller is unhappy about the price on the fence. Photo of the finished work attached so you have it.'],
-  ['a remark about an old price', 'The price for the Miller job was too low, see photo'],
-  ['a reminder to bid', 'remind me to bid on the school job, site photo attached'],
-  ['a status update on a quote', 'FYI, the customer already accepted our quote. Here is the finished fence'],
-  ['an instruction to send a quote', 'send the quote to greg@example.com, pic attached'],
-  ['a sentence where the words only sit together', 'at that price this job loses money, see the photo'],
-  ['a reference to an existing price', 'tell Dana we can do it for the price on that quote'],
-];
-test('only a request to price the pictured work starts a photo quote', () => {
-  for (const text of REQUESTS) assert.equal(asksForPhotoQuote(text), true, text);
-  for (const [, text] of NOT_REQUESTS) assert.equal(asksForPhotoQuote(text), false, text);
-  for (const text of ['see pic', 'invoice this, 400, see pic', 'write a letter about the quote', 'field report, photo attached', 'fyi', 'she signed the estimate, photo of the finished gate', 'what did we charge the Hendersons', 'how much is the lumber yard charging us now']) assert.equal(asksForPhotoQuote(text), false, text);
-});
-
-// Each of these, with a real-sized JPEG on the email, must reach the ordinary reading as it does on main.
-for (const [what, text] of NOT_REQUESTS) {
-  test(`${what} with a photo attached goes to the ordinary reading, not a photo quote: "${text.slice(0, 48)}"`, async () => {
-    const w = await world([email(90, 'question', text, [photoPart('IMG_3001.jpeg', PHONE_JPEG)])], { extract: async () => ({ kind: 'nonsense' }) });
-    try {
-      assert.deepEqual(await w.run(), ['unreadable'], 'handled by the ordinary path (this stand-in reading is not usable, which is beside the point)');
-      assert.equal(w.readings.length >= 1, true, 'his words reached the reading');
-      assert.match(w.readings[0], new RegExp(text.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-      assert.equal((await w.drafts()).length, 0, 'no photo quote draft');
-      assert.equal(w.links().length, 0);
-    } finally { await w.pg.close(); }
-  });
-}
-
-test('a question with only a JPEG banner in his signature is read as the question it is', async () => {
-  // No attachment: the only image is a 125 KB banner the signature shows by its Content-ID.
-  const banner = jpeg(125000);
-  for (const name of ['signature-banner.jpg', 'IMG_0001.jpg']) {
-    const source = mime([htmlPart('<p>How much did we bill the Hendersons last month?</p><p>Doug</p><img src="cid:BANNER-1@sig">'), applePart(name, banner, 'BANNER-1@sig')]);
-    const w = await world([email(91, 'hendersons', 'How much did we bill the Hendersons last month?', [], { source })], { extract: async () => ({ kind: 'nonsense' }) });
-    try {
-      assert.deepEqual(await w.run(), ['unreadable'], `${name}: the ordinary path`);
-      assert.equal(w.readings.length >= 1, true, 'the question reached the reading');
-      assert.equal((await w.drafts()).length, 0, 'no draft of his own banner');
-    } finally { await w.pg.close(); }
-  }
-  // And a rendered image that names itself a banner is never taken for the job photo, even under a real request.
-  assert.deepEqual(imageAttachments(mime([htmlPart('<p>quote this</p><img src="cid:BANNER-1@sig">'), applePart('signature-banner.jpg', banner, 'BANNER-1@sig')])), []);
 });
 
 test('the customer address is carried only when his words leave no doubt whose it is', () => {
@@ -150,7 +104,8 @@ test('a job photo emailed with "quote this" becomes one photo quote draft and on
     assert.deepEqual([].concat(w.links()[0].to).sort(), [...OWNER_ADDRESSES].sort());
     assert.match(w.links()[0].body, /No description was generated\.[\s\S]*Open the draft:\nhttps:\/\/legacyai\.space\/api\/frontdesk\/quote-photo\?token=[\s\S]*Nothing was sent to a customer\./);
     assert.equal(w.sent.length, 1, 'the tool itself sent nothing');
-    assert.equal(w.readings.length, 0, 'the photo quote does not depend on the reading model');
+    assert.equal(w.readings.length, 1, 'the reading was made first, and it is what started the photo quote');
+    assert.deepEqual(w.contexts[0], { attachedPhotos: ['fence.jpg'] }, 'the reading is told which photos are attached');
     assert.equal((await w.pg.query("SELECT to_regclass('legacy_owner_documents') AS t")).rows[0].t, null, 'no ordinary draft was made beside it');
     // The link opens the tool's own pricing page for this photo.
     const tool = createQuotePhotoHandler({ getDb: () => drizzle(w.pg), mail: async () => {}, env: w.env });
@@ -186,18 +141,6 @@ test('with the vision model on, the draft carries what the photo shows; an iPhon
     assert.equal(draft.description, 'A wooden gate hangs off its top hinge. The latch post leans.');
     assert.equal(seen.length, 1); assert.equal(seen[0].base64, PHONE_JPEG);
     assert.match(w.links()[0].body, /Visible conditions:\nA wooden gate hangs off its top hinge/);
-  } finally { await w.pg.close(); }
-});
-
-test('a photo on an email that asks for something else, or only reports on a quote, is not a photo quote', async () => {
-  const w = await world([
-    email(75, 'invoice', 'invoice Mark Rivera at Rivera Plumbing, drain page 400, mark@rivera.test, pic of the finished page attached', [photoPart('page.jpg')]),
-    email(76, 'fence done', 'FYI, the customer already accepted our quote. Here is the finished fence', [photoPart('done.jpg')]),
-  ], { extract: async text => /invoice Mark/.test(text) ? { kind: 'invoice', title: 'Drain page', content: 'A new drain services page.', recipient: 'mark@rivera.test', items: [{ description: 'Drain page', qty: 1, unit_price: 400 }], fields: { client: { name: 'Mark Rivera', company: 'Rivera Plumbing' } } } : { kind: 'nonsense' } });
-  try {
-    assert.deepEqual(await w.run(), ['drafted', 'unreadable']);
-    assert.equal((await w.drafts()).length, 0, 'no photo quote draft for either');
-    assert.equal(w.readings.length >= 2, true, 'both went to the ordinary reading');
   } finally { await w.pg.close(); }
 });
 
@@ -278,5 +221,121 @@ test('two photos: the first starts the quote and the same notice says the other 
     assert.deepEqual((await w.drafts()).map(d => d.filename), ['front.jpg']);
     assert.equal(w.sent.length, 1);
     assert.match(w.links()[0].body, /had 2 photos[\s\S]*front\.jpg[\s\S]*back\.jpg/);
+  } finally { await w.pg.close(); }
+});
+
+// ---- The reading decides. No wording in the intake starts a photo quote.
+
+// Every wording that was misrouted by the earlier word rules, from both review rounds, with what it really is.
+const NOT_PHOTO_QUOTES = [
+  'How much did we bill the Hendersons last month?',
+  'How much do we still owe the lumber yard? Picture of their statement attached.',
+  'Dana Miller is unhappy about the price on the fence. Photo of the finished work attached so you have it.',
+  'The price for the Miller job was too low, see photo',
+  'remind me to bid on the school job, site photo attached',
+  'FYI, the customer already accepted our quote. Here is the finished fence',
+  'send the quote to greg@example.com, pic attached',
+  'at that price this job loses money, see the photo',
+  'tell Dana we can do it for the price on that quote',
+  'How much would it cost to add a second phone line?',
+  'How much to renew my contractor license in Indiana?',
+  'How much do we charge for a service call?',
+  'I need a quote from the lumber yard for this list. Picture of the list attached.',
+  'How much for a new skid steer these days?',
+  'Can you get me a price from Home Depot on these?',
+];
+for (const text of NOT_PHOTO_QUOTES) {
+  test(`read as a question, with a photo on the email, it is answered and no photo quote is made: "${text.slice(0, 56)}"`, async () => {
+    const w = await world([email(90, 'question', text, [photoPart('IMG_3001.jpeg', PHONE_JPEG)])], { extract: async () => QUESTION(text) });
+    try {
+      assert.deepEqual(await w.run(), ['answered'], 'the ordinary path handled it');
+      assert.equal(w.readings.length, 1); assert.match(w.readings[0], new RegExp(text.slice(0, 18).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      assert.deepEqual(w.answered, [text], 'his question was answered');
+      assert.equal((await w.drafts()).length, 0, 'no photo quote draft');
+      assert.equal(w.links().length, 0);
+    } finally { await w.pg.close(); }
+  });
+}
+
+test('a question with only a JPEG banner in his signature is answered as the question it is', async () => {
+  // No attachment: the only image is a 125 KB banner the signature shows by its Content-ID (Outlook names it image001.jpg).
+  const banner = jpeg(125000);
+  for (const [name, text] of [['image001.jpg', 'How much would it cost to add a second phone line?'], ['image001.jpg', 'How much to renew my contractor license in Indiana?'], ['IMG_0001.jpg', 'How much did we bill the Hendersons last month?']]) {
+    const source = mime([htmlPart(`<p>${text}</p><p>Doug</p><img src="cid:BANNER-1@sig">`), applePart(name, banner, 'BANNER-1@sig')]);
+    const w = await world([email(91, 'question', text, [], { source })], { extract: async () => QUESTION(text) });
+    try {
+      assert.deepEqual(await w.run(), ['answered'], `${name}: ${text}`);
+      assert.deepEqual(w.answered, [text]);
+      assert.equal((await w.drafts()).length, 0, 'no draft of his own banner');
+    } finally { await w.pg.close(); }
+  }
+});
+
+test('requests to price the pictured work, read as that, each start a photo quote', async () => {
+  const REQUESTS = ['quote this', 'price this out for the Millers', 'how much for this fence', 'how much to fix this', 'need an estimate on the gate', 'what would we charge for this', 'how much would we charge to redo this', 'can you get me a price on this', 'a price on this fence please', 'quote please', 'quote for the Millers', 'estimate the gate repair', 'please price out the deck', 'Can you get me a price on replacing this run of fence for Dana Miller?'];
+  const w = await world(REQUESTS.map((text, i) => email(200 + i, 'job', text, [photoPart(`job${i}.jpg`)])));
+  try {
+    assert.deepEqual(await w.run(), REQUESTS.map(() => 'photo-quote-undescribed'));
+    assert.equal((await w.drafts()).length, REQUESTS.length);
+    assert.equal(w.links().length, REQUESTS.length);
+  } finally { await w.pg.close(); }
+});
+
+test('the same words go where the reading says: a question is answered, a quote from the photo starts the tool', async () => {
+  const text = 'how much for this fence';
+  const asQuestion = await world([email(92, 'fence', text, [photoPart()])], { extract: async () => QUESTION(text) });
+  try { assert.deepEqual(await asQuestion.run(), ['answered']); assert.equal((await asQuestion.drafts()).length, 0); } finally { await asQuestion.pg.close(); }
+  const asPhotoQuote = await world([email(92, 'fence', text, [photoPart()])]);
+  try { assert.deepEqual(await asPhotoQuote.run(), ['photo-quote-undescribed']); assert.equal((await asPhotoQuote.drafts()).length, 1); } finally { await asPhotoQuote.pg.close(); }
+});
+
+test('a quote he priced himself, with a photo for reference, is an ordinary quote draft', async () => {
+  const priced = { kind: 'quote', title: 'Fence repair', content: 'Repair of the leaning fence panels.', recipient: 'ray@miller.test', items: [{ description: 'Fence repair', qty: 1, unit_price: 450 }], fields: { client: { name: 'Ray Miller' } } };
+  const w = await world([email(93, 'quote', 'quote Ray Miller for the fence repair 450, ray@miller.test, photo attached for your records', [photoPart()])], { extract: async () => priced });
+  try {
+    assert.deepEqual(await w.run(), ['drafted']);
+    assert.equal((await w.drafts()).length, 0, 'no photo quote: the reading did not say it is one');
+    assert.equal((await w.pg.query('SELECT kind, status FROM legacy_owner_documents')).rows[0].kind, 'quote');
+  } finally { await w.pg.close(); }
+});
+
+test('a reading that says "from a photo" starts nothing when no photo is attached, or when it is not a quote', async () => {
+  const noPhoto = await world([email(94, 'quote', 'quote this, see pic', [])], { extract: async () => ({ ...FROM_PHOTO, fields: { client: { name: 'Miller' } }, missing: ['a price'] }) });
+  try { assert.deepEqual(await noPhoto.run(), ['drafted'], 'an ordinary draft with what is missing'); assert.equal((await noPhoto.drafts()).length, 0); } finally { await noPhoto.pg.close(); }
+  const notQuote = await world([email(95, 'question', 'what is this plant', [photoPart()])], { extract: async () => ({ ...QUESTION('what is this plant'), from_photo: true }) });
+  try { assert.deepEqual(await notQuote.run(), ['answered']); assert.equal((await notQuote.drafts()).length, 0); } finally { await notQuote.pg.close(); }
+});
+
+test('when the reading cannot be made, no photo quote is started and the email gets the same answer as any other', async () => {
+  const withPhoto = await world([email(96, 'fence', 'quote this, its the fence at the Miller place', [photoPart()])], { extract: async () => { throw Object.assign(new Error('Unauthenticated request to AI Gateway.'), { name: 'GatewayAuthenticationError' }); } });
+  const without = await world([email(96, 'fence', 'quote this, its the fence at the Miller place', [])], { extract: async () => { throw Object.assign(new Error('Unauthenticated request to AI Gateway.'), { name: 'GatewayAuthenticationError' }); } });
+  try {
+    const outcome = await withPhoto.run();
+    assert.deepEqual(outcome, await without.run(), 'exactly what the same email without a photo gets');
+    assert.equal((await withPhoto.drafts()).length, 0, 'no photo quote draft');
+    assert.equal(withPhoto.links().length, 0);
+    assert.deepEqual(withPhoto.sent.map(m => m.subject), without.sent.map(m => m.subject));
+  } finally { await withPhoto.pg.close(); await without.pg.close(); }
+});
+
+test('the reading is asked about photos in its instructions and its answer has a place for it', () => {
+  assert.equal(requestSchema.parse({ kind: 'quote', title: 'T', content: 'c', from_photo: true }).from_photo, true);
+  assert.equal(requestSchema.parse({ kind: 'question', title: 'T', content: 'c' }).from_photo, undefined);
+  assert.match(requestInstructions, /from_photo:[\s\S]*attachedPhotos[\s\S]*customer's job that a photo shows[\s\S]*supplier[\s\S]*signature/);
+});
+
+test('an email with a photo and only a subject line is read; with neither words nor a photo quote it is an empty email', async () => {
+  const asked = await world([email(97, 'price this out for the Halls', '', [photoPart()])]);
+  try { assert.deepEqual(await asked.run(), ['photo-quote-undescribed']); assert.equal((await asked.drafts())[0].note, 'price this out for the Halls'); } finally { await asked.pg.close(); }
+  const empty = await world([email(98, 'photo', '', [photoPart()])], { extract: async () => QUESTION('photo') });
+  try { assert.deepEqual(await empty.run(), ['empty']); assert.equal((await empty.drafts()).length, 0); assert.ok(empty.sent.some(m => m.subject.startsWith('Darla received an empty email'))); } finally { await empty.pg.close(); }
+});
+
+test('a reply to a review notice with a photo on it never starts a photo quote', async () => {
+  const w = await world([email(99, 'Re: Draft for approval: Fence [Draft 0badc0de v1]', 'quote this instead', [photoPart()])]);
+  try {
+    const outcomes = await w.run();
+    assert.equal(outcomes.some(outcome => outcome.startsWith('photo-quote')), false, 'it is handled as a reply');
+    assert.equal(w.readings.length, 0, 'a reply is not read as a new request'); assert.equal((await w.drafts()).length, 0);
   } finally { await w.pg.close(); }
 });
