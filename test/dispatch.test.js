@@ -306,7 +306,7 @@ test('through the real intake: only the verified owner can dispatch by email, an
     const result = await (await intake(new Request('https://legacyai.space/api/frontdesk/intake', { method: 'POST', headers: { Authorization: 'Bearer hook-secret', 'Content-Type': 'application/json' }, body: '{}' }))).json();
     assert.deepEqual(result.outcomes, ['ignored-sender', 'dispatched']);
     assert.equal((await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-71'`)).rows[0].assigned_to, 'Sam Ortiz');
-    const answer = w.sent.slice(before).find(message => message.subject === 'Assigned: JOB-71 [Dispatch JOB-71]');
+    const answer = w.sent.slice(before).find(message => message.subject === 'Assigned: JOB-71 [Dispatch JOB-71 r1]');
     assert.ok(answer); assert.match(answer.body, /^Sam Ortiz has JOB-71\. Sam Ortiz was emailed the job/);
     assert.equal(w.sent.slice(before).filter(message => message.to === 'sam@crew.test').length, 1);
   } finally { await w.close(); }
@@ -576,10 +576,9 @@ test('a reply to an Assigned notice that corrects the choice moves the job; only
     await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
     await w.jobs(create({ job_id: 'JOB-K1', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
     await w.dispatcher.assign('JOB-K1', 'Alex Rivers');
-    const notice = 'Re: Assigned: JOB-K1 [Dispatch JOB-K1]';
     const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-K1'`)).rows[0].assigned_to;
     const count = (to, start) => w.sent.filter(message => message.to === to && message.subject.startsWith(start)).length;
-    const say = text => w.dispatcher.fromOwnerEmail({ subject: notice, text });
+    const say = async text => w.dispatcher.fromOwnerEmail({ subject: `Re: Assigned: JOB-K1 [Dispatch JOB-K1 r${(await w.pg.query(`SELECT d.revision FROM legacy_job_dispatch d JOIN legacy_jobs j ON j.id=d.job WHERE j.job_id='JOB-K1'`)).rows[0].revision}]`, text });
     for (const [text, who] of [['Actually Sam Ortiz', 'Sam Ortiz'], ['No, José', 'José Peña'], ['No, Alex', 'Alex Rivers'], ['Sam Ortiz should take it', 'Sam Ortiz'], ['I meant Alex', 'Alex Rivers'], ['Oops, wrong one. José please', 'José Peña']]) {
       const answer = await say(text);
       assert.equal(answer?.outcome, 'dispatched', text); assert.equal(await has(), who, text);
@@ -668,7 +667,7 @@ test('a sentence that only mentions a crew member changes nothing', async () => 
       const answer = await w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-Q1 [Dispatch JOB-Q1]', text });
       assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await state(), 'Sam Lee', text); assert.equal(crewMail(), before, text);
       assert.ok(answer.body.startsWith(`${SAID_NOTHING_CHANGED} Sam Lee still has JOB-Q1.`), `${text}: ${answer.body}`);
-      assert.equal(answer.subject, 'No change: JOB-Q1 [Dispatch JOB-Q1]', text);
+      assert.equal(answer.subject, 'No change: JOB-Q1 [Dispatch JOB-Q1 k1]', text);
       assert.doesNotMatch(answer.body, /already has/, text);
     }
     // A question is answered with how the crew looks; a note is kept for the owner, on the board only.
@@ -712,7 +711,7 @@ test('a note with "wrong" or "stop" in it stands nobody down; only an exact undo
     await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
     await w.jobs(create({ job_id: 'JOB-Q3', customer_name: 'Rosa Alvarez', service: 'Drain clearing', address: 'Bloomington, IN 47404' }));
     await w.dispatcher.assign('JOB-Q3', 'José Peña');
-    const say = text => w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-Q3 [Dispatch JOB-Q3]', text });
+    const say = async text => w.dispatcher.fromOwnerEmail({ subject: `Re: Assigned: JOB-Q3 [Dispatch JOB-Q3 r${(await w.pg.query(`SELECT d.revision FROM legacy_job_dispatch d JOIN legacy_jobs j ON j.id=d.job WHERE j.job_id='JOB-Q3'`)).rows[0].revision}]`, text });
     const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-Q3'`)).rows[0].assigned_to;
     const stoodDown = () => w.sent.filter(message => message.subject.startsWith('No longer yours')).length;
     for (const text of ['Wrong address on this one, it is 4412 N Keystone.', 'Tell him to stop by the shop for the camera first.', 'Cancel the 2pm if it rains', 'No rush on this one', 'Wrong.', 'Not sure about him']) {
@@ -743,6 +742,100 @@ test('the hint for sending a busy technician uses their name, and that reply wor
     assert.equal(busy.outcome, 'dispatch-question'); assert.match(busy.body, /José Peña is busy then: JOB-Q4[\s\S]*reply: send José anyway\./);
     assert.doesNotMatch(busy.body, /[0-9a-f]{8}-[0-9a-f]{4}-/);
     assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${busy.subject}`, text: 'send José anyway' })).outcome, 'dispatched');
+  } finally { await w.close(); }
+});
+
+// ---- stage 4, round 5: a polite no, a late no, a name after a thank-you, and the safe yes forms ---------
+
+test('a polite no is a thank-you, and a no acts only on the notice it answers', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'Sam Lee', email: 'samlee@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-P1', customer_name: 'Rosa Alvarez', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const firstQuestion = `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-P1')).subject}`;
+    const say = (subject, text) => w.dispatcher.fromOwnerEmail({ subject: `Re: ${subject}`, text });
+    const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-P1'`)).rows[0].assigned_to;
+    const stoodDown = () => w.sent.filter(message => message.subject.startsWith('No longer yours')).length;
+    const assigned = await w.dispatcher.fromOwnerEmail({ subject: 'dispatch', text: 'send Alex to JOB-P1' });
+    assert.match(assigned.subject, /^Assigned: JOB-P1 \[Dispatch JOB-P1 r1\]$/, 'the notice says which assignment it is about');
+    const noChange = await say(assigned.subject, 'What time is that one again?');
+    assert.match(noChange.subject, /^No change: JOB-P1 \[Dispatch JOB-P1 k1\]$/);
+    // "No thanks" is a thank-you, whichever notice it answers.
+    for (const subject of [noChange.subject, assigned.subject]) for (const text of ['No thanks', 'No, thanks.', 'No thank you', 'Nope, thank you Darla!']) {
+      assert.equal((await say(subject, text))?.silent, true, text); assert.equal(await has(), 'Alex Rivers', text); assert.equal(stoodDown(), 0, text);
+    }
+    // A late no to the first question, after the job went to Alex, changes nothing and says so.
+    const late = await w.dispatcher.fromOwnerEmail({ subject: firstQuestion, text: 'No' });
+    assert.equal(late.outcome, 'dispatch-question'); assert.equal(await has(), 'Alex Rivers'); assert.equal(stoodDown(), 0);
+    assert.match(late.body, /^That reply answers an earlier message of mine, from before Alex Rivers had JOB-P1\. I didn't change anything\. To move it, reply with just the name; to cancel, reply undo\./);
+    // A bare no is an undo only to the Assigned notice; "No, leave it" is nothing; "undo" works on either current notice.
+    for (const [subject, text] of [[noChange.subject, 'No'], [assigned.subject, 'No, leave it'], [noChange.subject, 'No.']]) { await say(subject, text); assert.equal(await has(), 'Alex Rivers', text); }
+    assert.equal(stoodDown(), 0);
+    assert.match((await say(noChange.subject, 'undo')).body, /^Nobody has JOB-P1 now \(it was Alex Rivers's\)\./); assert.equal(stoodDown(), 1);
+    // The job goes to Sam Lee. Replies to the old notices about Alex no longer undo anything.
+    const moved = await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'send Sam Lee to JOB-P1' });
+    assert.match(moved.subject, /\[Dispatch JOB-P1 r3\]$/);
+    for (const [subject, text] of [[assigned.subject, 'No'], [assigned.subject, 'undo'], [noChange.subject, 'cancel that']]) {
+      const stale = await say(subject, text);
+      assert.equal(await has(), 'Sam Lee', text); assert.match(stale.body, /^That reply answers an earlier message of mine, from before Sam Lee had JOB-P1\. I didn't change anything\./, text);
+    }
+    assert.equal(stoodDown(), 1);
+    // The current Assigned notice: a bare no stands Sam Lee down.
+    await say(moved.subject, 'No'); assert.equal(await has(), ''); assert.equal(stoodDown(), 2);
+    // A notice with nothing to say which assignment it was about is not acted on either.
+    await w.dispatcher.assign('JOB-P1', 'Alex Rivers');
+    await say('Assigned: JOB-P1 [Dispatch JOB-P1]', 'undo'); assert.equal(await has(), 'Alex Rivers');
+  } finally { await w.close(); }
+});
+
+test('a name after a thank-you is who is being thanked, not who to send', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'Sam Lee', email: 'samlee@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-P2', customer_name: 'Rosa Alvarez', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const notice = (await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'send Alex to JOB-P2' })).subject;
+    const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-P2'`)).rows[0].assigned_to;
+    const before = w.sent.filter(message => /@crew\.test$/.test(message.to)).length;
+    for (const text of ['Thanks, Sam Lee', 'Thanks Sam Lee', 'Thanks!\nSam Lee', 'Thank you, Sam Lee.', 'Great, thanks Sam Lee!']) {
+      const answer = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${notice}`, text });
+      assert.equal(answer?.outcome, 'dispatch-question', text); assert.equal(await has(), 'Alex Rivers', text);
+      assert.match(answer.body, /^I read "Sam Lee" as who you were thanking, not as who to send\. I didn't change anything\. To move it, reply with just the name; to cancel, reply undo\./, text);
+    }
+    assert.equal(w.sent.filter(message => /@crew\.test$/.test(message.to)).length, before, 'no technician was emailed');
+    assert.deepEqual((await w.dispatcher.board()).jobs.find(job => job.jobId === 'JOB-P2').ownerNotes, [], 'and it is not filed as a note');
+    // The name first, then the thank-you, is an instruction.
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${notice}`, text: 'Sam Lee, thanks' })).outcome, 'dispatched'); assert.equal(await has(), 'Sam Lee');
+  } finally { await w.close(); }
+});
+
+test('the plain ways of saying yes are a yes; a yes with anything else is not', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'Sam Lee', email: 'samlee@crew.test', home_zip: '46220', equipment: 'sewer camera' });
+    let number = 0;
+    const ask = async () => { const id = `JOB-Y${++number}`; await w.jobs(create({ job_id: id, customer_name: `Customer ${id}`, service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' })); const subject = w.sent.find(message => message.subject.includes(`[Dispatch ${id}`)).subject; const job = (await w.dispatcher.board()).jobs.find(item => item.jobId === id); return { id, subject: `Re: ${subject}`, suggested: job.suggested.name, ranked: job.ranked }; };
+    const has = async id => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id=$1`, [id])).rows[0].assigned_to;
+    for (const make of [() => 'Yes, go ahead', () => 'Ok, do it.', name => `Yes ${name}`, name => `Yes, send ${name}`, name => `yes, ${name} please`, () => 'Yes\n\nDouglas Talley\nLegacy AI\n317-555-0100', () => 'Yes.\n\nDouglas Talley\nOwner, Legacy AI\ndouglas@example.test\nwww.legacyai.space']) {
+      const q = await ask(), text = make(q.suggested);
+      assert.equal((await w.dispatcher.fromOwnerEmail({ subject: q.subject, text })).outcome, 'dispatched', text); assert.equal(await has(q.id), q.suggested, text);
+    }
+    // A line copied from Darla's own list, truck and all.
+    const copied = await ask(), other = copied.ranked.find(entry => entry.name !== copied.suggested && entry.truck);
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: copied.subject, text: `${other.name} (${other.truck})` })).outcome, 'dispatched'); assert.equal(await has(copied.id), other.name);
+    // Not a yes: a yes that names someone else, a yes with a condition under it, a yes above a crew member's name.
+    const q = await ask(), someoneElse = q.ranked.find(entry => entry.name !== q.suggested).name;
+    for (const text of [`Yes, send ${someoneElse}`, 'Yes\nbut not before noon', `Yes\n\n${someoneElse}\nLegacy AI`, 'Yes, if he is free']) {
+      const answer = await w.dispatcher.fromOwnerEmail({ subject: q.subject, text });
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await has(q.id), '', text);
+    }
+    // Non-instructions are not filed as notes: a yes that could not be used, or "ok great" to a notice.
+    await w.dispatcher.assign(q.id, 'Alex Rivers');
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: Assigned: ${q.id} [Dispatch ${q.id} r1]`, text: 'ok great' }))?.silent, true);
+    const kept = (await w.dispatcher.board()).jobs.find(job => job.jobId === q.id).ownerNotes;
+    assert.ok(!kept.some(note => /Legacy AI|ok great/.test(note)), JSON.stringify(kept)); assert.ok(kept.some(note => note.endsWith('Yes but not before noon')), 'a condition is still worth keeping');
+    // A late yes on a job someone has: the subject says so, and the example is a name that means one person.
+    const late = await w.dispatcher.fromOwnerEmail({ subject: q.subject, text: 'yes' });
+    if (q.suggested !== 'Alex Rivers') { assert.match(late.subject, new RegExp(`^No change: ${q.id} `)); assert.doesNotMatch(late.body, /send Sam\./); }
   } finally { await w.close(); }
 });
 
