@@ -266,7 +266,7 @@ test('the chat and the phone never correct in place: the same key and time with 
   assert.match(event.summary, /Dana Miller$/);
 }));
 
-test('a correction that cannot be written is held: the owner is told once and no further press is asked for', async () => setup(async ({ slots, post, provider, sent }) => {
+test('a correction that cannot be written is held: the owner is told once and no further press is asked for', async () => setup(async ({ slots, post, check, provider, sent }) => {
   const requestId = randomUUID();
   provider.state.lose = 1;
   provider.state.blind = true;
@@ -281,6 +281,59 @@ test('a correction that cannot be written is held: the owner is told once and no
   assert.equal(checks(sent).length, 1, 'the owner is told once');
   assert.match(checks(sent)[0].body, /dana@example\.com/);
   assert.equal(bookings(sent).length, 0);
+  assert.equal(provider.events.size, 1);
+  // The page's own check never calls it booked while the record holds other details.
+  const asked = await read(await check(requestId));
+  assert.equal(asked.booked, false); assert.equal(asked.held, true);
+  assert.match(asked.error, /^Your booking for Friday, December 4 at 8:00 AM is on our calendar with the details you first entered/);
+  assert.equal(bookings(sent).length, 0); assert.equal(checks(sent).length, 1);
+}));
+
+// Round on 96374f7
+test('a correction that fails after an earlier hold: never answered booked, and the owner hears of the correction once', async () => setup(async ({ slots, post, check, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  assert.equal((await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' })).status, 202);
+  later(SETTLED);
+  assert.equal((await read(await check(requestId))).held, true, 'held: the calendar could not be read');
+  assert.equal(checks(sent).length, 1);
+  provider.state.blind = false;
+  provider.patch = async () => { throw new Error('PATCH refused'); };
+  const corrected = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+  assert.equal(corrected.held, true); assert.equal(corrected.booked, false);
+  const asked = await read(await check(requestId));
+  assert.equal(asked.booked, false); assert.equal(asked.held, true);
+  assert.equal(bookings(sent).length, 0, 'no "booked" email naming an address the calendar does not have');
+  assert.equal(checks(sent).length, 2, 'the failed correction is its own notice, sent once');
+  assert.match(checks(sent)[1].body, /dana@example\.com/);
+  assert.match(checks(sent)[1].body, /could not be updated/);
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' });
+  assert.equal(checks(sent).length, 2);
+  assert.deepEqual([...provider.events.values()][0].attendees.map(person => person.email), ['dana@exmaple.com']);
+}));
+
+test('a hold the visitor left behind is settled when the times are read: an hour the calendar proves free is offered again', async () => setup(async ({ slots, times, post, check, later, provider, pg }) => {
+  const requestId = randomUUID();
+  provider.state.drop = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start });
+  later(SETTLED);
+  assert.equal((await read(await check(requestId))).held, true);
+  assert.ok(!(await times()).some(slot => slot.start === slots[0].start), 'held while the calendar cannot be read');
+  provider.state.blind = false;
+  later(3600000);
+  assert.ok((await times()).some(slot => slot.start === slots[0].start), 'released once the calendar proves the hour free');
+  assert.equal((await pg.query("SELECT status FROM legacy_live_bookings WHERE request_id = $1", [`web:${requestId}`])).rows[0].status, 'failed');
+  assert.equal(provider.calls.length, 1, 'nothing was written by the release');
+}));
+
+test('a left-behind hold whose event is on the calendar is confirmed, not released', async () => setup(async ({ slots, times, post, later, provider, pg }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start });
+  provider.state.blind = false;
+  later(SETTLED);
+  assert.ok(!(await times()).some(slot => slot.start === slots[0].start));
+  assert.equal((await pg.query("SELECT status FROM legacy_live_bookings WHERE request_id = $1", [`web:${requestId}`])).rows[0].status, 'confirmed');
   assert.equal(provider.events.size, 1);
 }));
 
