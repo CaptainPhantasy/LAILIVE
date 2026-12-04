@@ -746,8 +746,8 @@ test('the amount on an expense line is the number written as money, never a coun
   assert.match((await email('expense 2 nights at the Holiday Inn in Fort Wayne 240.18', { subject: 'a' })).mail[0].body, /^L1: \$240\.18 paid to Holiday Inn on December 4, 2026, filed under Travel\./);
   assert.match((await email('expense 3 bags of concrete mix Menards $18.57', { subject: 'b' })).mail[0].body, /^L2: \$18\.57 paid to Menards on /);
   const open = await email('expense 2 nights Holiday Inn 240.18 and 3 bags 18.57', { subject: 'c' });
-  assert.equal(open.outcome, 'books-question'); assert.equal(open.mail[0].subject, '[Books] Not recorded: which number is the amount?');
-  assert.match(open.mail[0].body, /^Not recorded: "expense 2 nights Holiday Inn 240\.18 and 3 bags 18\.57" has more than one number and I could not tell which is the amount\. Send it with the amount written as money, like this: expense 240\.18 Holiday Inn 2 nights/);
+  assert.equal(open.outcome, 'books-question'); assert.equal(open.mail[0].subject, '[Books] Not recorded: which amount did you pay?');
+  assert.match(open.mail[0].body, /^Not recorded: "expense 2 nights Holiday Inn 240\.18 and 3 bags 18\.57" has more than one amount written as money, and I could not tell which one you paid\. Send one line for each amount, like this: expense 240\.18 Holiday Inn 2 nights/);
   // A clear line beside an open one is still recorded.
   const two = await email('expense 12.00 parking\nexpense 2 nights Holiday Inn 240.18 and 3 bags 18.57', { subject: 'd' });
   assert.equal(two.outcome, 'books-expense'); assert.match(two.mail[0].body, /^L3: \$12\.00 paid to parking[\s\S]*Not recorded: "expense 2 nights Holiday Inn/);
@@ -814,4 +814,36 @@ test('an expense line keeps its commas and full stops; the amount is the number 
   assert.equal(read.length, 0, 'none needed the reading, and none was cut short');
   const last = await email("expense 350 dump fee, Ray's Trash", { subject: 'again' });
   assert.match(last.mail[0].body, /^L10: \$350\.00 paid to Ray's Trash on /);
+});
+
+// PR 79 final review, round seven: the count rule needs no list of nouns.
+test('a whole number before the one amount written as money is a count, whatever is being counted', async t => {
+  const { expenseEntry, vendorIn } = await import('../lib/books.js');
+  const today = '2026-12-04';
+  const cases = [
+    ['expense 4 tires at Discount Tire 612.40', 61240, 'Discount Tire'],
+    ["expense 2 lunches Culver's 23.40", 2340, "Culver's"],
+    ['expense 6 boards Menards $48.12', 4812, 'Menards'],
+    ['expense 12 2x4s Home Depot 51.36', 5136, 'Home Depot'],
+    ['expense 10 shirts Vistaprint 148.00', 14800, 'Vistaprint'],
+    ['expense 3 bags of concrete mix Menards $18.57', 1857, 'Menards'],
+    ['expense 2 nights at the Holiday Inn in Fort Wayne 240.18', 24018, 'Holiday Inn'],
+    ['expense 612.40 Discount Tire 4 tires', 61240, 'Discount Tire'],
+    ['expense 45 Phillips 66 gas', 4500, 'Phillips 66'],
+    ['expense 40 Menards screws, caulk', 4000, 'Menards'],
+    ["expense 350 dump fee, Ray's Trash", 35000, "Ray's Trash"],
+    ['expense 30 U.S. Post Office stamps', 3000, 'U.S. Post Office'],
+    ['expense 125 Dr. Patel DOT physical', 12500, 'Dr. Patel DOT'],
+    ['expense 89.99 Harbor Freight 2 ton jack', 8999, 'Harbor Freight'],
+    ['expense 60 Rural King 11/22', 6000, 'Rural King'],
+    ['expense 40 parts 2 boxes', 4000, 'parts boxes'],
+  ];
+  for (const [line, cents, vendor] of cases) { const entry = expenseEntry(line, today); assert.equal(entry.cents, cents, line); assert.equal(vendorIn(entry.words), vendor, line); }
+  assert.equal(expenseEntry('expense 4 tires at Discount Tire 612.40', today).words, '4 tires at Discount Tire', 'the count stays in the description');
+  // Two or more numbers written as money: he is asked, and nothing is recorded for that line.
+  for (const line of ['expense 2 nights Holiday Inn 240.18 and 3 bags 18.57', 'expense 18.57 Menards and 240.18 Holiday Inn', 'expense $40 Menards and $12 Shell']) assert.deepEqual(expenseEntry(line, today), { unsure: true }, line);
+  const { email, entries } = await world(t);
+  for (const [n, [line]] of cases.slice(0, 5).entries()) assert.equal((await email(line, { subject: `c${n}` })).outcome, 'books-expense', line);
+  assert.equal((await email('expense 18.57 Menards and 240.18 Holiday Inn', { subject: 'open' })).outcome, 'books-question');
+  assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[61240, 'Discount Tire'], [2340, "Culver's"], [4812, 'Menards'], [5136, 'Home Depot'], [14800, 'Vistaprint']]);
 });
