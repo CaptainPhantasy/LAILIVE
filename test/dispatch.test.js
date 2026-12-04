@@ -852,13 +852,13 @@ test('a line under a yes is a signature only when it is the owner\'s own name or
     const has = async id => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id=$1`, [id])).rows[0].assigned_to;
     // Any other line under a yes means the reply is not just a yes.
     const q = await ask();
-    for (const [first, second] of [['Ok', 'Wait'], ['Yes', 'Tomorrow'], ['Okay', 'Hold'], ['Ok', 'Later'], ['Yes', 'Maybe'], ['Ok', 'Cancel'], ['Yes', 'After Lunch'], ['Ok', 'Not Sam Lee'], ['Yes', 'Pat Smith'], ['Yes', '317-555-0100']]) for (const gap of ['\n', '\n\n']) {
+    for (const [first, second] of [['Ok', 'Wait'], ['Yes', 'Tomorrow'], ['Okay', 'Hold'], ['Ok', 'Later'], ['Yes', 'Maybe'], ['Ok', 'Cancel'], ['Yes', 'After Lunch'], ['Ok', 'Not Sam Lee'], ['Yes', 'Pat Smith']]) for (const gap of ['\n', '\n\n']) {
       const text = `${first}${gap}${second}`, answer = await w.dispatcher.fromOwnerEmail({ subject: q.subject, text, sender: DOUGLAS });
       assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await has(q.id), '', text);
       assert.match(answer.body, /^I didn't change anything\. Nobody has JOB-Z1 yet\. To send someone, reply with just the name/, text);
     }
-    // His name is known only from the mail itself: without it, "Douglas Talley" is just another line.
-    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: q.subject, text: 'Yes\n\nDouglas Talley' })).outcome, 'dispatch-question'); assert.equal(await has(q.id), '');
+    // Round 7: lines under a yes with no instruction in them are a signature, known or not (a phone number,
+    // or his name when the mail carries no display name). See the round 7 test below.
     // The owner's own name, the business name, his address and the company's site: a signature, so the yes stands.
     for (const text of ['Yes\n\nDouglas Talley', 'Yes\n\nDouglas', 'Yes\n\nDouglas Talley\nLegacy AI', 'Yes.\n\nDouglas Talley\nOwner, Legacy AI\ndouglas@example.test\nwww.legacyai.space', 'Yes\nThanks,\nDouglas', 'Yes\nRegards, Douglas Talley', 'Yes\n- Douglas', 'Yes\n-- \nAnything At All\nWait', 'Ok.\n\nThanks,\nDouglas Talley\nLegacy AI']) {
       const next = await ask();
@@ -927,4 +927,73 @@ test('the dispatch board page is its own page with three layouts, named motion a
   // The page shows what the server worked out and never invents an assignment itself.
   assert.match(js, /\/api\/owner\/dispatch/); assert.doesNotMatch(js, /innerHTML/);
   assert.doesNotMatch(html + css + js, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u, 'no emoji');
+});
+
+// ---- stage 4, round 7: a yes signed with an ordinary signature block confirms; an instruction under it is named ----
+
+test('under a first-line answer, lines with no instruction in them are a signature; a line with one is named', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'Sam Lee', email: 'samlee@crew.test', home_zip: '46220', equipment: 'sewer camera' });
+    let number = 0;
+    const ask = async () => { const id = `JOB-R7${String.fromCharCode(97 + number++)}`; await w.jobs(create({ job_id: id, customer_name: `Customer ${id}`, service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' })); return { id, subject: `Re: ${w.sent.find(message => message.subject.includes(`[Dispatch ${id} `)).subject}` }; };
+    const has = async id => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id=$1`, [id])).rows[0].assigned_to;
+    const TEST = { name: 'Douglas (test)', address: 'douglas@example.test' };
+    // Ordinary Apple Mail / Outlook signature blocks, with and without a display name on the mail.
+    for (const [text, sender] of [
+      ['Yes\n\nDouglas (test)\nOwner, Legacy AI\n812-412-3454', TEST],
+      ['Yes\n\nDouglas (test)\nLegacy AI\nBrown County, Indiana', TEST],
+      ['Yes\n\nDouglas (test)\nLegacy AI\nLicensed and insured', TEST],
+      ['Yes\n\nDouglas', undefined],
+      ['Yes\n\nDouglas Talley\nLegacy AI', undefined],
+      ['Yes\n\nDouglas Talley\nTalley Plumbing & Drain\n(317) 555-0100\n123 Main St, Nashville, IN 47448\nwww.talleyplumbing.test\noffice@talleyplumbing.test\n"Fast, fair and friendly"', undefined],
+      ['Ok.\nDouglas | Owner\nCell 812.412.3454', undefined],
+    ]) {
+      const q = await ask(), answer = await w.dispatcher.fromOwnerEmail({ subject: q.subject, text, ...(sender ? { sender } : {}) });
+      assert.equal(answer.outcome, 'dispatched', text); assert.notEqual(await has(q.id), '', text);
+    }
+    // Every line under the yes is checked: one instruction anywhere stops it, and Darla names that line.
+    for (const [text, line, why] of [
+      ['Yes\n\nDouglas (test)\nWait for my call', 'Wait for my call', /"wait"/],
+      ['Yes\nDouglas\nMonday 8am', 'Monday 8am', /a day or time/],
+      ['Yes\nDouglas\nAfter lunch', 'After lunch', /a day or time \("lunch"\)/],
+      ['Yes\nCan Sam go?', 'Can Sam go?', /a question/],
+      ['Yes\nDouglas\nSend Alex instead', 'Send Alex instead', /the name Alex Rivers/],
+      ['Yes\nDouglas\nSam Ortiz', 'Sam Ortiz', /the name Sam Ortiz/],
+      ["Yes\nDon't forget the permit", "Don't forget the permit", /"don't"/],
+      ['Yes\nDouglas\nMove it to the shop job', 'Move it to the shop job', /"move"/],
+      ['Ok\nMaybe', 'Maybe', /"maybe"/],
+    ]) {
+      const q = await ask(), answer = await w.dispatcher.fromOwnerEmail({ subject: q.subject, text, sender: TEST });
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await has(q.id), '', text);
+      assert.match(answer.body, /^I didn't change anything\. Nobody has JOB-R7\w yet\. To send someone, reply with just the name, or reply yes to send /, text);
+      assert.ok(answer.body.includes(`the line "${line}" under it has `), text); assert.match(answer.body, why, text);
+      assert.match(answer.body, /Your signature under an answer is fine/, text);
+    }
+    // The loop is gone: the owner replies yes again with the same automatic signature, and it confirms.
+    const looped = await ask(), signed = 'Yes\n\nDouglas (test)\nOwner, Legacy AI\n812-412-3454\nBrown County, Indiana\nLicensed and insured';
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: looped.subject, text: 'Yes\nTomorrow\n\nDouglas (test)', sender: TEST })).outcome, 'dispatch-question');
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: looped.subject, text: signed, sender: TEST })).outcome, 'dispatched'); assert.notEqual(await has(looped.id), '');
+    // A name or an undo on the first line, signed the same way, is followed too (Darla's own how-to asks for them).
+    const named = await ask(), moved = await w.dispatcher.fromOwnerEmail({ subject: named.subject, text: 'Sam Lee\n\nDouglas (test)\nBrown County, Indiana', sender: TEST });
+    assert.equal(moved.outcome, 'dispatched'); assert.equal(await has(named.id), 'Sam Lee');
+    assert.match((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${moved.subject}`, text: 'Undo\n\nDouglas (test)\nLicensed and insured', sender: TEST })).body, /^Nobody has JOB-R7\w now \(it was Sam Lee's\)\./); assert.equal(await has(named.id), '');
+  } finally { await w.close(); }
+});
+
+test('the business\'s stationery contact is the owner\'s own signature, and only exact lines are', async () => {
+  const { ownReply } = await import('../lib/dispatch.js');
+  const own = { names: new Set(['douglas test', 'douglas', 'legacy ai', 'brown county indiana', 'brown county', 'indiana']), emails: new Set(['douglas@legacyai.space']), phones: new Set(['8124123454']), hosts: new Set(['legacyai.space']) };
+  const read = ownReply('Yes\n\nDouglas (test)\nOwner, Legacy AI\n812-412-3454\nBrown County, Indiana\nlegacyai.space\ndouglas@legacyai.space\nhttps://legacyai.space', own);
+  assert.equal(read.body, 'Yes'); assert.deepEqual(read.lines, ['Yes']);
+  // Through the dispatcher, the stationery comes from the record (Legacy AI's built-in stationery here).
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-R7S', customer_name: 'Rosa Alvarez', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const subject = `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-R7S')).subject}`;
+    // "Yes" over the stationery lines and a crew member's name: the name is still an instruction.
+    const answer = await w.dispatcher.fromOwnerEmail({ subject, text: 'Yes\nCheck with Sam first\n812-412-3454\nBrown County, Indiana' });
+    assert.equal(answer.outcome, 'dispatch-question'); assert.match(answer.body, /the line "Check with Sam first" under it has the name Sam Ortiz in it/);
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject, text: 'Yes\n812-412-3454\nBrown County, Indiana\ndouglas@legacyai.space\nlegacyai.space' })).outcome, 'dispatched');
+  } finally { await w.close(); }
 });
