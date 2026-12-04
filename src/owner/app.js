@@ -48,7 +48,7 @@ async function refresh(){
   if(data.jobs){
     $('jobs').replaceChildren();
     if(!data.jobs.jobs.length)$('jobs').append(node('p','No jobs yet.'));
-    data.jobs.jobs.forEach(job=>{const a=node('article','');a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));$('jobs').append(a);});
+    data.jobs.jobs.forEach(job=>{const a=node('article','');a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));const kept=job.photos;if(kept&&(kept.required||kept.before||kept.after)){const line=node('p',kept.before||kept.after?`Photos kept with the job: ${kept.before} before, ${kept.after} after.`:'Photos: none yet. A before and an after photo are part of this job.');line.className='muted';a.append(line);}$('jobs').append(a);});
   } else fail('jobs','Jobs');
   if(data.documents){
     $('documents').replaceChildren();

@@ -40,7 +40,9 @@ test('each tap advances exactly one step and completion emails the owners once',
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   const handler = createJobHandler({ getDb: () => db, mail: async message => { sent.push(message); return true; }, env });
   try {
-    await handler(create({ job_id: 'JOB-2', customer_name: 'Lee Roe', service: 'Repair' }));
+    // This job is made without the photo checklist, so the four status steps are tested on their
+    // own. The checklist, and the steps it holds, are tested in test/job-photos.test.js.
+    await handler(create({ job_id: 'JOB-2', customer_name: 'Lee Roe', service: 'Repair', photos: false }));
     const token = tokenOf(linkFrom(sent[0].body));
     for (const expected of ['en_route', 'on_site', 'working', 'done']) {
       const html = await (await handler(advance(token))).text();
