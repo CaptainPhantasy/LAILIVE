@@ -1032,14 +1032,14 @@ test('a second person beside "send the invoice to ...", or a question opening wi
 // document's facts, so none is one plain send sentence).
 test('every email-lane case from the PR 56 rounds approves or holds exactly as the strict gate says', async () => {
   const cases = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./fixtures/owner-email-gate-cases.json', import.meta.url), 'utf8'));
-  assert.equal(cases.length, 447);
+  assert.equal(cases.length, 472);
   for (const item of cases) {
     // A case with subjects is checked against the subjects of Darla's emails about the draft too (PR56-25).
     const subject = item.subjects ? { subject: item.subject, subjects: item.subjects } : {};
     if (item.type === 'reply') assert.equal(isApproval(item.text, item.kind ?? undefined, { ...(item.sent === undefined ? darla : { sent: item.sent }), ...subject }), item.approve, `${item.id}: ${item.subject ?? ''} | ${item.text}`);
     else assert.equal(sendRequested(item.text, item.recipient, { kind: item.kind, fields: { client: { name: item.name ?? undefined } } }, { subject: item.subject }), item.send, `${item.id}: ${item.text}`);
   }
-  assert.equal(cases.filter(item => item.approve).length, 70);
+  assert.equal(cases.filter(item => item.approve).length, 77);
   assert.equal(cases.filter(item => item.send).length, 0);
   for (const id of ['QA4', 'QA12', 'QA14', 'QA1', 'QA6', 'QA7', 'QA8', 'TA9', 'QB5', 'QB14', 'SG1', 'SG2', 'SG3', 'SJ1', 'SJ2', 'OK1', 'PN1'])
     for (const item of cases.filter(entry => entry.id === id || entry.id === `${id}r`)) assert.ok(!item.approve && !item.send, `${item.id} is a recorded false send and must hold`);
@@ -1304,5 +1304,58 @@ test('strict gate through the intake: the review subject untouched, re-marked or
       assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved'], make(review.subject));
       assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
     } finally { await pg.close(); }
+  }
+});
+
+// Review 6186446395 at e0d750a: iPhone Mail quotes its own attribution line ("> On Dec 3, 2026, at 5:00 PM,
+// Darla <...> wrote:"), so every iOS reply was held below the quote, APPROVE to the hold notice too. An
+// attribution about Darla's email is part of her quoted history at any quote depth; any other quoted line
+// still must be in her email. Shapes: iPhone Mail, Apple Mail on a Mac, Gmail and Outlook for iOS.
+test('mail-app replies to the real review email: a plain approval sends once, a correction above, below or inside the quote holds', async () => {
+  const N = '\u202f';
+  const shapes = {
+    ios: (top, body, inside, below) => `${top}\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00${N}PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n> \n${body.map((line, i) => `${line ? `> ${line}` : '> '}${i === 0 && inside ? `\n${inside}` : ''}`).join('\n')}${below ? `\n\n${below}` : ''}\n`,
+    applemail: (top, body, inside, below) => `${top}\n\nOn Dec 3, 2026, at 5:00${N}PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n\n${body.map((line, i) => `${line ? `> ${line}` : '>'}${i === 0 && inside ? `\n${inside}` : ''}`).join('\n')}${below ? `\n\n${below}` : ''}\n`,
+    gmail: (top, body, inside, below) => `${top}\n\nOn Thu, Dec 3, 2026 at 5:00${N}PM Darla at Legacy AI <darla@legacyai.space>\nwrote:\n\n${body.map((line, i) => `${line ? `> ${line}` : '>'}${i === 0 && inside ? `\n${inside}` : ''}`).join('\n')}${below ? `\n\n${below}` : ''}\n`,
+    outlookIos: (top, body, inside, below, subject) => `${top}\n\nGet Outlook for iOS<https://aka.ms/o0ukef>\n________________________________\nFrom: Darla at Legacy AI <darla@legacyai.space>\nSent: Thursday, December 3, 2026 5:00:00 PM\nTo: Douglas <owner@example.test>\nSubject: ${subject}\n\n${body.map((line, i) => `${line}${i === 0 && inside ? `\n${inside}` : ''}`).join('\n')}${below ? `\n\n${below}` : ''}\n`,
+  };
+  for (const [client, shape] of Object.entries(shapes)) {
+    for (const [variant, top, inside, below, expected] of [
+      ['approve', 'Approve', '', '', 'approved'],
+      ['above', 'Change "Website setup." to "Website build."', '', '', null],
+      ['below', 'Approve', '', 'Actually make it 450 first', 'held-below-quote'],
+      ['inside', 'Approve', 'Make it 450 first', '', 'held-below-quote'],
+    ]) {
+      const label = `${client} ${variant}`;
+      const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+      const mail = async value => { sent.push(value); };
+      const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+      const messages = [{ uid: 61, from: { address: OWNER }, subject: 'Invoice', messageId: '<m1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe $500 for website setup for jane@doe.test' }];
+      const box = mailbox(messages);
+      const reading = { kind: 'invoice', title: 'Website setup', content: 'Website setup.', recipient: 'jane@doe.test', items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Jane Doe' } } };
+      const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+      try {
+        assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], label);
+        // The review email exactly as Darla sent it, quoted by his mail app.
+        const review = sent.find(m => m.subject.startsWith('Draft for approval: Website setup'));
+        assert.ok(review, label);
+        const body = String(review.body || review.text).replace(/\r\n/g, '\n').trimEnd().split('\n');
+        messages.push({ uid: 62, from: { address: OWNER }, subject: `Re: ${review.subject}`, messageId: '<m2@g>', date: new Date().toISOString(), source: signed(OWNER), text: shape(top, body, inside, below, review.subject) });
+        const outcomes = (await (await intake(hook())).json()).outcomes;
+        if (expected) assert.deepEqual(outcomes, [expected], label);
+        else assert.notEqual(outcomes[0], 'approved', label);
+        assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, expected === 'approved' ? 1 : 0, `${label}: customer emails`);
+        if (variant === 'above') assert.ok(!/held/.test(outcomes[0]), `${label}: the edit reaches the edit handler, not a hold (${outcomes[0]})`);
+        if (client === 'ios' && variant === 'inside') {
+          // He follows the hold notice and replies APPROVE from his iPhone, quoting that notice.
+          const notice = sent.at(-1);
+          assert.equal(notice.subject, `Not sent: Website setup [Draft ${/\[Draft (\w+)/.exec(review.subject)[1]} v1]`);
+          assert.match(notice.body, /"Make it 450 first"/);
+          messages.push({ uid: 63, from: { address: OWNER }, subject: `Re: ${notice.subject}`, messageId: '<m3@g>', date: new Date().toISOString(), source: signed(OWNER), text: shapes.ios('APPROVE', notice.body.split('\n'), '', '') });
+          assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved'], 'APPROVE from iPhone Mail to the hold notice sends it');
+          assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1, 'the customer got it once');
+        }
+      } finally { await pg.close(); }
+    }
   }
 });

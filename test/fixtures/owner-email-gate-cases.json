@@ -4164,5 +4164,230 @@
   "subject": "",
   "text": "Send the invoice to him. mona.pell@example.com",
   "send": false
+ },
+ {
+  "id": "MA1",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios reply to Darla's review email, approve",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": true
+ },
+ {
+  "id": "MA2",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios reply to Darla's review email, above",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Change \"Website setup.\" to \"Website build.\"\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA3",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios reply to Darla's review email, below",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n\nActually make it 450 first\n",
+  "approve": false
+ },
+ {
+  "id": "MA4",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios reply to Darla's review email, inside",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\nMake it 450 first\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA5",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios-wrapped reply to Darla's review email, approve",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space>\n> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": true
+ },
+ {
+  "id": "MA6",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios-wrapped reply to Darla's review email, above",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Change \"Website setup.\" to \"Website build.\"\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space>\n> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA7",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios-wrapped reply to Darla's review email, below",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space>\n> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n\nActually make it 450 first\n",
+  "approve": false
+ },
+ {
+  "id": "MA8",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios-wrapped reply to Darla's review email, inside",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space>\n> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\nMake it 450 first\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA9",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "applemail reply to Darla's review email, approve",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nOn Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n\n> Your invoice was saved. The draft PDF on your letterhead is attached.\n>\n> Website setup.\n>\n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n>\n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n>\n> Nothing has been sent to a customer.\n",
+  "approve": true
+ },
+ {
+  "id": "MA10",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "applemail reply to Darla's review email, above",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Change \"Website setup.\" to \"Website build.\"\n\nOn Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n\n> Your invoice was saved. The draft PDF on your letterhead is attached.\n>\n> Website setup.\n>\n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n>\n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n>\n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA11",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "applemail reply to Darla's review email, below",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nOn Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n\n> Your invoice was saved. The draft PDF on your letterhead is attached.\n>\n> Website setup.\n>\n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n>\n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n>\n> Nothing has been sent to a customer.\n\nActually make it 450 first\n",
+  "approve": false
+ },
+ {
+  "id": "MA12",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "applemail reply to Darla's review email, inside",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nOn Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n\n> Your invoice was saved. The draft PDF on your letterhead is attached.\nMake it 450 first\n>\n> Website setup.\n>\n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n>\n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n>\n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA13",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "gmail reply to Darla's review email, approve",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nOn Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <darla@legacyai.space>\nwrote:\n\n> Your invoice was saved. The draft PDF on your letterhead is attached.\n>\n> Website setup.\n>\n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n>\n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you\n> want.\n>\n> Nothing has been sent to a customer.\n",
+  "approve": true
+ },
+ {
+  "id": "MA14",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "gmail reply to Darla's review email, above",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Change \"Website setup.\" to \"Website build.\"\n\nOn Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <darla@legacyai.space>\nwrote:\n\n> Your invoice was saved. The draft PDF on your letterhead is attached.\n>\n> Website setup.\n>\n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n>\n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you\n> want.\n>\n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA15",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "gmail reply to Darla's review email, below",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nOn Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <darla@legacyai.space>\nwrote:\n\n> Your invoice was saved. The draft PDF on your letterhead is attached.\n>\n> Website setup.\n>\n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n>\n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you\n> want.\n>\n> Nothing has been sent to a customer.\n\nActually make it 450 first\n",
+  "approve": false
+ },
+ {
+  "id": "MA16",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "gmail reply to Darla's review email, inside",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nOn Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <darla@legacyai.space>\nwrote:\n\n> Your invoice was saved. The draft PDF on your letterhead is attached.\nMake it 450 first\n>\n> Website setup.\n>\n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n>\n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you\n> want.\n>\n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA17",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "outlook-ios reply to Darla's review email, approve",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nGet Outlook for iOS<https://aka.ms/o0ukef>\n________________________________\nFrom: Darla at Legacy AI <darla@legacyai.space>\nSent: Thursday, December 3, 2026 5:00:00 PM\nTo: Douglas <owner@example.test>\nSubject: Draft for approval: Website setup\n\nYour invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\nhttps://legacyai.space/api/frontdesk/document?token=placeholder-token\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.\n",
+  "approve": true
+ },
+ {
+  "id": "MA18",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "outlook-ios reply to Darla's review email, above",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Change \"Website setup.\" to \"Website build.\"\n\nGet Outlook for iOS<https://aka.ms/o0ukef>\n________________________________\nFrom: Darla at Legacy AI <darla@legacyai.space>\nSent: Thursday, December 3, 2026 5:00:00 PM\nTo: Douglas <owner@example.test>\nSubject: Draft for approval: Website setup\n\nYour invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\nhttps://legacyai.space/api/frontdesk/document?token=placeholder-token\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA19",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "outlook-ios reply to Darla's review email, below",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nGet Outlook for iOS<https://aka.ms/o0ukef>\n________________________________\nFrom: Darla at Legacy AI <darla@legacyai.space>\nSent: Thursday, December 3, 2026 5:00:00 PM\nTo: Douglas <owner@example.test>\nSubject: Draft for approval: Website setup\n\nYour invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\nhttps://legacyai.space/api/frontdesk/document?token=placeholder-token\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.\n\nActually make it 450 first\n",
+  "approve": false
+ },
+ {
+  "id": "MA20",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "outlook-ios reply to Darla's review email, inside",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nGet Outlook for iOS<https://aka.ms/o0ukef>\n________________________________\nFrom: Darla at Legacy AI <darla@legacyai.space>\nSent: Thursday, December 3, 2026 5:00:00 PM\nTo: Douglas <owner@example.test>\nSubject: Draft for approval: Website setup\n\nYour invoice was saved. The draft PDF on your letterhead is attached.\nMake it 450 first\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\nhttps://legacyai.space/api/frontdesk/document?token=placeholder-token\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA21",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios attribution naming someone else",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Jane Doe <jane@doe.test> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA22",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios attribution with his words in it",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla make it 450 wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA23",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios correction typed as a quoted line",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> Make it 450 first\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": false
+ },
+ {
+  "id": "MA24",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios plain Yes",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Yes\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:00 PM, Darla at Legacy AI <darla@legacyai.space> wrote:\n> \n> Your invoice was saved. The draft PDF on your letterhead is attached.\n> \n> Website setup.\n> \n> Review, edit, download PDF, or approve customer delivery:\n> https://legacyai.space/api/frontdesk/document?token=placeholder-token\n> \n> Reply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n> \n> Nothing has been sent to a customer.\n",
+  "approve": true
+ },
+ {
+  "id": "MA25",
+  "type": "reply",
+  "kind": "invoice",
+  "note": "ios reply quoting Gmail quote two deep",
+  "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to jane@doe.test, or reply with the changes you want.\n\nNothing has been sent to a customer.",
+  "text": "Approve\n\nSent from my iPhone\n\n> On Dec 3, 2026, at 5:10 PM, Darla <darla@legacyai.space> wrote:\n> \n>> On Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <darla@legacyai.space> wrote:\n>> Website setup.\n",
+  "approve": true
  }
 ]
