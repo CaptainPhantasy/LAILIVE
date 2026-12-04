@@ -434,3 +434,62 @@ test('holds that cannot settle never starve later ones, and long-past ones are n
   await times();
   assert.equal(provider.reads, reads, 'past appointments are not read');
 }));
+
+// Round 6183513593 (on cdf5564)
+test('chat and phone: a corrected retry after a write that never landed books with the corrected details', async () => setup(async ({ slots, later, provider }) => {
+  const db = drizzle(new PGlite());
+  const clock = { now: START };
+  const booking = createLiveBooking({ getDb: () => db, env: client, provider, now: () => clock.now });
+  const schedule = { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 };
+  const requestId = `closer:session-1:${'c'.repeat(16)}`;
+  provider.state.drop = 1; provider.state.blind = true;
+  const first = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@exmaple.com', approved: true, requestId }, { company: 'Fixture Plumbing', schedule });
+  assert.equal(first.booked, false); assert.equal(provider.events.size, 0);
+  provider.state.blind = false; clock.now += SETTLED;
+  const fixed = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@example.com', approved: true, requestId }, { company: 'Fixture Plumbing', schedule });
+  assert.equal(fixed.booked, true, 'nothing was booked, so the corrected details book');
+  assert.equal(provider.events.size, 1);
+  assert.deepEqual([...provider.events.values()][0].attendees.map(person => person.email), ['dana@example.com']);
+  // While the earlier attempt is still unsettled, other details are not told the hour is taken.
+  const other = `closer:session-2:${'d'.repeat(16)}`;
+  provider.state.drop = 1; provider.state.blind = true;
+  await booking.reserve({ slotStart: slots.at(-1).start, name: 'Eve Park', email: 'eve@exmaple.com', approved: true, requestId: other }, { company: 'Fixture Plumbing', schedule });
+  const early = await booking.reserve({ slotStart: slots.at(-1).start, name: 'Eve Park', email: 'eve@example.com', approved: true, requestId: other }, { company: 'Fixture Plumbing', schedule });
+  assert.equal(early.booked, false); assert.equal(early.conflict, undefined); assert.equal(early.uncertain, true);
+}));
+
+test('Book Online: a correction that reached the calendar but whose answer was lost is read back and reported booked', async () => setup(async ({ slots, post, check, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' });
+  later(SETTLED);
+  assert.equal((await read(await check(requestId))).held, true);
+  provider.state.blind = false;
+  const patch = provider.patch;
+  provider.patch = async (id, changes) => { await patch(id, changes); throw new Error('timeout after PATCH'); };
+  const corrected = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+  assert.equal(corrected.booked, true, 'the corrected event is read back');
+  assert.deepEqual([...provider.events.values()][0].attendees.map(person => person.email), ['dana@example.com']);
+  assert.equal((await read(await check(requestId))).booked, true);
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }))).booked, true);
+  assert.equal(checks(sent).length, 1, 'only the first hold asked the owner to check');
+  assert.equal(bookings(sent).length, 1);
+  assert.match(bookings(sent)[0].subject, /\(details corrected\)/);
+}));
+
+test("Book Online: the page's check alone reads back a correction whose answer was lost", async () => setup(async ({ slots, post, check, later, provider, pg }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' });
+  provider.state.blind = false;
+  // The correction lands on the calendar, but its press never reached the record.
+  const [event] = provider.events.values();
+  const row = (await pg.query('SELECT fingerprint FROM legacy_live_bookings')).rows[0];
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }); // corrected and recorded
+  const fixedPrint = (await pg.query('SELECT fingerprint FROM legacy_live_bookings')).rows[0].fingerprint;
+  await pg.query('UPDATE legacy_live_bookings SET fingerprint = $1', [row.fingerprint]);
+  assert.notEqual(fixedPrint, row.fingerprint);
+  assert.equal((await read(await check(requestId))).booked, true, 'the event carries the corrected details');
+  assert.equal((await pg.query('SELECT fingerprint FROM legacy_live_bookings')).rows[0].fingerprint, fixedPrint);
+  void event; void later;
+}));
