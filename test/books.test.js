@@ -546,7 +546,8 @@ test('a job photo with a short note is never a receipt: the reading decides, and
   assert.equal(read.length, 3, 'all three reached Darla\'s usual reading');
   assert.deepEqual(await entries().catch(() => []), [], 'nothing was booked');
   // The reading is shown the files by name, so it can tell a receipt from a job photo.
-  assert.deepEqual(shown[0].context, { attachedFiles: ['IMG_1.jpg'] });
+  // Only the files field is this test's concern: other readers (PR 73's photos) may add their own fields.
+  assert.deepEqual(shown[0].context.attachedFiles, ['IMG_1.jpg']);
   // The same kind of short note is a receipt when the reading says so, whatever its length or words.
   const lunch = await email('Culvers with the crew, forty one twelve', { subject: 'today', files: photo(4), receipt: true });
   assert.equal(lunch.outcome, 'books-receipt');
@@ -569,9 +570,11 @@ test('when the reading cannot be made, an email with a file books nothing and is
   assert.deepEqual(await sweep(), ['books-receipt']);
   assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[8412, 'Home Depot']]);
   assert.match(sent.at(-1).subject, /^\[Books L1\] Recorded: receipt from Home Depot \$84\.12$/);
-  // Without a file, a reading that fails is answered the way it always was.
+  // Without a file, a reading that cannot be made is kept to be read again too (PR 61: an AI outage
+  // never blames his email), and he is not told anything yet.
   readingIsDown(true);
-  assert.equal((await email('quote Pat for the deck', { subject: 'deck' })).outcome, 'unreadable');
+  const plain = await email('quote Pat for the deck', { subject: 'deck' });
+  assert.equal(plain.outcome, 'retry'); assert.equal(plain.mail.length, 0);
 });
 
 test('a file with no words at all is looked at: a receipt is recorded, anything else is left alone', async t => {
