@@ -49,15 +49,21 @@ const painIcons = ["M8 3H5a2 2 0 0 0-2 2c0 9 7 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 
     updateResults();
   }
 
+  // Set on the first send. A confirmation shown for earlier picks must not stand under different ones.
+  let intakeSend = null;
+
   function updateResults() {
+    if (intakeSend) intakeSend.picksChanged(); else document.getElementById('intakeStatus').textContent = '';
     const results = document.getElementById('intakeResults');
     const counter = document.getElementById('intakeCounter');
     const headline = document.getElementById('intakeHeadline');
     const matches = document.getElementById('intakeMatches');
+    const next = document.getElementById('intakeNext');
 
     if (selected.size === 0) {
       results.classList.remove('visible');
       counter.textContent = 'Select one or more pain points above';
+      next.hidden = true;
       headline.textContent = "We'll map your picks to the solutions that fix them.";
       matches.innerHTML = '';
       return;
@@ -72,6 +78,7 @@ const painIcons = ["M8 3H5a2 2 0 0 0-2 2c0 9 7 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 
     const m = matched.size;
 
     results.classList.add('visible');
+    next.hidden = false;
     counter.textContent = `▸ ${n} pain point${n > 1 ? 's' : ''} selected · ${m} matching solution${m > 1 ? 's' : ''}`;
 
     const headlines = [
@@ -93,6 +100,17 @@ const painIcons = ["M8 3H5a2 2 0 0 0-2 2c0 9 7 16 16 16a2 2 0 0 0 2-2v-3l-5-2-2 
     });
   }
 
+
+  // The picks become an inquiry the visitor reviews and confirms; until then nobody has been told anything.
+  const sendPicks = document.getElementById('intakeSend'), sendStatus = document.getElementById('intakeStatus');
+  sendPicks.addEventListener('click', async () => {
+    sendPicks.disabled = true;
+    try {
+      intakeSend ||= (await import('/intake-send.js')).intakeSender({ button: sendPicks, status: sendStatus, picked: () => PAINS.filter(p => selected.has(p.id)), serviceNames,
+        requestLead: async context => (await import('/lead-gate.js')).requestLead(context) });
+    } catch { sendStatus.textContent = 'The inquiry service could not connect. Please try again or email douglas@legacyai.space.'; sendPicks.disabled = false; return; }
+    await intakeSend.send();
+  });
 
 document.getElementById("intakeCounter").setAttribute("aria-live","polite");
 if(document.modelContext?.registerTool){const lifecycle=new AbortController();window.addEventListener('pagehide',()=>lifecycle.abort(),{once:true});try{Promise.resolve(document.modelContext.registerTool({name:'select_pain_points',description:'Select business pain points and update the visible matching solutions.',inputSchema:{type:'object',properties:{painIds:{type:'array',uniqueItems:true,items:{type:'string',enum:PAINS.map(p=>p.id)}}},required:['painIds'],additionalProperties:false},annotations:{readOnlyHint:false},execute(input){if(!input||!Array.isArray(input.painIds)||Object.keys(input).some(k=>k!=='painIds')||input.painIds.some(id=>!PAINS.some(p=>p.id===id))||new Set(input.painIds).size!==input.painIds.length)throw new Error('Supply unique supported pain IDs.');const want=new Set(input.painIds);[...grid.querySelectorAll('button')].forEach((b,i)=>{if(selected.has(PAINS[i].id)!==want.has(PAINS[i].id))b.click()});return {selected:[...selected],solutions:[...document.querySelectorAll('.match-pill')].map(a=>({name:a.textContent,url:a.getAttribute('href')}))}}},{signal:lifecycle.signal})).catch(()=>{});}catch{}}

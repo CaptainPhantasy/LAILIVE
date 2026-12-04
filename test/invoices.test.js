@@ -250,3 +250,38 @@ test('invoice due notices honor the owner choice', async () => {
     assert.equal(sent.length, 0);
   } finally { await pg.close(); }
 });
+
+// Found by dogfooding on 2026-12-03: the reminder a customer received named the
+// invoice by its internal title, printed the date as 2026-11-24, and said "was due"
+// even for an invoice not yet due.
+test('the default reminder names the invoice the way the customer knows it', async () => {
+  const { reminderText } = await import('../lib/invoices.js');
+  const doc = { title: 'Online booking setup for Priya Raman', reference: 'INV-001', fields: { subject: 'Online booking setup' } };
+  const late = reminderText(doc, { amount_cents: 35000, due_date: '2026-11-24' }, new Date('2026-12-03T17:00:00Z'));
+  assert.match(late, /^A friendly reminder that invoice INV-001 \(Online booking setup\) for \$350\.00 was due on November 24, 2026\./);
+  assert.doesNotMatch(late, /2026-11-24/);
+  const soon = reminderText(doc, { amount_cents: 35000, due_date: new Date('2026-12-05T00:00:00Z') }, new Date('2026-12-03T17:00:00Z'));
+  assert.match(soon, /for \$350\.00 is due on December 5, 2026\./, 'not yet late is not "was due"');
+  // An older document with no number or subject still reads as a sentence.
+  assert.match(reminderText({ title: 'Gutter repair' }, { amount_cents: 12000, due_date: '2026-12-01', stripe_link_url: 'https://pay.example/x' }, new Date('2026-12-03T17:00:00Z')), /^A friendly reminder that the invoice for Gutter repair, \$120\.00, was due on December 1, 2026\.\n\nPay online by card: https:\/\/pay\.example\/x/);
+});
+
+// PR 68 review.
+test('a numbered invoice with no subject line is named by its title, as its PDF is', async () => {
+  const { reminderText } = await import('../lib/invoices.js');
+  const today = new Date('2026-12-03T17:00:00Z'), invoice = { amount_cents: 35000, due_date: '2026-11-24' };
+  const cleaning = reminderText({ title: 'Gutter cleaning', reference: 'INV-004' }, invoice, today);
+  const guards = reminderText({ title: 'Gutter guard installation', reference: 'INV-005', fields: {} }, invoice, today);
+  assert.match(cleaning, /^A friendly reminder that invoice INV-004 \(Gutter cleaning\) for \$350\.00 was due on November 24, 2026\./);
+  assert.match(guards, /^A friendly reminder that invoice INV-005 \(Gutter guard installation\) for \$350\.00 /);
+  assert.match(reminderText({ title: 'Internal title', reference: 'INV-006', fields: { subject: 'Online booking setup' } }, invoice, today), /INV-006 \(Online booking setup\)/, 'a subject line still wins');
+});
+
+test('the due date keeps the year that was registered', async () => {
+  const { reminderText } = await import('../lib/invoices.js');
+  const doc = { title: 'Gutter cleaning', reference: 'INV-004' }, today = new Date('2026-12-03T17:00:00Z');
+  assert.match(reminderText(doc, { amount_cents: 100, due_date: '0099-11-24' }, today), /was due on November 24, 99\./);
+  assert.doesNotMatch(reminderText(doc, { amount_cents: 100, due_date: '0099-11-24' }, today), /1999/);
+  assert.match(reminderText(doc, { amount_cents: 100, due_date: '2027-02-28' }, today), /is due on February 28, 2027\./);
+  assert.match(reminderText(doc, { amount_cents: 100, due_date: new Date('2026-12-05T00:00:00Z') }, today), /is due on December 5, 2026\./);
+});
