@@ -480,7 +480,8 @@ test('a forwarded customer email reaches the reading as someone else\'s words, a
   const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
   const box = mailbox([{ uid: 21, from: { address: OWNER }, subject: 'Fwd: can you fix our hours', messageId: '<fw1@g>', date: new Date().toISOString(), source: signed(OWNER), text: gmail }]);
   const seen = [];
-  const extract = async (email, problem, forwarded) => { seen.push({ email, forwarded }); return { kind: 'letter', title: 'Your website hours', content: 'We have corrected the closing time on your website to 6 pm.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena Ortiz' } } }; };
+  // The reading's third argument is the context shared with PR 73/79/80; the forward travels as context.forwarded.
+  const extract = async (email, problem, context = {}) => { seen.push({ email, forwarded: context.forwarded }); return { kind: 'letter', title: 'Your website hours', content: 'We have corrected the closing time on your website to 6 pm.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena Ortiz' } } }; };
   const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
   try {
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], 'the customer\'s own "please send" is not his order to send');
@@ -546,7 +547,7 @@ test('a forwarding mark inside quoted reply history is history, not a forward', 
   const { pg, db, sent, mail, documents } = setup();
   const box = mailbox([message(52, 'Re: Chair order', body)]);
   const seen = [];
-  const extract = async (email, problem, forwarded) => { seen.push(forwarded); return { kind: 'letter', title: 'Chair order', content: 'Your chair order is ready for collection.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena' } } }; };
+  const extract = async (email, problem, context = {}) => { seen.push(context.forwarded); return { kind: 'letter', title: 'Chair order', content: 'Your chair order is ready for collection.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena' } } }; };
   const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
   try {
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['sent-on-request'], 'his own send instruction still stands');
@@ -562,7 +563,7 @@ test('an HTML-only forward keeps its lines, so the customer\'s words stay out of
   const box = mailbox([message(53, 'Fwd: hours', '')]);
   const fetchImpl = async (url, init) => /\/53\/text$/.test(new URL(url).pathname) ? Response.json({ data: { text: '', html } }) : box.fetchImpl(url, init);
   const seen = [];
-  const extract = async (email, problem, forwarded) => { seen.push({ email, forwarded }); return { kind: 'letter', title: 'Your hours', content: 'We have corrected your closing time to 6 pm.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena Ortiz' } } }; };
+  const extract = async (email, problem, context = {}) => { seen.push({ email, forwarded: context.forwarded }); return { kind: 'letter', title: 'Your hours', content: 'We have corrected your closing time to 6 pm.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena Ortiz' } } }; };
   const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl, extract, log: () => {} });
   try {
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], 'her "please send" is not his order');
@@ -616,6 +617,8 @@ test('the attachment notice survives a failed first attempt and is sent exactly 
 });
 
 // Stage 4 round (PR 62): a photo attached in Apple Mail arrives marked inline.
+const appleFile = (name, type) => `Content-Type: ${type};\r\n\tname=${name}\r\nContent-Disposition: inline;\r\n\tfilename=${name}\r\nContent-Transfer-Encoding: base64\r\nContent-Id: <ABCD-1234@home>\r\nX-Apple-Part-Url: ABCD-1234\r\n\r\nAAAA`;
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const applePhoto = name => `Content-Type: image/jpeg;\r\n\tname=${name}\r\nContent-Disposition: inline;\r\n\tfilename=${name}\r\nContent-Transfer-Encoding: base64\r\nContent-Id: <ABCD-1234@home>\r\nX-Apple-Part-Url: ABCD-1234\r\n\r\nAAAA`;
 
 test('a photo attached from an iPhone (marked inline, with a file name) is named in the notice', async () => {
@@ -625,14 +628,18 @@ test('a photo attached from an iPhone (marked inline, with a file name) is named
   const logo = mime(['Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>hi</p><img src=3D"cid:ABCD-=\r\n1234@home">', applePhoto('logo.jpeg')]);
   assert.deepEqual(attachmentNames(logo), []);
   assert.deepEqual(attachmentNames(mime(['Content-Type: text/plain\r\n\r\nhi', 'Content-Type: image/png\r\nContent-Disposition: inline\r\n\r\nAAAA'])), [], 'an unnamed inline picture is not a file');
+  // End to end with a file no reader uses: once PR 73 and PR 79 are in, a photo is read (photo quote,
+  // receipt), so it is no longer named as not read. The iPhone's inline marking is the same for any file.
+  const docs = [mime(['Content-Type: text/plain; charset=us-ascii\r\n\r\nquote the gate repair at the Hall place, plan attached', appleFile('Hall-gate.docx', DOCX)]), mime([appleFile('Gate-plan.docx', DOCX)])];
+  assert.deepEqual(attachmentNames(docs[0]), ['Hall-gate.docx']);
   const { pg, db, sent, mail, documents } = setup();
-  const box = mailbox([message(56, 'gate repair', 'quote the gate repair at the Hall place, photo attached', { source: apple }), message(57, 'gate', '', { source: mime([applePhoto('IMG_2042.jpeg')]) })]);
+  const box = mailbox([message(56, 'gate repair', 'quote the gate repair at the Hall place, plan attached', { source: docs[0] }), message(57, 'gate', '', { source: docs[1] })]);
   const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'quote', title: 'Gate repair', content: 'Repair of the gate at the Hall place.', fields: { client: { name: 'Hall' } } }), log: () => {} });
   try {
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted', 'empty']);
     const notice = sent.filter(m => m.subject === 'Attachment not read: gate repair');
-    assert.equal(notice.length, 1); assert.match(notice[0].body, /an attachment \(IMG_2041\.jpeg\)/);
-    assert.match(sent.find(m => m.subject.startsWith('Darla received an empty email')).body, /an attachment \(IMG_2042\.jpeg\) and no text/, 'the photo-only notice uses the same list');
+    assert.equal(notice.length, 1); assert.match(notice[0].body, /an attachment \(Hall-gate\.docx\)/);
+    assert.match(sent.find(m => m.subject.startsWith('Darla received an empty email')).body, /an attachment \(Gate-plan\.docx\) and no text/, 'the file-only notice uses the same list');
   } finally { await pg.close(); }
 });
 
