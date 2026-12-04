@@ -5147,5 +5147,957 @@
   "sent": "Your invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\n\u0001review-link\n\nReply APPROVE to email it to fay.vale@example.com, or reply with the changes you want.\n\nNothing has been sent to a customer.",
   "text": "Approve\n\nGet Outlook for iOS<https://aka.ms/o0ukef>\n________________________________\nFrom: Darla at Legacy AI <darla@legacyai.space>\nSent: Thursday, December 3, 2026 5:00:00 PM\nTo: Douglas Talley <douglas.test@example.test>\nSubject: Draft for approval: Website setup [Draft 1a2b3c4d v1] - after the deposit\n\nYour invoice was saved. The draft PDF on your letterhead is attached.\n\nWebsite setup.\n\nReview, edit, download PDF, or approve customer delivery:\nhttps://legacyai.space/api/frontdesk/document?token=placeholder-token\n\nReply APPROVE to email it to fay.vale@example.com, or reply with the changes you want.\n\nNothing has been sent to a customer.\n",
   "approve": false
+ },
+ {
+  "id": "QG001",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nOk thanks",
+  "approve": false
+ },
+ {
+  "id": "QG002",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nok thank you",
+  "approve": false
+ },
+ {
+  "id": "QG003",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nOkay, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG004",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nk thx",
+  "approve": false
+ },
+ {
+  "id": "QG005",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nok ty",
+  "approve": false
+ },
+ {
+  "id": "QG006",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nThanks",
+  "approve": false
+ },
+ {
+  "id": "QG007",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nthx",
+  "approve": false
+ },
+ {
+  "id": "QG008",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nty",
+  "approve": false
+ },
+ {
+  "id": "QG009",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nk",
+  "approve": false
+ },
+ {
+  "id": "QG010",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\ngot it",
+  "approve": false
+ },
+ {
+  "id": "QG011",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla,\nGot it, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG012",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla,\nok",
+  "approve": true
+ },
+ {
+  "id": "QG013",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla,\nokay",
+  "approve": true
+ },
+ {
+  "id": "QG014",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla,\nsounds good",
+  "approve": true
+ },
+ {
+  "id": "QG015",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla,\napprove",
+  "approve": true
+ },
+ {
+  "id": "QG016",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla,\nYes, send it",
+  "approve": true
+ },
+ {
+  "id": "QG017",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla,\nAPPROVE",
+  "approve": true
+ },
+ {
+  "id": "QG018",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, Ok thanks",
+  "approve": false
+ },
+ {
+  "id": "QG019",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, ok thank you",
+  "approve": false
+ },
+ {
+  "id": "QG020",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, Okay, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG021",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, k thx",
+  "approve": false
+ },
+ {
+  "id": "QG022",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, ok ty",
+  "approve": false
+ },
+ {
+  "id": "QG023",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, Thanks",
+  "approve": false
+ },
+ {
+  "id": "QG024",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, thx",
+  "approve": false
+ },
+ {
+  "id": "QG025",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, ty",
+  "approve": false
+ },
+ {
+  "id": "QG026",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, k",
+  "approve": false
+ },
+ {
+  "id": "QG027",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, got it",
+  "approve": false
+ },
+ {
+  "id": "QG028",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hi Darla, Got it, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG029",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla, ok",
+  "approve": true
+ },
+ {
+  "id": "QG030",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla, okay",
+  "approve": true
+ },
+ {
+  "id": "QG031",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla, sounds good",
+  "approve": true
+ },
+ {
+  "id": "QG032",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla, approve",
+  "approve": true
+ },
+ {
+  "id": "QG033",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla, Yes, send it",
+  "approve": true
+ },
+ {
+  "id": "QG034",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hi Darla, APPROVE",
+  "approve": true
+ },
+ {
+  "id": "QG035",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nOk thanks",
+  "approve": false
+ },
+ {
+  "id": "QG036",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nok thank you",
+  "approve": false
+ },
+ {
+  "id": "QG037",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nOkay, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG038",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nk thx",
+  "approve": false
+ },
+ {
+  "id": "QG039",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nok ty",
+  "approve": false
+ },
+ {
+  "id": "QG040",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nThanks",
+  "approve": false
+ },
+ {
+  "id": "QG041",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nthx",
+  "approve": false
+ },
+ {
+  "id": "QG042",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nty",
+  "approve": false
+ },
+ {
+  "id": "QG043",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nk",
+  "approve": false
+ },
+ {
+  "id": "QG044",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\ngot it",
+  "approve": false
+ },
+ {
+  "id": "QG045",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla,\nGot it, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG046",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla,\nok",
+  "approve": true
+ },
+ {
+  "id": "QG047",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla,\nokay",
+  "approve": true
+ },
+ {
+  "id": "QG048",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla,\nsounds good",
+  "approve": true
+ },
+ {
+  "id": "QG049",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla,\napprove",
+  "approve": true
+ },
+ {
+  "id": "QG050",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla,\nYes, send it",
+  "approve": true
+ },
+ {
+  "id": "QG051",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla,\nAPPROVE",
+  "approve": true
+ },
+ {
+  "id": "QG052",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla Ok thanks",
+  "approve": false
+ },
+ {
+  "id": "QG053",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla ok thank you",
+  "approve": false
+ },
+ {
+  "id": "QG054",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla Okay, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG055",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla k thx",
+  "approve": false
+ },
+ {
+  "id": "QG056",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla ok ty",
+  "approve": false
+ },
+ {
+  "id": "QG057",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla Thanks",
+  "approve": false
+ },
+ {
+  "id": "QG058",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla thx",
+  "approve": false
+ },
+ {
+  "id": "QG059",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla ty",
+  "approve": false
+ },
+ {
+  "id": "QG060",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla k",
+  "approve": false
+ },
+ {
+  "id": "QG061",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla got it",
+  "approve": false
+ },
+ {
+  "id": "QG062",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hey Darla Got it, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG063",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla ok",
+  "approve": true
+ },
+ {
+  "id": "QG064",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla okay",
+  "approve": true
+ },
+ {
+  "id": "QG065",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla sounds good",
+  "approve": true
+ },
+ {
+  "id": "QG066",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla approve",
+  "approve": true
+ },
+ {
+  "id": "QG067",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla Yes, send it",
+  "approve": true
+ },
+ {
+  "id": "QG068",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hey Darla APPROVE",
+  "approve": true
+ },
+ {
+  "id": "QG069",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nOk thanks",
+  "approve": false
+ },
+ {
+  "id": "QG070",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nok thank you",
+  "approve": false
+ },
+ {
+  "id": "QG071",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nOkay, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG072",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nk thx",
+  "approve": false
+ },
+ {
+  "id": "QG073",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nok ty",
+  "approve": false
+ },
+ {
+  "id": "QG074",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nThanks",
+  "approve": false
+ },
+ {
+  "id": "QG075",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nthx",
+  "approve": false
+ },
+ {
+  "id": "QG076",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nty",
+  "approve": false
+ },
+ {
+  "id": "QG077",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nk",
+  "approve": false
+ },
+ {
+  "id": "QG078",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\ngot it",
+  "approve": false
+ },
+ {
+  "id": "QG079",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla,\nGot it, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG080",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla,\nok",
+  "approve": true
+ },
+ {
+  "id": "QG081",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla,\nokay",
+  "approve": true
+ },
+ {
+  "id": "QG082",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla,\nsounds good",
+  "approve": true
+ },
+ {
+  "id": "QG083",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla,\napprove",
+  "approve": true
+ },
+ {
+  "id": "QG084",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla,\nYes, send it",
+  "approve": true
+ },
+ {
+  "id": "QG085",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla,\nAPPROVE",
+  "approve": true
+ },
+ {
+  "id": "QG086",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, Ok thanks",
+  "approve": false
+ },
+ {
+  "id": "QG087",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, ok thank you",
+  "approve": false
+ },
+ {
+  "id": "QG088",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, Okay, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG089",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, k thx",
+  "approve": false
+ },
+ {
+  "id": "QG090",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, ok ty",
+  "approve": false
+ },
+ {
+  "id": "QG091",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, Thanks",
+  "approve": false
+ },
+ {
+  "id": "QG092",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, thx",
+  "approve": false
+ },
+ {
+  "id": "QG093",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, ty",
+  "approve": false
+ },
+ {
+  "id": "QG094",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, k",
+  "approve": false
+ },
+ {
+  "id": "QG095",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, got it",
+  "approve": false
+ },
+ {
+  "id": "QG096",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Hello Darla, Got it, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG097",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla, ok",
+  "approve": true
+ },
+ {
+  "id": "QG098",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla, okay",
+  "approve": true
+ },
+ {
+  "id": "QG099",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla, sounds good",
+  "approve": true
+ },
+ {
+  "id": "QG100",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla, approve",
+  "approve": true
+ },
+ {
+  "id": "QG101",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla, Yes, send it",
+  "approve": true
+ },
+ {
+  "id": "QG102",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Hello Darla, APPROVE",
+  "approve": true
+ },
+ {
+  "id": "QG103",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nOk thanks",
+  "approve": false
+ },
+ {
+  "id": "QG104",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nok thank you",
+  "approve": false
+ },
+ {
+  "id": "QG105",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nOkay, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG106",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nk thx",
+  "approve": false
+ },
+ {
+  "id": "QG107",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nok ty",
+  "approve": false
+ },
+ {
+  "id": "QG108",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nThanks",
+  "approve": false
+ },
+ {
+  "id": "QG109",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nthx",
+  "approve": false
+ },
+ {
+  "id": "QG110",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nty",
+  "approve": false
+ },
+ {
+  "id": "QG111",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nk",
+  "approve": false
+ },
+ {
+  "id": "QG112",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\ngot it",
+  "approve": false
+ },
+ {
+  "id": "QG113",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then acknowledgement holds",
+  "text": "Darla,\nGot it, thanks",
+  "approve": false
+ },
+ {
+  "id": "QG114",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Darla,\nok",
+  "approve": true
+ },
+ {
+  "id": "QG115",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Darla,\nokay",
+  "approve": true
+ },
+ {
+  "id": "QG116",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Darla,\nsounds good",
+  "approve": true
+ },
+ {
+  "id": "QG117",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Darla,\napprove",
+  "approve": true
+ },
+ {
+  "id": "QG118",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Darla,\nYes, send it",
+  "approve": true
+ },
+ {
+  "id": "QG119",
+  "type": "reply",
+  "kind": "quote",
+  "note": "PR 81: greeting then plain approval approves",
+  "text": "Darla,\nAPPROVE",
+  "approve": true
  }
 ]

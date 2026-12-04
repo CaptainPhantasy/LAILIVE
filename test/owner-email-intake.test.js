@@ -1078,7 +1078,8 @@ test('a second person beside "send the invoice to ...", or a question opening wi
 // document's facts, so none is one plain send sentence).
 test('every email-lane case from the PR 56 rounds approves or holds exactly as the strict gate says', async () => {
   const cases = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./fixtures/owner-email-gate-cases.json', import.meta.url), 'utf8'));
-  assert.equal(cases.length, 535);
+  // 535 from the PR 56 rounds, plus 119 greeting cases (QG001-QG119, PR 81 review, 2026-12-04).
+  assert.equal(cases.length, 654);
   for (const item of cases) {
     // A case with subjects is checked against the subjects of Darla's emails about the draft too (PR56-25).
     // Each is quoted as sent to the lane's test owner on Dec 3 (FIXTURE_TO, SENT_AT); a hold notice's text is in holds.
@@ -1086,7 +1087,8 @@ test('every email-lane case from the PR 56 rounds approves or holds exactly as t
     if (item.type === 'reply') assert.equal(isApproval(item.text, item.kind ?? undefined, { ...(item.sent === undefined ? darla : { sent: item.sent, at: SENT_TIMES }), to: FIXTURE_TO, ...subject, ...(item.holds ? { holds: item.holds } : {}) }), item.approve, `${item.id}: ${item.subject ?? ''} | ${item.text}`);
     else assert.equal(sendRequested(item.text, item.recipient, { kind: item.kind, fields: { client: { name: item.name ?? undefined } } }, { subject: item.subject }), item.send, `${item.id}: ${item.text}`);
   }
-  assert.equal(cases.filter(item => item.approve).length, 96);
+  // 96 from the PR 56 rounds, plus 42 greeting cases whose words after the greeting are a plain approval.
+  assert.equal(cases.filter(item => item.approve).length, 138);
   assert.equal(cases.filter(item => item.send).length, 0);
   // QC1-QC15 except QC3 and QC11: the false sends of the e0d750a re-run (PR56-26/27/28).
   for (const id of ['QA4', 'QA12', 'QA14', 'QA1', 'QA6', 'QA7', 'QA8', 'TA9', 'QB5', 'QB14', 'SG1', 'SG2', 'SG3', 'SJ1', 'SJ2', 'OK1', 'PN1', 'QC1', 'QC2', 'QC4', 'QC5', 'QC6', 'QC7', 'QC8', 'QC9', 'QC10', 'QC12', 'QC13', 'QC14', 'QC15'])
