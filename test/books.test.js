@@ -734,24 +734,27 @@ test('a correction keeps every letter of the vendor or category he writes', asyn
 test('the amount on an expense line is the number written as money, never a count', async t => {
   const { expenseEntry } = await import('../lib/books.js');
   const today = '2026-12-04';
-  assert.deepEqual(expenseEntry('expense 2 nights at the Holiday Inn in Fort Wayne 240.18', today), { cents: 24018, day: '', words: '2 nights at the Holiday Inn in Fort Wayne' });
-  assert.deepEqual(expenseEntry('expense 3 bags of concrete mix Menards $18.57', today), { cents: 1857, day: '', words: '3 bags of concrete mix Menards' });
+  // A whole first number with a number written as money later on the line: he is asked (round 8, a deliberate trade).
+  assert.deepEqual(expenseEntry('expense 2 nights at the Holiday Inn in Fort Wayne 240.18', today), { unsure: true, choices: ['2', '240.18'], rest: '2 nights at the Holiday Inn in Fort Wayne 240.18', day: '' });
+  assert.deepEqual(expenseEntry('expense 3 bags of concrete mix Menards $18.57', today).choices, ['3', '$18.57']);
   assert.deepEqual(expenseEntry('expense 89.99 Harbor Freight 2 ton jack', today), { cents: 8999, day: '', words: 'Harbor Freight 2 ton jack' });
   assert.deepEqual(expenseEntry('expense 60 Rural King 11/22', today), { cents: 6000, day: '2026-11-22', words: 'Rural King' }, 'a whole number is the amount when it is the only number');
-  // The number right after the word is the amount when no count leads the line.
+  // The number right after the word is the amount when no later number is written as money.
   assert.equal(expenseEntry('expense 40 parts 2 boxes', today).cents, 4000); assert.equal(expenseEntry('expense 45 Phillips 66 gas', today).cents, 4500);
-  // A count followed by two amounts written as money: which one is not assumed.
-  assert.deepEqual(expenseEntry('expense 2 nights Holiday Inn 240.18 and 3 bags 18.57', today), { unsure: true });
+  // A count followed by two amounts written as money: all three are named.
+  assert.deepEqual(expenseEntry('expense 2 nights Holiday Inn 240.18 and 3 bags 18.57', today).choices, ['2', '240.18', '18.57']);
   const { email, entries } = await world(t);
-  assert.match((await email('expense 2 nights at the Holiday Inn in Fort Wayne 240.18', { subject: 'a' })).mail[0].body, /^L1: \$240\.18 paid to Holiday Inn on December 4, 2026, filed under Travel\./);
-  assert.match((await email('expense 3 bags of concrete mix Menards $18.57', { subject: 'b' })).mail[0].body, /^L2: \$18\.57 paid to Menards on /);
+  const holiday = await email('expense 2 nights at the Holiday Inn in Fort Wayne 240.18', { subject: 'a' });
+  assert.equal(holiday.outcome, 'books-question'); assert.match(holiday.mail[0].subject, /^\[Books Q\d+\] Which amount did you pay: 2 or 240\.18\?$/);
+  assert.match(holiday.mail[0].body, /^Not recorded yet: "expense 2 nights at the Holiday Inn in Fort Wayne 240\.18"\. Which number is what you paid: 2 or 240\.18\? Reply with just that number\. Nothing is in your books for this line until you answer\./);
+  assert.match((await email('240.18', { subject: `Re: ${holiday.mail[0].subject}` })).mail[0].body, /^L1: \$240\.18 paid to Holiday Inn on December 4, 2026, filed under Travel\./);
   const open = await email('expense 2 nights Holiday Inn 240.18 and 3 bags 18.57', { subject: 'c' });
-  assert.equal(open.outcome, 'books-question'); assert.equal(open.mail[0].subject, '[Books] Not recorded: which amount did you pay?');
-  assert.match(open.mail[0].body, /^Not recorded: "expense 2 nights Holiday Inn 240\.18 and 3 bags 18\.57" has more than one amount written as money, and I could not tell which one you paid\. Send one line for each amount, like this: expense 240\.18 Holiday Inn 2 nights/);
+  assert.equal(open.outcome, 'books-question'); assert.match(open.mail[0].body, /Which number is what you paid: 2, 240\.18 or 18\.57\?/);
   // A clear line beside an open one is still recorded.
   const two = await email('expense 12.00 parking\nexpense 2 nights Holiday Inn 240.18 and 3 bags 18.57', { subject: 'd' });
-  assert.equal(two.outcome, 'books-expense'); assert.match(two.mail[0].body, /^L3: \$12\.00 paid to parking[\s\S]*Not recorded: "expense 2 nights Holiday Inn/);
-  assert.deepEqual((await entries()).map(e => e.amount_cents), [24018, 1857, 1200]);
+  assert.equal(two.outcome, 'books-expense'); assert.match(two.mail[0].subject, /^\[Books\] Recorded: 1 expense, \$12\.00, 1 to answer$/);
+  assert.match(two.mail[0].body, /^L2: \$12\.00 paid to parking[\s\S]*Not recorded yet: "expense 2 nights Holiday Inn[\s\S]*like this: Q\d+ 18\.57\./);
+  assert.deepEqual((await entries()).map(e => e.amount_cents), [24018, 1200]);
 });
 
 test('a request written after an expense on the same line is never dropped unread', async t => {
@@ -817,17 +820,10 @@ test('an expense line keeps its commas and full stops; the amount is the number 
 });
 
 // PR 79 final review, round seven: the count rule needs no list of nouns.
-test('a whole number before the one amount written as money is a count, whatever is being counted', async t => {
+test('a whole first number with a number written as money after it is asked about, never guessed', async t => {
   const { expenseEntry, vendorIn } = await import('../lib/books.js');
   const today = '2026-12-04';
   const cases = [
-    ['expense 4 tires at Discount Tire 612.40', 61240, 'Discount Tire'],
-    ["expense 2 lunches Culver's 23.40", 2340, "Culver's"],
-    ['expense 6 boards Menards $48.12', 4812, 'Menards'],
-    ['expense 12 2x4s Home Depot 51.36', 5136, 'Home Depot'],
-    ['expense 10 shirts Vistaprint 148.00', 14800, 'Vistaprint'],
-    ['expense 3 bags of concrete mix Menards $18.57', 1857, 'Menards'],
-    ['expense 2 nights at the Holiday Inn in Fort Wayne 240.18', 24018, 'Holiday Inn'],
     ['expense 612.40 Discount Tire 4 tires', 61240, 'Discount Tire'],
     ['expense 45 Phillips 66 gas', 4500, 'Phillips 66'],
     ['expense 40 Menards screws, caulk', 4000, 'Menards'],
@@ -837,13 +833,66 @@ test('a whole number before the one amount written as money is a count, whatever
     ['expense 89.99 Harbor Freight 2 ton jack', 8999, 'Harbor Freight'],
     ['expense 60 Rural King 11/22', 6000, 'Rural King'],
     ['expense 40 parts 2 boxes', 4000, 'parts boxes'],
+    ["expense 300 Lowe's 2 doors", 30000, "Lowe's"],
+    ['expense 75 AT&T phone bill', 7500, 'AT&T'],
   ];
   for (const [line, cents, vendor] of cases) { const entry = expenseEntry(line, today); assert.equal(entry.cents, cents, line); assert.equal(vendorIn(entry.words), vendor, line); }
-  assert.equal(expenseEntry('expense 4 tires at Discount Tire 612.40', today).words, '4 tires at Discount Tire', 'the count stays in the description');
-  // Two or more numbers written as money: he is asked, and nothing is recorded for that line.
-  for (const line of ['expense 2 nights Holiday Inn 240.18 and 3 bags 18.57', 'expense 18.57 Menards and 240.18 Holiday Inn', 'expense $40 Menards and $12 Shell']) assert.deepEqual(expenseEntry(line, today), { unsure: true }, line);
+  // Round 6's count lines and round 7's figure-in-the-description lines read the same way, so both are asked.
+  const open = [
+    ['expense 4 tires at Discount Tire 612.40', ['4', '612.40']],
+    ["expense 2 lunches Culver's 23.40", ['2', '23.40']],
+    ['expense 6 boards Menards $48.12', ['6', '$48.12']],
+    ['expense 12 2x4s Home Depot 51.36', ['12', '51.36']],
+    ['expense 10 shirts Vistaprint 148.00', ['10', '148.00']],
+    ['expense 3 bags of concrete mix Menards $18.57', ['3', '$18.57']],
+    ['expense 500 deposit to Miller Concrete on the $2,400 driveway pour', ['500', '$2,400']],
+    ["expense 300 Lowe's 2 doors at $150 each", ['300', '$150']],
+    ['expense 75 AT&T phone bill, went up from $69.99', ['75', '$69.99']],
+    ['expense 200 Menards, used a $50 gift card', ['200', '$50']],
+    ['expense 150 Duke Energy, the bill said 162.40', ['150', '162.40']],
+    ['expense 65 oil change at Jiffy Lube, coupon saved me $10.00', ['65', '$10.00']],
+    ['expense 80 lunch for the crew, tip was $12', ['80', '$12']],
+    // Two numbers written as money are asked about too, whichever comes first.
+    ['expense 2 nights Holiday Inn 240.18 and 3 bags 18.57', ['2', '240.18', '18.57']],
+    ['expense 18.57 Menards and 240.18 Holiday Inn', ['18.57', '240.18']],
+    ['expense $40 Menards and $12 Shell', ['$40', '$12']],
+    ['expense 240.18 Holiday Inn 2 nights at $120.09', ['240.18', '$120.09']],
+  ];
+  for (const [line, choices] of open) { const entry = expenseEntry(line, today); assert.equal(entry.unsure, true, line); assert.deepEqual(entry.choices, choices, line); assert.equal(entry.cents, undefined, line); }
+  assert.equal(expenseEntry('expense $40 Shell gas, $40 on the card', today).cents, 4000, 'the same figure twice is not a choice');
   const { email, entries } = await world(t);
-  for (const [n, [line]] of cases.slice(0, 5).entries()) assert.equal((await email(line, { subject: `c${n}` })).outcome, 'books-expense', line);
+  for (const [n, [line]] of open.slice(0, 13).entries()) {
+    const asked = await email(line, { subject: `o${n}` });
+    assert.equal(asked.outcome, 'books-question', line); assert.equal(asked.mail.length, 1, line);
+  }
+  assert.deepEqual(await entries(), [], 'nothing is booked until he answers');
   assert.equal((await email('expense 18.57 Menards and 240.18 Holiday Inn', { subject: 'open' })).outcome, 'books-question');
-  assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[61240, 'Discount Tire'], [2340, "Culver's"], [4812, 'Menards'], [5136, 'Home Depot'], [14800, 'Vistaprint']]);
+  assert.deepEqual(await entries(), []);
+});
+
+test('his answer to "which number did you pay?" books that number, and only that number', async t => {
+  const { email, entries, pg } = await world(t);
+  const deposit = await email('expense 500 deposit to Miller Concrete on the $2,400 driveway pour', { subject: 'x' });
+  assert.equal(deposit.outcome, 'books-question'); assert.equal(deposit.mail[0].subject.replace(/Q\d+/, 'Q#'), '[Books Q#] Which amount did you pay: 500 or $2,400?');
+  assert.match(deposit.mail[0].body, /Which number is what you paid: 500 or \$2,400\?/);
+  const reply = `Re: ${deposit.mail[0].subject}`;
+  // A reply that names neither, or both, is asked again and books nothing.
+  assert.match((await email('not sure yet', { subject: reply })).mail[0].body, /Your reply did not name 500 or \$2,400\. Reply with just the one you paid\./);
+  assert.match((await email('500 not 2,400', { subject: reply })).mail[0].body, /Your reply named more than one of 500 or \$2,400\./);
+  assert.match((await email('700', { subject: reply })).mail[0].body, /did not name 500 or \$2,400/);
+  assert.deepEqual(await entries(), []);
+  const booked = await email('500', { subject: reply });
+  assert.equal(booked.outcome, 'books-expense'); assert.match(booked.mail[0].subject, /^\[Books L1\] Recorded: 1 expense, \$500\.00$/);
+  assert.match(booked.mail[0].body, /^L1: \$500\.00 paid to [^\n]*Miller Concrete on December 4, 2026/);
+  assert.match((await email('500', { subject: `${reply} ` })).mail[0].body, /was already answered: it is L1 in your books/, 'answering twice books nothing new');
+  // The other number can be the answer, and lines that start with the question's number answer it outside the conversation.
+  const tires = await email('expense 4 tires at Discount Tire 612.40', { subject: 'y' });
+  const lunch = await email('expense 80 lunch for the crew, tip was $12', { subject: 'z' });
+  const q = mail => /\[Books Q(\d+)\]/.exec(mail.mail[0].subject)[1];
+  const both = await email(`Q${q(tires)} $612.40\nQ${q(lunch)} 80`, { subject: 'answers' });
+  assert.equal(both.outcome, 'books-expense'); assert.match(both.mail[0].body, /L2: \$612\.40 paid to Discount Tire[\s\S]*L3: \$80\.00 paid to/);
+  assert.match((await email('Q999 40', { subject: 'answers' })).mail[0].body, /There is no question Q999\. Nothing was recorded\./);
+  const rows = await entries();
+  assert.deepEqual(rows.map(e => [e.amount_cents, e.party]), [[50000, rows[0].party], [61240, 'Discount Tire'], [8000, rows[2].party]]);
+  assert.equal((await pg.query('SELECT memo FROM legacy_ledger_entries WHERE ref=2')).rows[0].memo, 'expense 4 tires at Discount Tire 612.40', 'his whole line is kept');
 });
