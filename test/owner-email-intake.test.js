@@ -103,6 +103,11 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
     assert.equal(sent.at(-1).body, 'I did not send it and did not change it. Reply APPROVE to send it, or tell me what to change.');
     assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
+    // A reply naming another kind of document ("Send an invoice" on a quote) is not an approval of the quote.
+    messages.push({ uid: 16, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a8@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'Send an invoice' });
+    assert.notDeepEqual((await (await intake(hook())).json()).outcomes, ['approved']);
+    assert.ok(!sent.some(m => m.to === 'pat@rivera.test'));
+    assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
     // Approving a revision that is no longer current is refused.
     messages.push({ uid: 12, from: { address: OWNER }, subject: `Re: Draft for approval: Receptionist setup [Draft ${row[0].id.slice(0, 8)} v7]`, messageId: '<a4@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approve-failed']);
@@ -845,4 +850,19 @@ test('a "Get <app> for <platform>" footer under an approval still approves', () 
   for (const yes of ['Approve\nGet Outlook for Android', 'Yes\nGet Yahoo Mail for iPhone', 'Approve\nGet BlueMail for Android<https://bluemail.me>'])
     assert.equal(isApproval(yes), true, yes);
   assert.equal(isApproval('Approve\nGet the total fixed for iOS users first'), false);
+});
+
+// Stage 2 review 6183557840 at d6aa18b: a reply naming another kind is not an approval; asap, just, off and the document's terms do not hold a send.
+test('"Send a quote" on an invoice draft is not an approval, and "asap", "just", "off" and the stated terms do not hold a send', () => {
+  for (const no of ['Send a quote', 'Send an estimate', 'Send a quote to the customer', 'Ok send a quote', 'Send a letter', 'Send a report', 'Send the quote'])
+    assert.equal(isApproval(no, 'invoice'), false, no);
+  for (const no of ['Send an invoice', 'Send an invoice to her', 'Send the invoice'])
+    assert.equal(isApproval(no, 'quote'), false, no);
+  for (const yes of ['Send the invoice', 'Send invoice', 'Send the document', 'Send it'])
+    assert.equal(isApproval(yes, 'invoice'), true, yes);
+  assert.equal(isApproval('Send the estimate', 'quote'), true);
+  const facts = { title: 'Website setup', fields: { client: { name: 'Jane Doe' }, terms: ['Net 30.', 'Due on receipt.'], payment: 'Payment by check.' }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Please send it out asap. Her email is jane@example.test.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Net 30. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Due on receipt. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Payment by check. Send it to jane@example.test.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  assert.equal(sendRequested('Invoice Jane Doe $500 for website setup. Net 60. Send it to jane@example.test.', 'jane@example.test', facts), false, 'terms that are not on the document hold');
 });
