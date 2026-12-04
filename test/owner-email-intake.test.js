@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest, sendRequested } from '../lib/owner-email-intake.js';
+import { cleanReplyBody } from '../lib/owner-reply.js';
 import { canSendDraft } from '../lib/owner-documents.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
@@ -361,6 +362,16 @@ test('a numeric time or date holds a send, and a company-domain address under Ye
   assert.equal(isApproval('Yes\ndouglas@legacyai.space\nlegacyai.space'), true);
 });
 
+// Stage 2 review at a832373: a Gmail reply whose "On ... wrote:" wraps is still an approval; bare hours and days hold.
+test('a wrapped Gmail attribution under Approve still approves, and a bare hour or day holds a send', () => {
+  const reply = 'Approve\n\nOn Thu, Dec 3, 2026 at 5:00 PM Darla at Legacy AI <darla@legacyai.space>\nwrote:\n> Your invoice was saved.';
+  assert.equal(isApproval(reply), true);
+  assert.equal(cleanReplyBody(reply), 'Approve');
+  const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup' }] };
+  for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test at 3.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test on the 15.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test by 9'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+});
+
 // Readiness review of PR 56 (PR56-2): everyday approvals and signatures he actually writes.
 test('everyday approvals count, with a one-line signature or a lowercase first name', () => {
   for (const yes of ['go for it', 'yes send it today', 'sounds good, send it over', 'Approved\nDouglas Talley | Legacy AI | 812-412-3454', 'yes\ndoug'])
@@ -566,6 +577,50 @@ test('a recovered review email still carries the missing details found the first
     assert.equal(sent.filter(m => m.subject.startsWith('Draft for approval')).length, 1);
     const check = sent.find(m => m.subject.startsWith('Check your draft'));
     assert.ok(check && /the deposit amount/.test(check.body), 'he is told what is missing before he approves');
+  } finally { await pg.close(); }
+});
+
+// Stage 2 review at a832373: a second delivery while the customer email is still going out waits; it does not warn.
+test('a second delivery while the first is still emailing the customer retries instead of warning about an uncertain send', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  let unblock, blocked;
+  const gate = new Promise(resolve => { unblock = resolve; });
+  const reached = new Promise(resolve => { blocked = resolve; });
+  const mail = async value => { if (value.to === 'jane@doe.test') { blocked(); await gate; } sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const base = { from: { address: OWNER }, subject: 'Invoice for Jane Doe', messageId: '<slow@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe at Doe LLC for website setup, $500. Send this invoice to jane@doe.test.' };
+  const box = mailbox([{ ...base, uid: 91 }, { ...base, uid: 92 }]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'invoice', title: 'Website setup', content: 'Website setup.', recipient: 'jane@doe.test', items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } }), log: () => {} });
+  try {
+    const first = intake(hook());
+    await reached;
+    const second = await (await intake(hook())).json();
+    unblock();
+    await first;
+    assert.deepEqual(second.outcomes, ['retry'], 'the second delivery waits for the first');
+    assert.ok(!sent.some(m => m.subject.startsWith('Check before resending')), 'no doubt cast on a send that is going through');
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
+  } finally { await pg.close(); }
+});
+
+// Stage 2 review at a832373: a recovery save that fails is retried, not recorded as drafted.
+test('a failed save while recovering a review email is retried later', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  let failReview = true;
+  const mail = async value => { if (failReview && value.subject.startsWith('Draft for approval')) { failReview = false; throw new Error('mail down'); } sent.push(value); };
+  const real = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  let saves = 0;
+  const documents = { ...real, saveDraft: async (...args) => { saves += 1; return saves === 2 ? { status: 500, body: { response: 'The branded preview could not be generated right now.' } } : real.saveDraft(...args); } };
+  const box = mailbox([{ uid: 95, from: { address: OWNER }, subject: 'Quote', messageId: '<rec@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Quote Kit Ames at Ames Spa for a booking page, $900.' }]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'quote', title: 'Booking page', content: 'A booking page.', recipient: 'kit@ames.test', items: [{ description: 'Booking page', qty: 1, unit_price: 900 }], fields: { client: { name: 'Kit Ames', company: 'Ames Spa' } } }), log: () => {} });
+  try {
+    await intake(hook());
+    await pg.query("UPDATE legacy_owner_email_receipts SET outcome='retry', claimed_at=now() - interval '1 hour'");
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['retry']);
+    assert.equal((await pg.query('SELECT outcome FROM legacy_owner_email_receipts')).rows[0].outcome, 'retry');
+    await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at=now() - interval '1 hour'");
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal(sent.filter(m => m.subject.startsWith('Draft for approval')).length, 1, 'the review email finally went out');
   } finally { await pg.close(); }
 });
 
