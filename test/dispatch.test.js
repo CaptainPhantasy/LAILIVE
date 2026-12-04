@@ -568,6 +568,78 @@ test('a thank-you to Darla\'s "Assigned" email is not an instruction and gets no
   } finally { await w.close(); }
 });
 
+// ---- stage 4, round 3: a reply that corrects the choice, who marked it under way, combining accents ----
+
+test('a reply to an Assigned notice that corrects the choice moves the job; only a plain thank-you is silent', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-K1', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    await w.dispatcher.assign('JOB-K1', 'Alex Rivers');
+    const notice = 'Re: Assigned: JOB-K1 [Dispatch JOB-K1]';
+    const has = async () => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-K1'`)).rows[0].assigned_to;
+    const count = (to, start) => w.sent.filter(message => message.to === to && message.subject.startsWith(start)).length;
+    const say = text => w.dispatcher.fromOwnerEmail({ subject: notice, text });
+    for (const [text, who] of [['Actually Sam Ortiz', 'Sam Ortiz'], ['No, José', 'José Peña'], ['No, Alex', 'Alex Rivers'], ['Sam Ortiz should take it', 'Sam Ortiz'], ['I meant Alex', 'Alex Rivers'], ['Oops, wrong one. José please', 'José Peña']]) {
+      const answer = await say(text);
+      assert.equal(answer?.outcome, 'dispatched', text); assert.equal(await has(), who, text);
+      assert.match(answer.body, new RegExp(`^${who} has JOB-K1 \\(it was .+'s\\)\\. .* was emailed that it is no longer theirs\\.`), text);
+    }
+    // One email to each person at each change of hands.
+    assert.equal(count('sam@crew.test', 'New job'), 2); assert.equal(count('sam@crew.test', 'No longer yours'), 2);
+    assert.equal(count('jose@crew.test', 'New job'), 2); assert.equal(count('jose@crew.test', 'No longer yours'), 1);
+    assert.equal(count('alex@crew.test', 'New job'), 3); assert.equal(count('alex@crew.test', 'No longer yours'), 3);
+    // Unclear: asked back, nothing changed.
+    const unclear = await say('Hmm, actually let me think about Tuesday');
+    assert.equal(unclear.outcome, 'dispatch-question'); assert.match(unclear.body, /I could not tell who to send for JOB-K1/); assert.equal(await has(), 'José Peña');
+    // A thank-you and nothing else: silent.
+    for (const text of ['Great, thanks!', 'Ok, thanks', 'Thanks Darla!', 'Perfect.']) assert.equal((await say(text))?.silent, true, text);
+    assert.equal(await has(), 'José Peña');
+    // Undo with no name: nobody has the job, the technician is told, and Darla asks who.
+    const undone = await say('Wrong, undo that');
+    assert.equal(undone.outcome, 'dispatch-question'); assert.equal(await has(), '');
+    assert.match(undone.body, /^Nobody has JOB-K1 now \(it was José Peña's\)\. José Peña was emailed that it is no longer theirs\.[\s\S]*Who should go\? Reply with a name, for example: send /);
+    assert.equal(count('jose@crew.test', 'No longer yours'), 2);
+    assert.match(w.sent.filter(message => message.to === 'jose@crew.test').at(-1).body, /It has been taken off your list\. Please do not go\./);
+    assert.equal((await w.dispatcher.board()).jobs.find(job => job.jobId === 'JOB-K1').assigned, null);
+    // The answer to "who?" is a name.
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${undone.subject}`, text: 'Alex' })).outcome, 'dispatched'); assert.equal(await has(), 'Alex Rivers');
+    // A lone no is an undo too; "not Alex, Sam" means Sam.
+    assert.equal((await say('Not Alex, Sam')).outcome, 'dispatched'); assert.equal(await has(), 'Sam Ortiz');
+    assert.equal((await say('No.')).outcome, 'dispatch-question'); assert.equal(await has(), '');
+  } finally { await w.close(); }
+});
+
+test('the owner is told who really marked a job under way', async () => {
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'José Peña', email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' });
+    await w.jobs(create({ job_id: 'JOB-U1', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    await w.dispatcher.assign('JOB-U1', 'Alex Rivers');
+    const link = (w.sent.find(message => message.to === 'alex@crew.test' && message.subject.startsWith('New job')).body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/jobs\?token=\S+/) || [])[0];
+    assert.equal((await w.jobs(new Request(link, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: new URL(link).searchParams.get('token'), action: 'advance' }) }))).status, 200);
+    assert.match(w.dispatcher.said(await w.dispatcher.assign('JOB-U1', 'Sam Ortiz')), /Note: Alex Rivers had already marked it en route\./);
+    const again = w.dispatcher.said(await w.dispatcher.assign('JOB-U1', 'José Peña'));
+    assert.match(again, /Sam Ortiz was emailed that it is no longer theirs\. Note: the job is still marked en route, from when Alex Rivers had it\./);
+    assert.doesNotMatch(again, /Sam Ortiz had already marked/);
+  } finally { await w.close(); }
+});
+
+test('an accent typed as a separate mark is the same name', async () => {
+  const w = await world();
+  try {
+    const decomposed = 'José Peña';
+    assert.notEqual(decomposed, 'José Peña'); assert.equal(decomposed.normalize('NFC'), 'José Peña');
+    assert.equal((await w.dispatcher.saveTechnician({ name: decomposed, email: 'jose@crew.test', home_zip: '47404', equipment: 'sewer camera' })).technician.name, 'José Peña', 'stored in one form');
+    for (const id of ['JOB-M1', 'JOB-M2', 'JOB-M3']) await w.jobs(create({ job_id: id, customer_name: `Customer ${id}`, service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' }));
+    const has = async id => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id=$1`, [id])).rows[0].assigned_to;
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'send José to JOB-M1' })).outcome, 'dispatched'); assert.equal(await has('JOB-M1'), 'José Peña');
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: 'x', text: `assign JOB-M2 to ${decomposed}` })).outcome, 'dispatched'); assert.equal(await has('JOB-M2'), 'José Peña');
+    await w.dispatcher.assign('JOB-M3', 'Alex Rivers');
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: 'Re: Assigned: JOB-M3 [Dispatch JOB-M3]', text: `No, ${decomposed}` })).outcome, 'dispatched'); assert.equal(await has('JOB-M3'), 'José Peña');
+  } finally { await w.close(); }
+});
+
 test('the dispatch board page is its own page with three layouts, named motion and no stray scripts', () => {
   const html = readFileSync('dist/owner/dispatch/index.html', 'utf8'), css = readFileSync('dist/owner/dispatch/dispatch.css', 'utf8'), js = readFileSync('dist/owner/dispatch/dispatch.js', 'utf8');
   assert.match(html, /<script type="module" src="\/owner\/dispatch\/dispatch\.js"><\/script>/);
