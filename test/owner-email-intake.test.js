@@ -864,8 +864,11 @@ test('"Send a quote" on an invoice draft is not an approval, and "asap", "just",
     assert.equal(isApproval(yes, 'invoice'), true, yes);
   assert.equal(isApproval('Send the estimate', 'quote'), true);
   const facts = { title: 'Website setup', fields: { client: { name: 'Jane Doe' }, terms: ['Net 30.', 'Due on receipt.'], payment: 'Payment by check.' }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
-  for (const yes of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Please send it out asap. Her email is jane@example.test.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Net 30. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Due on receipt. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Payment by check. Send it to jane@example.test.'])
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Please send it out asap. Her email is jane@example.test.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  // Readiness decision: stated terms are full sentences, so an invoice that states them waits for APPROVE.
+  for (const held of ['Invoice Jane Doe $500 for website setup. Net 30. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Due on receipt. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Payment by check. Send it to jane@example.test.'])
+    assert.equal(sendRequested(held, 'jane@example.test', facts), false, held);
   assert.equal(sendRequested('Invoice Jane Doe $500 for website setup. Net 60. Send it to jane@example.test.', 'jane@example.test', facts), false, 'terms that are not on the document hold');
 });
 
@@ -885,4 +888,12 @@ test('a send that names a second document, a second recipient or another kind of
   for (const yes of ['Invoice Jane Doe $500 for website setup. Send the invoice to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
   assert.equal(sendRequested('Quote Jane Doe $500 for website setup. Send the estimate to jane@example.test.', 'jane@example.test', { ...facts, kind: 'quote' }), true);
+});
+
+// Stage 2 review at 1e8b4d4: terms' words never let a question, a condition or a "no" through; two documents or people in one sentence hold.
+test('a question, condition or "no" beside stated terms holds, and so does a sentence naming two documents or two people', () => {
+  const facts = { kind: 'invoice', title: 'Website setup', fields: { client: { name: 'Jane Doe' }, terms: ['Payment is due on receipt.'], next_step: 'We will call you to schedule the work.' }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const no of ['Invoice Jane Doe $500 for website setup. Payment is due on receipt. Is the total $500. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Payment is due on receipt. Send it to jane@example.test on receipt of payment.', 'Send no invoice to Jane Doe at jane@example.test for $500 for website setup. No refunds.', 'Send the Jane Doe invoice to her and the quote to him at jane@example.test for website setup 500', 'Send the Jane Doe invoice to jane@example.test and the Jane Doe quote to the customer for website setup 500', 'Forward this to jane@example.test for her and him. Invoice Jane Doe 500 for website setup', 'Send the quote to Jane Doe at jane@example.test for website setup 500', 'Quote Jane Doe $500 for website setup. Just an estimate for now. Send it to jane@example.test.'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  assert.equal(sendRequested('Invoice Jane Doe $500 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true);
 });
