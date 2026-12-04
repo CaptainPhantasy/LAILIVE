@@ -51,6 +51,7 @@ test('the photos he attached are found; a signature logo and pasted header text 
   const logo = mime(['Content-Type: text/html\r\n\r\n<p>hi</p><img src="cid:ABCD-1234@home">', applePart('logo.jpeg')]);
   assert.deepEqual(imageAttachments(logo), [], 'a picture the message itself shows is not a job photo');
   assert.deepEqual(imageAttachments(mime([plain('what is this?\r\nContent-Type: image/jpeg; name="x.jpg"\r\nContent-Disposition: attachment; filename="x.jpg"')])), []);
+  assert.deepEqual(imageAttachments(mime([plain('hi'), 'Content-Type: image/jpeg; name="empty.jpg"\r\nContent-Disposition: attachment; filename="empty.jpg"\r\nContent-Transfer-Encoding: base64\r\n\r\n'])), [], 'an image part with no data is not a photo');
   assert.deepEqual(imageAttachments(mime([plain('hi'), 'Content-Type: application/pdf; name="plan.pdf"\r\nContent-Disposition: attachment; filename="plan.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA'])), [], 'a PDF is not a photo');
 });
 
@@ -114,14 +115,20 @@ test('a photo on an email that asks for something else is not a photo quote', as
 
 test('a photo the tool cannot take is refused in words he can act on', async () => {
   const big = Buffer.alloc(2600000, 1).toString('base64');
-  const w = world([email(76, 'quote this', 'quote this deck', [photoPart('deck.jpg', big)]), email(77, 'quote this', 'quote this', ['Content-Type: image/heic; name="IMG_1.HEIC"\r\nContent-Disposition: attachment; filename="IMG_1.HEIC"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + wrap(JPEG)])]);
+  const messages = [email(76, 'quote this', 'quote this deck', [photoPart('deck.jpg', big)]), email(77, 'quote this', 'quote this', ['Content-Type: image/heic; name="IMG_1.HEIC"\r\nContent-Disposition: attachment; filename="IMG_1.HEIC"\r\nContent-Transfer-Encoding: base64\r\n\r\n' + wrap(JPEG)])];
+  const w = world(messages);
   try {
     assert.deepEqual(await w.run(), ['photo-quote-refused', 'photo-quote-refused']);
     const told = w.sent.filter(m => m.subject.startsWith('Photo quote not started'));
     assert.equal(told.length, 2);
     assert.match(told[0].body, /deck\.jpg[\s\S]*2\.5 MB or smaller[\s\S]*Nothing was saved or sent/);
     assert.match(told[1].body, /IMG_1\.HEIC[\s\S]*Use a JPEG, PNG, or WebP photo/);
+    assert.match(told[0].body, /Medium or Large/); assert.doesNotMatch(told[1].body, /Medium or Large/, 'the size advice is given only for a size problem');
     assert.equal((await w.drafts()).length, 0);
+    // The refused message delivered again says nothing more.
+    messages.push({ ...messages[0], uid: 80 });
+    assert.deepEqual(await w.run(), ['photo-quote-repeat']);
+    assert.equal(w.sent.filter(m => m.subject.startsWith('Photo quote not started')).length, 2);
   } finally { await w.pg.close(); }
 });
 
