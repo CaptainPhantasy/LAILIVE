@@ -291,3 +291,22 @@ test('calendar isolation rejects missing, primary and every other calendar befor
     assert.equal(fetches, 0);
   }
 });
+
+test('stage 2 review: a client deployment books on its own dedicated calendar, never Legacy AI\'s or a primary one', async () => {
+  const base = { BOOKING_ZAPIER_MCP_URL: 'https://mcp.zapier.com/api/mcp/test', BOOKING_ZAPIER_GET_TOOL: 'google_get', BOOKING_ZAPIER_WRITE_TOOL: 'google_write', TENANT_SLUG: 'fixture-plumbing' };
+  const own = `${'c'.repeat(64)}@group.calendar.google.com`;
+  const provider = createBookingCalendarProvider({ env: { ...base, BOOKING_CALENDAR_ID: own }, fetcher: async () => { throw new Error('no network in this check'); } });
+  assert.equal(provider.configured, true);
+  assert.equal(provider.calendarId, own);
+  for (const calendarId of [undefined, '', 'primary', 'owner@example.com', LEGACY_BOOKING_CALENDAR_ID, `${own} `]) {
+    let fetches = 0;
+    const refused = createBookingCalendarProvider({ env: { ...base, ...(calendarId === undefined ? {} : { BOOKING_CALENDAR_ID: calendarId }) }, fetcher: async () => { fetches++; throw new Error('No calendar request is permitted.'); } });
+    assert.equal(refused.configured, false);
+    assert.notEqual(refused.calendarId, LEGACY_BOOKING_CALENDAR_ID);
+    await assert.rejects(refused.busy('2026-10-19T16:00:00Z', '2026-10-19T20:00:00Z'), /this company's dedicated booking calendar is not configured/);
+    assert.equal(fetches, 0);
+  }
+  // Legacy AI's own deployment is unchanged: only its dedicated calendar.
+  assert.equal(createBookingCalendarProvider({ env: { ...base, TENANT_SLUG: 'legacy-ai', BOOKING_CALENDAR_ID: own } }).configured, false);
+  assert.equal(createBookingCalendarProvider({ env: { ...base, TENANT_SLUG: 'legacy-ai', BOOKING_CALENDAR_ID: LEGACY_BOOKING_CALENDAR_ID } }).configured, true);
+});

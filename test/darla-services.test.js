@@ -327,3 +327,32 @@ test('a booking by email checks the calendar and sends him a Book Online link to
     assert.match((await past('booking', 'book Carol Henderson for Carol Henderson')).message, /has already passed/);
   } finally { await pg.close(); }
 });
+
+test('stage 2 review: a review request whose approval email failed is emailed on the retry, and Darla says so', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = []; let down = true;
+  const run = createServiceRunner({ getDb: () => db, mail: async message => { if (down) throw new Error('mail down'); sent.push(message); return true; }, env, now: () => fixed, extractService: async () => ({ customer_name: 'Jo Rivera', customer_email: 'jo@example.com', job: 'J-410' }) });
+  try {
+    const email = 'Please ask Jo Rivera (jo@example.com) for a review of job J-410.';
+    const first = await run('review_request', email);
+    assert.equal(first.ok, false);
+    assert.equal(first.retryable, true);
+    down = false;
+    const retry = await run('review_request', email);
+    assert.equal(retry.ok, true, retry.message);
+    assert.match(retry.message, /had not reached you\. I emailed it to you again now/);
+    assert.ok(sent.length >= 1 && /Approve and send/.test(sent[0].body));
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_review_requests')).rows[0].n, 1);
+  } finally { await pg.close(); }
+});
+
+test('stage 2 review: on a client deployment with no owner address, Darla says so and sends nothing', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const run = createServiceRunner({ getDb: () => db, mail: async message => { sent.push(message); return true; }, env: { ...env, TENANT_SLUG: 'fixture-plumbing' }, now: () => fixed, extractService: async () => ({ customer_name: 'Jo Rivera', customer_email: 'jo@example.com', job: 'J-410' }) });
+  try {
+    const result = await run('review_request', 'Please ask Jo Rivera (jo@example.com) for a review of job J-410.');
+    assert.equal(result.ok, false);
+    assert.ok(!result.retryable);
+    assert.match(result.message, /no owner email address is set up/i);
+    assert.equal(sent.length, 0);
+  } finally { await pg.close(); }
+});

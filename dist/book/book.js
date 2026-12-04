@@ -11,11 +11,14 @@
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 
   let wanted = (() => { const value = new URLSearchParams(location.search).get('slot') || ''; return Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : ''; })();
-  const state = { from: wanted && dayKey(wanted) > today ? dayKey(wanted) : today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false, phone: '' };
+  const state = { from: wanted && dayKey(wanted) > today ? dayKey(wanted) : today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false, phone: '', review: null };
   const main = document.querySelector('main');
 
   const closedText = () => state.phone ? `Online booking is not open right now. Call ${state.phone}, or leave a message and we will get back to you.` : 'Online booking is not open right now. Leave a message and we will get back to you.';
   const showError = text => { const el = $('error'); el.textContent = text || ''; el.hidden = !text; };
+  // The confirm step books exactly what its summary shows; any change of time
+  // takes the visitor back to the form so the summary is never stale.
+  const dropReview = () => { if (!state.review) return; state.review = null; $('confirm').hidden = true; $('form').hidden = false; };
   const setChosen = () => {
     const chosen = $('chosen');
     chosen.textContent = state.slot ? state.slot.label : 'Choose a day and a time.';
@@ -38,7 +41,7 @@
       button.style.animationDelay = `${Math.min(index, 8) * 20}ms`;
       button.textContent = timeOf(slot.start);
       button.setAttribute('aria-selected', String(state.slot?.start === slot.start));
-      button.addEventListener('click', () => { state.slot = slot; state.requestId = uuid(); renderSlots(); setChosen(); showError(''); });
+      button.addEventListener('click', () => { dropReview(); state.slot = slot; state.requestId = uuid(); renderSlots(); setChosen(); showError(''); });
       grid.appendChild(button);
     });
   };
@@ -59,7 +62,7 @@
       const big = document.createElement('b'); big.textContent = String(date.getUTCDate());
       const month = document.createElement('small'); month.textContent = date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short' });
       button.append(small, big, month);
-      button.addEventListener('click', () => { state.day = key; state.slot = null; renderDays(); renderSlots(); setChosen(); });
+      button.addEventListener('click', () => { dropReview(); state.day = key; state.slot = null; renderDays(); renderSlots(); setChosen(); });
       list.appendChild(button);
     }
     $('prev').disabled = state.from <= today;
@@ -67,6 +70,7 @@
 
   const load = async () => {
     main.setAttribute('aria-busy', 'true');
+    dropReview();
     let body = {};
     try { body = await (await fetch(`/api/book?from=${state.from}`, { headers: { accept: 'application/json' } })).json(); } catch { body = { error: 'Booking could not load. Please try again.' }; }
     if (body.company) {
@@ -106,8 +110,10 @@
     if (field('name').length < 2) return showError('Please enter your full name.'), $('name').focus();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(field('email'))) return showError('Please enter a full email address.'), $('email').focus();
     showError('');
+    state.review = { requestId: state.requestId, slotStart: state.slot.start, label: state.slot.label, name: field('name'), email: field('email'), phone: field('phone'), need: field('need') };
+    const review = state.review;
     const summary = $('summary'); summary.textContent = '';
-    for (const [term, value] of [['When', state.slot.label], ['Name', field('name')], ['Email', field('email')], ['Phone', field('phone')], ['Need', field('need')]]) {
+    for (const [term, value] of [['When', review.label], ['Name', review.name], ['Email', review.email], ['Phone', review.phone], ['Need', review.need]]) {
       if (!value) continue;
       const dt = document.createElement('dt'); dt.textContent = term;
       const dd = document.createElement('dd'); dd.textContent = value;
@@ -115,18 +121,21 @@
     }
     $('form').hidden = true; $('confirm').hidden = false; $('book').focus();
   });
-  $('change').addEventListener('click', () => { state.slot = null; $('confirm').hidden = true; $('form').hidden = false; renderSlots(); setChosen(); showError(''); });
-  $('back').addEventListener('click', () => { $('confirm').hidden = true; $('form').hidden = false; });
+  $('change').addEventListener('click', () => { state.slot = null; state.review = null; $('confirm').hidden = true; $('form').hidden = false; renderSlots(); setChosen(); showError(''); });
+  $('back').addEventListener('click', () => { state.review = null; $('confirm').hidden = true; $('form').hidden = false; });
 
   $('book').addEventListener('click', async () => {
+    const review = state.review;
+    if (!review) return;
     const button = $('book');
     button.disabled = true; button.textContent = 'Booking';
     let body = {}, status = 0;
     try {
-      const response = await fetch('/api/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: state.requestId, slotStart: state.slot.start, name: field('name'), email: field('email'), phone: field('phone'), need: field('need'), confirmed: true }) });
+      const response = await fetch('/api/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: review.requestId, slotStart: review.slotStart, name: review.name, email: review.email, phone: review.phone, need: review.need, confirmed: true }) });
       status = response.status; body = await response.json().catch(() => ({}));
     } catch { body = {}; }
     button.disabled = false; button.textContent = 'Confirm booking';
+    state.review = null;
     if (body.booked) {
       $('confirm').hidden = true; $('done').hidden = false; $('change').hidden = true;
       $('done-text').textContent = `${body.label}.${body.invitationRequested ? ' We asked our calendar to send an invitation to your email.' : ''}`;

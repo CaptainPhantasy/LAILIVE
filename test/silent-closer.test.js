@@ -220,3 +220,41 @@ test('Legacy AI\'s own chat answers from its public site; a client\'s chat never
     assert.doesNotMatch(closerInstructions(client, '2026-10-17'), /offerings|3,500|Silent Closer/);
   } finally { await pg.close(); }
 });
+
+test('stage 2 review: a replayed chat booking keeps its receipt and tells the owner once', async () => withCloser(async ({ post, provider, sent, state }) => {
+  const slot = '2026-10-19T16:00:00.000Z';
+  state.script = async ({ tools }) => {
+    const done = await tools.book_appointment.execute({ slotStart: slot, name: 'Pat Visitor', email: 'pat@example.test', confirmed: true }, { toolCallId: 'a', messages: [] });
+    assert.equal(done.booked, true);
+    return { text: `You're booked for ${done.label}.` };
+  };
+  assert.equal((await (await post(ask('Yes, book it'))).json()).booked, true);
+  assert.equal((await (await post(ask('Yes, book it'))).json()).booked, true);
+  assert.equal(provider.calls.length, 1);
+  assert.equal(sent.length, 1);
+}));
+
+test('stage 2 review: a message still on its way is never reported as sent', async () => {
+  let release, outcome = 'fail';
+  const gate = () => new Promise(resolve => { release = resolve; });
+  await withCloser(async ({ post, sent, state }) => {
+    const details = { name: 'Pat Visitor', email: 'pat@example.test', request: 'Please quote a water heater swap.', confirmed: true };
+    state.script = async ({ tools }) => {
+      const first = tools.leave_message.execute(details, { toolCallId: 'a', messages: [] });
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const second = await tools.leave_message.execute(details, { toolCallId: 'b', messages: [] });
+      assert.equal(second.saved, false);
+      assert.equal(second.pending, true);
+      release();
+      assert.equal((await first).saved, false);
+      outcome = 'ok';
+      const third = await tools.leave_message.execute(details, { toolCallId: 'c', messages: [] });
+      assert.equal(third.saved, true);
+      const fourth = await tools.leave_message.execute(details, { toolCallId: 'd', messages: [] });
+      assert.equal(fourth.replay, true);
+      return { text: 'Done.' };
+    };
+    await post(ask('Tell the owner'));
+    assert.equal(sent.length, 2);
+  }, { mailImpl: async () => { if (outcome === 'fail') { await gate(); throw new Error('down'); } return { sent: true }; } });
+});
