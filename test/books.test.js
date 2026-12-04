@@ -31,7 +31,10 @@ function message(from, text, files = [], domain = from.split('@')[1]) {
 }
 
 async function world(t, { nowMs = NOW, readReceipt = null, owner = OWNER, envExtra = {}, extract, fetcher = async () => Response.json({}, { status: 404 }) } = {}) {
-  let clock = nowMs, failNext = 0;
+  let clock = nowMs, failNext = 0, readingDown = false;
+  // Darla's reading is a model call in production. Here each test email states what a reader would
+  // make of it (receipt or not); the stand-in returns that, and records what it was shown.
+  const verdicts = new Map(), shown = [];
   const env = { ...baseEnv, ...envExtra };
   const pg = new PGlite(); const db = drizzle(pg); const sent = []; const read = [];
   t.after(() => pg.close());
@@ -49,10 +52,11 @@ async function world(t, { nowMs = NOW, readReceipt = null, owner = OWNER, envExt
   };
   const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
   const books = createBooks({ getDb: () => db, mail, env, now: () => clock, readReceipt, log: () => {}, fetcher });
-  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl, books, extract: extract || (async text => { read.push(text); return { kind: 'question', title: 'Question', content: text }; }), answer: async () => 'An answer.', now: () => clock, log: () => {} });
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl, books, extract: extract || (async (text, problem, context = {}) => { shown.push({ text, context }); if (readingDown) throw new Error('AI Gateway is not reachable'); const receipt = verdicts.get(text) === true; if (!receipt) read.push(text); return { kind: 'question', title: 'Question', content: text, ...(receipt ? { from_receipt: true } : {}) }; }), answer: async () => 'An answer.', now: () => clock, log: () => {} });
   const sweep = async () => (await (await intake(new Request('https://legacyai.space/api/frontdesk/intake', { method: 'POST', headers: { Authorization: 'Bearer hook-secret', 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'message.received' }) }))).json()).outcomes;
   // One email from the owner; returns what the intake made of it and the mail it sent back.
-  const email = async (text, { files = [], subject = 'receipt', from = owner, domain, date = new Date(clock).toISOString() } = {}) => {
+  const email = async (text, { files = [], subject = 'receipt', from = owner, domain, date = new Date(clock).toISOString(), receipt = files.length > 0 } = {}) => {
+    verdicts.set(`Subject: ${subject || '(no subject)'}\n\n${text}`, receipt);
     messages.push({ uid: ++uid, from: { address: from }, subject, messageId: `<m${uid}@mail.example>`, date, source: message(from, text, files, domain), text });
     const before = sent.length;
     const outcomes = await sweep();
@@ -60,7 +64,7 @@ async function world(t, { nowMs = NOW, readReceipt = null, owner = OWNER, envExt
   };
   const cron = (query = '', secret = 'cron-secret') => books.handler({ secretMatches })(new Request(`https://legacyai.space/api/owner/books${query}`, { headers: { Authorization: `Bearer ${secret}` } }));
   const entries = async () => (await pg.query(`SELECT ref::int, to_char(entry_date,'YYYY-MM-DD') AS day, direction, amount_cents, category, category_by, amount_by, party, source, voided_at IS NOT NULL AS removed FROM legacy_ledger_entries ORDER BY ref`)).rows;
-  return { pg, db, sent, read, email, sweep, books, cron, entries, env, mail, setNow: value => { clock = value; }, failMail: n => { failNext = n; } };
+  return { pg, db, sent, read, shown, email, sweep, books, cron, entries, env, mail, readingIsDown: value => { readingDown = value; }, setNow: value => { clock = value; }, failMail: n => { failNext = n; } };
 }
 const unzip = bytes => { // every file in an archive, by reading it the way any unzip tool does
   const out = {}; let at = 0;
@@ -157,9 +161,9 @@ test('a receipt he emails lands in the ledger, categorized, with its file, and h
 test('a signature picture, a file sent with a document request, and a stranger\'s receipt are not receipts', async t => {
   const { email, entries, read } = await world(t, { readReceipt: async () => ({ readable: true, vendor: 'X', date: '', total: '1.00' }) });
   const logo = [{ name: 'logo.png', mime: 'image/png', bytes: fakeFile(1, 'jpg', 4000), inline: true }];
-  assert.notEqual((await email('How many calls came in this week?', { files: logo, subject: 'question' })).outcome, 'books-receipt');
+  assert.notEqual((await email('How many calls came in this week?', { files: logo, subject: 'question', receipt: false })).outcome, 'books-receipt');
   const request = 'Please write a quote for Pat Rivera at Rivera Properties for the deck in this photo, labor 640 dollars, and send me the draft so I can look it over before it goes anywhere at all today.';
-  assert.notEqual((await email(request, { files: [{ name: 'deck.jpg', bytes: fakeFile(2) }], subject: 'Quote for Pat' })).outcome, 'books-receipt');
+  assert.notEqual((await email(request, { files: [{ name: 'deck.jpg', bytes: fakeFile(2) }], subject: 'Quote for Pat', receipt: false })).outcome, 'books-receipt');
   assert.equal(read.length, 2, 'both went on to the usual reading');
   const stranger = await email('', { files: [{ name: 'r.jpg', bytes: fakeFile(3) }], from: 'stranger@example.test' });
   assert.equal(stranger.outcome, 'ignored-sender'); assert.equal(stranger.mail.length, 0);
@@ -344,7 +348,7 @@ test('a month with nothing in it sends no email, and a failed send can be run ag
 
 test('receipt files too many for one email go out in several archives', async t => {
   const { books, pg, sent } = await world(t, { nowMs: Date.parse('2026-11-18T15:00:00Z') });
-  await books.handleEmail({ owner: { addresses: [OWNER] }, text: '', subject: '', key: 'big', files: [1, 2, 3].map(n => ({ filename: `r${n}.jpg`, mime: 'image/jpeg', bytes: fakeFile(n, 'jpg', 4 * 1024 * 1024) })) });
+  await books.recordReceipts({ owner: { addresses: [OWNER] }, text: 'receipts', subject: 'receipts', key: 'big', files: [1, 2, 3].map(n => ({ filename: `r${n}.jpg`, mime: 'image/jpeg', bytes: fakeFile(n, 'jpg', 4 * 1024 * 1024) })) });
   assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_ledger_entries')).rows[0].n, 3);
   const before = sent.length;
   const out = await books.sendPackage('2026-11');
@@ -437,10 +441,10 @@ test('a number in a caption is an amount only when it looks like money', async t
 test('an email asking Darla to write a document is never booked as an expense, whatever is attached', async t => {
   const { email, entries, read } = await world(t, { readReceipt: async () => ({ readable: true, vendor: 'X', date: '', total: '350.00' }) });
   const check = [{ name: 'check.jpg', bytes: fakeFile(1) }];
-  const asked = await email('Draft an invoice for Pat. The customer already paid $350. Attached is their check.', { subject: 'Invoice for Pat', files: check });
+  const asked = await email('Draft an invoice for Pat. The customer already paid $350. Attached is their check.', { subject: 'Invoice for Pat', files: check, receipt: false });
   assert.notEqual(asked.outcome, 'books-receipt');
-  assert.notEqual((await email('quote Pat Rivera for the deck, paid deposit 100', { subject: 'deck', files: [{ name: 'deck.jpg', bytes: fakeFile(2) }] })).outcome, 'books-receipt');
-  assert.notEqual((await email('paid 40 for parts, please write a letter to Tom about it', { subject: 'Tom', files: [{ name: 'p.jpg', bytes: fakeFile(3) }] })).outcome, 'books-receipt');
+  assert.notEqual((await email('quote Pat Rivera for the deck, paid deposit 100', { subject: 'deck', files: [{ name: 'deck.jpg', bytes: fakeFile(2) }], receipt: false })).outcome, 'books-receipt');
+  assert.notEqual((await email('paid 40 for parts, please write a letter to Tom about it', { subject: 'Tom', files: [{ name: 'p.jpg', bytes: fakeFile(3) }], receipt: false })).outcome, 'books-receipt');
   assert.equal(read.length, 3, 'all three went to Darla\'s usual reading');
   assert.deepEqual(await entries().catch(() => []), []);
   // A supplier's bill he paid is still a receipt.
@@ -528,4 +532,87 @@ test('a corrected package asked for again is a new email, and the same package r
   const before = sent.length;
   await books.sendPackage('2026-11', { request: 'same-message' }); await books.sendPackage('2026-11', { request: 'same-message' });
   assert.equal(sent[before].idempotencyKey, sent[before + 1].idempotencyKey);
+});
+
+// PR 79 final review: the ordinary reading decides what an email with a file is.
+test('a job photo with a short note is never a receipt: the reading decides, and the note reaches Darla', async t => {
+  const { email, entries, read, shown } = await world(t, { readReceipt: async () => ({ readable: true, vendor: 'X', date: '', total: '9.99' }) });
+  const photo = n => [{ name: `IMG_${n}.jpg`, bytes: fakeFile(n) }];
+  const deck = await email('Here is the Henderson deck after the storm. Can you let Pat know we will be out Tuesday?', { subject: 'Henderson deck', files: photo(1), receipt: false });
+  const fence = await email('How much would you charge to fix this fence?', { subject: 'fence', files: photo(2), receipt: false });
+  const short = await email('look at this', { subject: 'wow', files: photo(3), receipt: false });
+  assert.deepEqual([deck.outcome, fence.outcome, short.outcome], ['answered', 'answered', 'answered']);
+  assert.equal(read.length, 3, 'all three reached Darla\'s usual reading');
+  assert.deepEqual(await entries().catch(() => []), [], 'nothing was booked');
+  // The reading is shown the files by name, so it can tell a receipt from a job photo.
+  assert.deepEqual(shown[0].context, { attachedFiles: ['IMG_1.jpg'] });
+  // The same kind of short note is a receipt when the reading says so, whatever its length or words.
+  const lunch = await email('Culvers with the crew, forty one twelve', { subject: 'today', files: photo(4), receipt: true });
+  assert.equal(lunch.outcome, 'books-receipt');
+  // An email with no file is read as before, and is shown no files.
+  await email('How many calls came in this week?', { subject: 'calls' });
+  assert.deepEqual(shown.at(-1).context, {});
+});
+
+test('when the reading cannot be made, an email with a file books nothing and is kept to be read again', async t => {
+  const started = Date.now();
+  const { email, entries, sweep, sent, pg, setNow, readingIsDown } = await world(t, { nowMs: started });
+  readingIsDown(true);
+  const held = await email('Home Depot 84.12', { subject: 'receipt', files: [{ name: 'hd.jpg', bytes: fakeFile(1) }] });
+  assert.equal(held.outcome, 'retry'); assert.equal(held.mail.length, 0, 'he is not told anything yet');
+  assert.deepEqual(await entries().catch(() => []), [], 'nothing was booked on a guess');
+  // The reading comes back; the next delivery reads the same email and books it once.
+  readingIsDown(false);
+  setNow(started + 8 * 60000);
+  await pg.query(`UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes' WHERE outcome='retry'`);
+  assert.deepEqual(await sweep(), ['books-receipt']);
+  assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[8412, 'Home Depot']]);
+  assert.match(sent.at(-1).subject, /^\[Books L1\] Recorded: receipt from Home Depot \$84\.12$/);
+  // Without a file, a reading that fails is answered the way it always was.
+  readingIsDown(true);
+  assert.equal((await email('quote Pat for the deck', { subject: 'deck' })).outcome, 'unreadable');
+});
+
+test('a file with no words at all is looked at: a receipt is recorded, anything else is left alone', async t => {
+  const reader = async file => file.filename.startsWith('deck') ? { readable: false, vendor: '', date: '', total: '' } : { readable: true, vendor: 'Menards', date: '2026-12-02', total: '60.00' };
+  const { email, entries, read } = await world(t, { readReceipt: reader });
+  const job = await email('', { subject: '', files: [{ name: 'deck.jpg', bytes: fakeFile(1) }] });
+  assert.equal(job.outcome, 'books-question');
+  assert.match(job.mail[0].body, /^Your email had a file \("deck\.jpg"\) and no words, and it did not look like a receipt to me\. Nothing was recorded\.\n\nIf it is a receipt, send it again with the word receipt/);
+  // A subject that is only the file's own name is not words of his.
+  assert.equal((await email('', { subject: 'IMG_2231', files: [{ name: 'IMG_2231.jpg', bytes: fakeFile(2) }] })).outcome, 'books-receipt');
+  // Two files, one a receipt: that one is recorded and the other is named as passed over.
+  const both = await email('', { subject: '', files: [{ name: 'deck2.jpg', bytes: fakeFile(3) }, { name: 'menards.pdf', mime: 'application/pdf', bytes: fakeFile(4, 'pdf') }] });
+  assert.match(both.mail[0].body, /^L2: \$60\.00 paid to Menards/); assert.match(both.mail[0].body, /"deck2\.jpg" did not look like a receipt to me and was not recorded\./);
+  assert.equal((await entries()).length, 2); assert.equal(read.length, 0);
+  // A subject with words of his own goes to the reading even with an empty body.
+  assert.equal((await email('', { subject: 'Henderson deck after the storm', files: [{ name: 'deck3.jpg', bytes: fakeFile(5) }], receipt: false })).outcome, 'answered');
+  assert.equal((await entries()).length, 2);
+  // With no reader connected, a wordless file is never booked; he is asked to say what it is.
+  const blind = await world(t);
+  const asked = await blind.email('', { subject: '', files: [{ name: 'r.jpg', bytes: fakeFile(6) }] });
+  assert.equal(asked.outcome, 'books-question'); assert.match(asked.mail[0].body, /I cannot look at a file here to tell whether it is a receipt\. Nothing was recorded\./);
+  assert.deepEqual(await blind.entries(), []);
+});
+
+test('the vendor he leads with decides the category; a word in his sentence does not outrank it or count as his choice', async t => {
+  const { vendorIn } = await import('../lib/books.js');
+  assert.equal(vendorIn('Staples, paid by phone 23.18'), 'Staples'); assert.equal(vendorIn('Home Depot - lumber 84.12'), 'Home Depot'); assert.equal(vendorIn('Shell $45.10 gas yesterday'), 'Shell');
+  const { email, entries, sent } = await world(t, { nowMs: Date.parse('2026-11-18T15:00:00Z') });
+  const staples = await email('Staples, paid by phone 23.18', { files: [{ name: 's.pdf', mime: 'application/pdf', bytes: fakeFile(1, 'pdf') }] });
+  assert.match(staples.mail[0].body, /^L1: \$23\.18 paid to Staples on November 18, 2026, filed under Office expenses\./);
+  // No vendor rule: the word "phone" sorts it, and the ledger says where that came from.
+  await email('Becker Wireless phone 61.00', { files: [{ name: 'b.pdf', mime: 'application/pdf', bytes: fakeFile(2, 'pdf') }] });
+  assert.deepEqual((await entries()).map(e => [e.party, e.category, e.category_by]), [['Staples', 'Office expenses', 'rule'], ['Becker Wireless', 'Utilities', 'words']]);
+  await email('send me the books', { subject: 'books' });
+  const rows = csvText(attachment(sent.at(-1), /^ledger/)).trim().split('\r\n');
+  assert.match(rows[1], /,Office expenses,Staples,.*,Sorted by rule,/); assert.match(rows[2], /,Utilities,Becker Wireless,.*,From a word in your email,/);
+});
+
+test('the reading is told what a receipt is, and what is not one', async () => {
+  const { requestInstructions, requestSchema } = await import('../lib/owner-email-intake.js');
+  assert.match(requestInstructions, /from_receipt: the input may list attachedFiles/);
+  assert.match(requestInstructions, /Leave it false for everything else, including: a photo of a job or of damage; a question about a job, a price or what to charge; a message he wants passed to someone/);
+  assert.equal(requestSchema.parse({ kind: 'question', title: 'Receipt', content: 'Home Depot 84.12', from_receipt: true }).from_receipt, true);
+  assert.equal(requestSchema.parse({ kind: 'question', title: 'Q', content: 'x' }).from_receipt, undefined);
 });
