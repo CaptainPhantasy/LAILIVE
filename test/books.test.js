@@ -569,9 +569,11 @@ test('when the reading cannot be made, an email with a file books nothing and is
   assert.deepEqual(await sweep(), ['books-receipt']);
   assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[8412, 'Home Depot']]);
   assert.match(sent.at(-1).subject, /^\[Books L1\] Recorded: receipt from Home Depot \$84\.12$/);
-  // Without a file, a reading that fails is answered the way it always was.
+  // Without a file, a reading that cannot be made is kept to be read again too (PR 61: an AI outage
+  // never blames his email), and he is not told anything yet.
   readingIsDown(true);
-  assert.equal((await email('quote Pat for the deck', { subject: 'deck' })).outcome, 'unreadable');
+  const plain = await email('quote Pat for the deck', { subject: 'deck' });
+  assert.equal(plain.outcome, 'retry'); assert.equal(plain.mail.length, 0);
 });
 
 test('a file with no words at all is looked at: a receipt is recorded, anything else is left alone', async t => {
