@@ -5,7 +5,8 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createOwnerEmailIntake } from '../lib/owner-email-intake.js';
 import { createResearchBriefer } from '../lib/research-briefer.js';
-import { aiUsageRecord, answeredModel, gatewayUsageFields } from '../lib/ai-usage.js';
+import { createGateway, generateText } from 'ai';
+import { aiUsageRecord, answeredModel, backupModelAnswered, gatewayUsageFields } from '../lib/ai-usage.js';
 import { boardPolicy, boardUsageRecord } from '../lib/board-policy.js';
 
 const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com', CRON_SECRET: 'cron-secret', OWNER_EMAIL_MODEL: 'anthropic/claude-sonnet-4.6' }; // steward:allow
@@ -35,7 +36,8 @@ test('each AI call on an owner email writes one usage line naming the model, wit
   const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
   const messages = [{ uid: 1, from: { address: OWNER }, subject: 'Deposit for Rivera', messageId: '<u1@g>', date: new Date().toISOString(), source: signed(OWNER), text: SECRET_TEXT }];
   // The stand-in for the AI call returns what the Gateway returns: the text,
-  // plus usage and routing. The reading was answered by the backup model.
+  // plus usage and routing. The reading was answered by the backup model;
+  // the answer came back with no routing record, so who answered is unknown.
   const generate = async options => {
     calls.push(options);
     if (options.output) return {
@@ -43,7 +45,7 @@ test('each AI call on an owner email writes one usage line naming the model, wit
       text: JSON.stringify({ content: SECRET_TEXT }), finishReason: 'stop',
       usage: { inputTokens: 1200, outputTokens: 90, inputTokenDetails: { cacheReadTokens: 1000, cacheWriteTokens: 200 }, outputTokenDetails: { reasoningTokens: 0 } },
       response: { modelId: 'openai/gpt-5.4', messages: [{ role: 'assistant', content: SECRET_TEXT }] },
-      providerMetadata: { gateway: { generationId: 'gen_reading_1', cost: '0.0042', routing: { finalProvider: 'openai', modelAttempts: [{ modelId: 'anthropic/claude-sonnet-4.6', success: false }, { modelId: 'openai/gpt-5.4', success: true }] } } },
+      providerMetadata: { gateway: { generationId: 'gen_reading_1', cost: '0.0042', routing: { finalProvider: 'openai', modelAttempts: [{ canonicalSlug: 'anthropic/claude-sonnet-4.6', success: false }, { canonicalSlug: 'openai/gpt-5.4', modelId: 'gpt-5.4-2026-03-05', success: true }] } } },
     };
     return {
       text: ANSWER_TEXT, finishReason: 'stop',
@@ -69,7 +71,7 @@ test('each AI call on an owner email writes one usage line naming the model, wit
     });
     assert.deepEqual(usage[1], {
       event: 'owner_email_ai_usage', at: '2026-12-04T15:00:00.000Z', feature: 'email-answer',
-      requestedModel: 'anthropic/claude-sonnet-4.6', answeredModel: 'anthropic/claude-sonnet-4.6', backupModelAnswered: false, provider: null,
+      requestedModel: 'anthropic/claude-sonnet-4.6', answeredModel: null, backupModelAnswered: null, provider: null,
       generationId: 'gen_answer_1', steps: null,
       inputTokens: 300, outputTokens: 20, cacheReadTokens: null, reasoningTokens: null, finishReason: 'stop',
       costUsd: 0.0011, costBasis: 'gateway-reported', cacheWriteTokens: null,
@@ -100,8 +102,15 @@ test('what the Gateway does not report stays unknown, and free text never become
   const bare = aiUsageRecord({ event: 'owner_email_ai_usage', feature: 'email-reading', requestedModel: 'anthropic/claude-sonnet-4.6' }, {}, 0);
   assert.equal(bare.answeredModel, null); assert.equal(bare.backupModelAnswered, null, 'unknown is not "the requested model answered"');
   assert.equal(bare.costUsd, null); assert.equal(bare.costBasis, 'unavailable'); assert.equal(bare.inputTokens, null); assert.equal(bare.generationId, null);
-  assert.equal(answeredModel({ response: { modelId: 'Quote Pat Rivera at pat@rivera.test for $640' } }), null);
-  assert.equal(answeredModel({ response: { modelId: 'claude-sonnet-4-6-20260115' } }), 'claude-sonnet-4-6-20260115');
+  const routed = attempt => ({ providerMetadata: { gateway: { routing: { modelAttempts: [attempt] } } } });
+  assert.equal(answeredModel(routed({ canonicalSlug: 'Quote Pat Rivera at pat@rivera.test for $640', success: true })), null);
+  assert.equal(answeredModel(routed({ modelId: 'claude-sonnet-4-6-20260115', success: true })), 'claude-sonnet-4-6-20260115');
+  // A winner named only by a provider's id cannot be compared with the name asked for.
+  assert.equal(backupModelAnswered(routed({ modelId: 'claude-sonnet-4-6-20260115', success: true }), 'anthropic/claude-sonnet-4.6'), null);
+  // A different name with no failed model before it is not proof of a fallback.
+  assert.equal(backupModelAnswered(routed({ canonicalSlug: 'anthropic/claude-sonnet-4.6', success: true }), 'anthropic/claude-sonnet-4-6'), null);
+  // The model the response object names is the one asked for, filled in by the SDK: never evidence.
+  assert.equal(answeredModel({ response: { modelId: 'anthropic/claude-sonnet-4.6' } }), null);
   assert.equal(aiUsageRecord({ event: 'e', feature: 'f', requestedModel: 'a/b' }, { finishReason: { text: 'pat@rivera.test' } }, 0).finishReason, null);
 });
 
@@ -128,4 +137,77 @@ test('the Board usage line keeps its shape on the shared helper', () => {
     event: 'board_usage', at: '2026-12-07T15:00:00.000Z', requestedModel: policy.model, generationId: 'gen_b', businessHours: true,
     inputTokens: 10, outputTokens: 5, cacheReadTokens: 4, reasoningTokens: 0, finishReason: 'stop', costUsd: 0.004, costBasis: 'gateway-reported', withinPennyTarget: true,
   });
+});
+
+// The tests below run the real AI SDK against a stand-in for the Gateway's
+// HTTP response, so the usage line is built from what the SDK really hands back.
+const MODEL = 'anthropic/claude-sonnet-4.6';
+const READING = JSON.stringify({ kind: 'question', research: false, title: 'Quick math', content: 'What is half of ten?' });
+function localGateway(reply) {
+  const calls = [];
+  const gateway = createGateway({
+    apiKey: 'fixture-only', // steward:allow
+    fetch: async () => {
+      const { text, gateway: metadata } = reply(calls.push(1));
+      return Response.json({ content: [{ type: 'text', text }], finishReason: { unified: 'stop', raw: 'stop' }, usage: { inputTokens: { total: 300 }, outputTokens: { total: 20 } }, providerMetadata: { gateway: metadata } });
+    },
+  });
+  return { gateway, calls };
+}
+const usageOf = result => aiUsageRecord({ event: 'owner_email_ai_usage', feature: 'email-reading', requestedModel: MODEL }, result, 0);
+
+test('the requested model answering under its provider id is not reported as a backup', async () => {
+  const routing = { finalProvider: 'anthropic', modelAttempts: [{ canonicalSlug: MODEL, modelId: 'claude-sonnet-4-6', success: true }] };
+  const record = usageOf(await generateText({ model: localGateway(() => ({ text: 'ok', gateway: { routing, cost: '0.0042' } })).gateway(MODEL), prompt: 'fixture' }));
+  assert.equal(record.answeredModel, MODEL, 'the Gateway\'s canonical name, not the provider\'s id');
+  assert.equal(record.backupModelAnswered, false);
+  assert.equal(record.provider, 'anthropic');
+  // A real fallback, in the same documented shape, is still reported.
+  const fallback = { modelAttempts: [{ canonicalSlug: MODEL, success: false }, { canonicalSlug: 'openai/gpt-5.4', modelId: 'gpt-5.4-2026-03-05', success: true }] };
+  const backup = usageOf(await generateText({ model: localGateway(() => ({ text: 'ok', gateway: { routing: fallback } })).gateway(MODEL), prompt: 'fixture' }));
+  assert.equal(backup.answeredModel, 'openai/gpt-5.4'); assert.equal(backup.backupModelAnswered, true);
+});
+
+test('a response that names no model leaves who answered unknown, even though the SDK fills in the model asked for', async () => {
+  const result = await generateText({ model: localGateway(() => ({ text: 'ok', gateway: { cost: '0.0042' } })).gateway(MODEL), prompt: 'fixture' });
+  assert.equal(result.response.modelId, MODEL, 'the SDK fills the response model id with the configured model');
+  const record = usageOf(result);
+  assert.equal(record.answeredModel, null);
+  assert.equal(record.backupModelAnswered, null);
+  assert.equal(record.costUsd, 0.0042, 'the cost the Gateway did report is still kept');
+});
+
+async function intakeOnRealSdk(reply, text = 'What is half of ten?') {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = []; const logged = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 1, from: { address: OWNER }, subject: 'Quick math', messageId: '<real-sdk@g>', date: new Date().toISOString(), source: signed(OWNER), text }];
+  const { gateway, calls } = localGateway(reply);
+  const generate = options => generateText({ ...options, model: gateway(MODEL) });
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: mailbox(messages).fetchImpl, generate, log: entry => logged.push(entry), now: () => 0 });
+  try {
+    const { outcomes } = await (await intake(hook())).json();
+    return { outcomes, sent, calls: calls.length, usage: logged.filter(entry => entry.event === 'owner_email_ai_usage') };
+  } finally { await pg.close(); }
+}
+
+test('a reading the Gateway charged for is counted once even when its output is rejected as malformed', async () => {
+  const { outcomes, usage, calls } = await intakeOnRealSdk(n => ({ text: 'invalid JSON', gateway: { cost: '0.0042', generationId: `gen_invalid_${n}` } }));
+  assert.deepEqual(outcomes, ['unreadable']);
+  assert.ok(calls >= 1);
+  assert.equal(usage.length, calls, 'one usage line per generation the Gateway completed');
+  assert.deepEqual(usage.map(line => line.generationId), usage.map((_, index) => `gen_invalid_${index + 1}`));
+  for (const line of usage) {
+    assert.equal(line.feature, 'email-reading'); assert.equal(line.costUsd, 0.0042); assert.equal(line.costBasis, 'gateway-reported');
+    assert.equal(line.inputTokens, 300); assert.equal(line.outputTokens, 20); assert.equal(line.finishReason, 'stop');
+    assert.equal(line.answeredModel, null); assert.equal(line.backupModelAnswered, null);
+  }
+});
+
+test('on the real SDK a good email still writes exactly one line per AI call', async () => {
+  const { outcomes, usage, calls, sent } = await intakeOnRealSdk(n => n === 1 ? { text: READING, gateway: { cost: '0.0042', generationId: 'gen_read' } } : { text: 'Five.', gateway: { cost: '0.0011', generationId: 'gen_answer' } });
+  assert.deepEqual(outcomes, ['answered']);
+  assert.equal(sent.at(-1).body, 'Five.');
+  assert.equal(calls, 2);
+  assert.deepEqual(usage.map(line => [line.feature, line.generationId, line.costUsd]), [['email-reading', 'gen_read', 0.0042], ['email-answer', 'gen_answer', 0.0011]]);
 });
