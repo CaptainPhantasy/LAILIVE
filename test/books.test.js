@@ -10,6 +10,7 @@ import { createStripeWebhookHandler } from '../lib/stripe-payments.js';
 import { createOwnerMailer, secretMatches } from '../lib/assistant.js';
 import { createBooks, categoryNamed, categoryByRule, amountIn, dayIn, monthIn, readCorrections, receiptFiles, ledgerCsv, UNSORTED, EXPENSE_NAMES } from '../lib/books.js';
 import { attachedFiles } from '../lib/mime-parts.js';
+import { cleanReplyBody } from '../lib/owner-reply.js';
 import { zip, crc32 } from '../lib/zip.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
@@ -895,4 +896,77 @@ test('his answer to "which number did you pay?" books that number, and only that
   const rows = await entries();
   assert.deepEqual(rows.map(e => [e.amount_cents, e.party]), [[50000, rows[0].party], [61240, 'Discount Tire'], [8000, rows[2].party]]);
   assert.equal((await pg.query('SELECT memo FROM legacy_ledger_entries WHERE ref=2')).rows[0].memo, 'expense 4 tires at Discount Tire 612.40', 'his whole line is kept');
+});
+
+// Round 9: one answer per question per email.
+const askedQ = mail => Number(/\[Books Q(\d+)\]/.exec(mail.mail[0].subject)[1]);
+
+test('a reply that explains its answer on a second line books one expense, and keeps the rest as a note', async t => {
+  const { email, entries, pg } = await world(t);
+  const cases = [
+    ['expense 500 deposit to Miller Concrete on the $2,400 driveway pour', '500\nThe 2,400 is the whole driveway job, I pay the rest when they pour.', 50000],
+    ['expense 300 Lowe\'s 2 doors at $150 each', '300\nthat was 2 doors at 150 each', 30000],
+    ['expense 4 tires at Discount Tire 612.40', '612.40\nfor all 4 tires', 61240],
+    // The explaining line comes first and names the other number: the line that is just a number is the answer.
+    ['expense 80 lunch for the crew, tip was $12', 'the 12 was the tip\n80', 8000],
+  ];
+  for (const [n, [line, reply, cents]] of cases.entries()) {
+    const asked = await email(line, { subject: `q${n}` });
+    const answered = await email(reply, { subject: `Re: ${asked.mail[0].subject}` });
+    assert.equal(answered.outcome, 'books-expense', reply);
+    assert.match(answered.mail[0].subject, /^\[Books L\d+\] Recorded: 1 expense, /, reply);
+    assert.match(answered.mail[0].body, /The rest of your reply is kept with it as a note and was not booked: "/, reply);
+    assert.doesNotMatch(answered.mail[0].body, /did not name|more than one/, reply);
+    assert.deepEqual((await entries()).map(e => e.amount_cents).at(-1), cents, reply);
+  }
+  assert.deepEqual((await entries()).map(e => e.amount_cents), [50000, 30000, 61240, 8000], 'four answers, four expenses, nothing else');
+  assert.equal((await pg.query('SELECT memo FROM legacy_ledger_entries WHERE ref=2')).rows[0].memo, 'expense 300 Lowe\'s 2 doors at $150 each | His note: that was 2 doors at 150 each');
+  // Lines that start with the same question number are one answer too.
+  const more = await email('expense 300 Lowe\'s 2 doors at $150 each', { subject: 'again' });
+  const q = askedQ(more);
+  const numbered = await email(`Q${q} 300\nQ${q} the doors were 150 each`, { subject: 'answers' });
+  assert.match(numbered.mail[0].subject, /Recorded: 1 expense, \$300\.00$/);
+  assert.equal((await entries()).length, 5);
+});
+
+test('a reply whose Gmail quote header wraps onto two lines is read without the quote', async t => {
+  assert.equal(cleanReplyBody('612.40\n\nOn Fri, Dec 4, 2026 at 1:35 AM Darla Proving <\ndarla@legacyai.space> wrote:\n> Which number is what you paid: 4 or 612.40?'), '612.40');
+  assert.equal(cleanReplyBody('ok\nOn Fri, Dec 4, 2026 at 1:35 AM\nDarla Proving <\ndarla@legacyai.space> wrote:\n\n> old'), 'ok', 'wrapped over three lines');
+  assert.equal(cleanReplyBody('On Monday I paid it.\n500'), 'On Monday I paid it.\n500', 'a line of his that starts with On is his');
+  const { email, entries } = await world(t);
+  const asked = await email('expense 4 tires at Discount Tire 612.40', { subject: 'tires' });
+  const answered = await email(`612.40\n\nOn Fri, Dec 4, 2026 at 1:35 AM Darla Proving <\ndarla@legacyai.space> wrote:\n\n> ${asked.mail[0].body.split('\n').join('\n> ')}`, { subject: `Re: ${asked.mail[0].subject}` });
+  assert.match(answered.mail[0].subject, /Recorded: 1 expense, \$612\.40$/);
+  assert.doesNotMatch(answered.mail[0].body, /did not name|note/);
+  assert.deepEqual((await entries()).map(e => e.amount_cents), [61240], 'the 4 in "Dec 4" is not booked');
+});
+
+test('a second answer to the same question records nothing new and names the entry', async t => {
+  const { email, entries, books } = await world(t);
+  const asked = await email('expense 500 deposit to Miller Concrete on the $2,400 driveway pour', { subject: 'deposit' });
+  const reply = `Re: ${asked.mail[0].subject}`;
+  assert.match((await email('500', { subject: reply })).mail[0].subject, /^\[Books L1\]/);
+  const again = await email('2,400', { subject: reply });
+  assert.match(again.mail[0].body, /was already answered: it is L1 in your books/);
+  assert.deepEqual((await entries()).map(e => e.amount_cents), [50000]);
+  // Two answers arriving together: the conditional claim lets exactly one of them record.
+  const other = await email('expense 300 Lowe\'s 2 doors at $150 each', { subject: 'doors' });
+  const subject = `Re: ${other.mail[0].subject}`;
+  await Promise.all([books.handleEmail({ owner: { addresses: [OWNER] }, text: '300', subject, key: 'race-1' }), books.handleEmail({ owner: { addresses: [OWNER] }, text: '$150', subject, key: 'race-2' })]);
+  const rows = await entries();
+  assert.equal(rows.length, 2, 'one of the two answers is recorded');
+  assert.ok([30000, 15000].includes(rows[1].amount_cents));
+});
+
+test('an answered line is dated the day he sent it, not the day he answered', async t => {
+  const { email, entries, setNow } = await world(t, { nowMs: Date.parse('2026-11-30T20:00:00Z') });
+  const asked = await email('expense 500 deposit to Miller Concrete on the $2,400 driveway pour', { subject: 'deposit' });
+  setNow(Date.parse('2026-12-01T15:00:00Z'));
+  const answered = await email('500', { subject: `Re: ${asked.mail[0].subject}` });
+  assert.match(answered.mail[0].body, /on November 30, 2026/);
+  assert.deepEqual((await entries()).map(e => [e.day, e.amount_cents]), [['2026-11-30', 50000]]);
+  // A day written in the line still wins.
+  const dated = await email('expense 4 tires at Discount Tire 612.40 on 11/28', { subject: 'tires' });
+  await email('612.40', { subject: `Re: ${dated.mail[0].subject}` });
+  assert.equal((await entries()).at(-1).day, '2026-11-28');
 });
