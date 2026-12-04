@@ -24,18 +24,22 @@ export function readTouch({ href, referrer = '', now = Date.now() }) {
   return touch;
 }
 
+const memory = new WeakMap();
 // The stored first touch, recorded now if this is the first page. Null when saving is off.
 export function firstTouch(win = globalThis.window, doc = globalThis.document) {
   if (!win || !doc) return null;
   const read = key => { try { return win.localStorage.getItem(key); } catch { return null; } };
-  if (read(STOPPED_KEY) === 'true' || win.navigator?.globalPrivacyControl === true) { try { win.localStorage.removeItem(FIRST_TOUCH_KEY); } catch { /* nothing stored */ } return null; }
+  if (read(STOPPED_KEY) === 'true' || win.navigator?.globalPrivacyControl === true) { memory.delete(win); try { win.localStorage.removeItem(FIRST_TOUCH_KEY); } catch { /* nothing stored */ } return null; }
   try {
     const kept = JSON.parse(read(FIRST_TOUCH_KEY) || 'null');
     if (kept && typeof kept.landing === 'string' && Date.now() - Date.parse(kept.at) < KEEP_MS) return kept;
   } catch { /* unreadable: record again */ }
+  // Storage blocked or full: the reading is kept for this page, so every call returns the same
+  // touch. A retried inquiry then sends the same bytes and is recognised as the same inquiry.
+  if (memory.has(win)) return memory.get(win);
   const touch = readTouch({ href: win.location.href, referrer: doc.referrer });
   if (!touch) return null;
-  try { win.localStorage.setItem(FIRST_TOUCH_KEY, JSON.stringify(touch)); } catch { /* private mode: this page's reading is still used */ }
+  try { win.localStorage.setItem(FIRST_TOUCH_KEY, JSON.stringify(touch)); } catch { memory.set(win, touch); }
   return touch;
 }
 
