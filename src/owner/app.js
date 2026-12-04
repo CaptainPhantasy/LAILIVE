@@ -6,6 +6,8 @@ const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text
 let auth;
 let paHistory=[];
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
+// Where a lead first came from, in the words lib/lead-source.js gave it.
+const sourceLine=source=>source?`${source.label}${source.landing?`, landed on ${source.landing}`:''}`:'Not recorded';
 function showLogin(){ $('workspace').hidden=true; $('login').hidden=false; }
 // The door is a password and an HttpOnly cookie now. No provider, no redirect, and the
 // browser attaches the cookie on its own, so nothing here handles a token.
@@ -34,6 +36,7 @@ async function refresh(){
       a.append(node('h3',primary.value));
       contact.identifiers.forEach(x=>a.append(node('p',`${x.kind}: ${x.value}`)));
       const context=node('p',`Last seen ${new Date(contact.lastSeen).toLocaleString()} · ${contact.pages.join(', ')}`);context.className='muted';a.append(context);
+      a.append(node('p',`Came from: ${sourceLine(contact.source)}`));
       if(contact.ipAddresses.length)a.append(node('p',`IP context: ${contact.ipAddresses.join(', ')}`));
       a.append(node('p',`Permission signals at last capture: inquiry reply ${contact.signals.inquiryReply?'checked':'not checked'}; marketing ${contact.signals.marketing?'checked':'not checked'}. A checked box in a draft is not a submitted request.`));
       a.append(action('See sources',async()=>{const data=await api(`/api/owner/contacts?evidence=${encodeURIComponent(contact.visitorId)}`).then(r=>r.json());$('detail').hidden=false;$('detail').replaceChildren(node('h2',`Sources for ${primary.value}`));data.evidence.forEach(e=>$('detail').append(node('p',`${new Date(e.created_at).toLocaleString()} · ${e.page} · ${e.field_name}: ${e.identifiers.map(x=>`${x.kind}=${x.value}`).join('; ')}`)));$('detail').scrollIntoView({behavior:'smooth'});}));
@@ -43,7 +46,7 @@ async function refresh(){
   if(data.inquiries){
     $('inquiries').replaceChildren();
     if(!data.inquiries.inquiries.length)$('inquiries').append(node('p','No inquiries received yet.'));
-    data.inquiries.inquiries.forEach(inquiry=>{const a=node('article','');a.append(node('h3',`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`),node('p',inquiry.message.slice(0,250)),action('Review inquiry',()=>detail(inquiry.id)));$('inquiries').append(a);});
+    data.inquiries.inquiries.forEach(inquiry=>{const a=node('article','');const from=node('p',`Came from: ${sourceLine(inquiry.source)}`);from.className='muted';a.append(node('h3',`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`),node('p',inquiry.message.slice(0,250)),from,action('Review inquiry',()=>detail(inquiry.id)));$('inquiries').append(a);});
   } else fail('inquiries','Inquiries');
   if(data.jobs){
     $('jobs').replaceChildren();
@@ -123,7 +126,7 @@ async function refresh(){
 }
 async function detail(id){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());
-  $('detail').hidden=false;$('detail').replaceChildren(node('h2',inquiry.name),node('p',inquiry.email),node('pre',inquiry.message),node('h3','Recorded consent'));
+  $('detail').hidden=false;$('detail').replaceChildren(node('h2',inquiry.name),node('p',inquiry.email),node('p',`Came from: ${sourceLine(inquiry.source)}${inquiry.source?.referrer?` · linked from ${inquiry.source.referrer}`:''}`),node('pre',inquiry.message),node('h3','Recorded consent'));
   inquiry.consent.forEach(c=>$('detail').append(node('p',`${c.purpose}: ${c.choice} · ${new Date(c.created_at).toLocaleString()} · ${c.notice_text}`)));
   $('detail').append(action('Prepare a reply draft',async()=>{status('Preparing a draft; no email will be sent.');const {draft}=await api('/api/owner/follow-up',{method:'POST',body:JSON.stringify({inquiryId:id,instructions:''})}).then(r=>r.json());$('detail').append(node('h3',draft.subject),node('pre',draft.body),node('p','Saved as a draft. Nothing has been sent.'));}));
   inquiry.drafts.forEach(d=>$('detail').append(node('h3',d.subject),node('pre',d.body)));
