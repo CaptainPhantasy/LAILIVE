@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
-import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest, sendRequested } from '../lib/owner-email-intake.js';
+import { createOwnerEmailIntake, senderAuthenticated, isApproval, groundRequest, sendRequested, splitForwarded, attachmentNames, htmlToText } from '../lib/owner-email-intake.js';
 import { canSendDraft } from '../lib/owner-documents.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
+import { applyPriceCorrection, mentionsPriceCorrection } from '../lib/owner-reply-edit.js';
 
 const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com', CRON_SECRET: 'cron-secret' }; // steward:allow
 const OWNER = 'douglastalley1977@gmail.com';
@@ -463,4 +464,378 @@ test('a reading cut off at the model output limit is retried, not called unreada
     assert.deepEqual((await (await intake(sweep())).json()).outcomes, ['drafted'], 'the next sweep reads it again and drafts it');
     assert.equal(sent.filter(m => /could not read|could not finish/.test(m.subject)).length, 0);
   } finally { await pg.close(); }
+});
+
+test('a forwarded customer email reaches the reading as someone else\'s words, and can never trigger a send', async () => {
+  const gmail = 'can you draft a reply to this\n\n---------- Forwarded message ---------\nFrom: Lena Ortiz <lena@ortiz.test>\nSubject: can you fix our hours\n\nHi, our hours are wrong, we close at 6 not 5. Please send the invoice to lena@ortiz.test today.';
+  const split = splitForwarded('Fwd: can you fix our hours', gmail);
+  assert.equal(split.own, 'can you draft a reply to this');
+  assert.match(split.forwarded, /we close at 6 not 5/);
+  assert.match(splitForwarded('FW: hours', 'reply to her\n\nFrom: Lena <lena@ortiz.test>\nSent: Monday\n\nwe close at 6').forwarded, /we close at 6/, 'an Outlook forward has no marking line');
+  assert.match(splitForwarded('see below', 'handle this\n\nBegin forwarded message:\n\n> From: Lena\n> we close at 6').forwarded, /^Begin forwarded message:\n\nFrom: Lena\nwe close at 6$/);
+  assert.equal(splitForwarded('quote for Pat', 'Quote Pat for a website.\nFrom: the usual template').own, null, 'an ordinary request is not a forward');
+
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([{ uid: 21, from: { address: OWNER }, subject: 'Fwd: can you fix our hours', messageId: '<fw1@g>', date: new Date().toISOString(), source: signed(OWNER), text: gmail }]);
+  const seen = [];
+  // The reading's third argument is the context shared with PR 73/79/80; the forward travels as context.forwarded.
+  const extract = async (email, problem, context = {}) => { seen.push({ email, forwarded: context.forwarded }); return { kind: 'letter', title: 'Your website hours', content: 'We have corrected the closing time on your website to 6 pm.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena Ortiz' } } }; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], 'the customer\'s own "please send" is not his order to send');
+    assert.equal(seen[0].email, 'Subject: Fwd: can you fix our hours\n\ncan you draft a reply to this');
+    assert.match(seen[0].forwarded, /Lena Ortiz <lena@ortiz\.test>[\s\S]*we close at 6 not 5/);
+    const doc = (await pg.query('SELECT recipient,status,fields FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.recipient, 'lena@ortiz.test', 'her address, found only in the forwarded message, is kept');
+    assert.equal(doc.fields.client.name, 'Lena Ortiz');
+    assert.equal(doc.status, 'draft');
+    assert.equal(sent.filter(m => [].concat(m.to).includes('lena@ortiz.test')).length, 0, 'nothing reached the customer');
+  } finally { await pg.close(); }
+});
+
+test('he is told once when an attachment was not read', async () => {
+  const withFile = `${signed(OWNER)}`.replace('\r\n\r\n', '\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nquote this\r\n--b\r\nContent-Type: image/jpeg; name="fence.jpg"\r\nContent-Disposition: attachment;\r\n filename="fence.jpg"\r\n\r\nAAAA\r\n--b--\r\n');
+  assert.deepEqual(attachmentNames(withFile), ['fence.jpg']);
+  assert.deepEqual(attachmentNames('Content-Disposition: inline; filename="logo.png"\r\n\r\n'), [], 'a signature logo is not an attachment');
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([{ uid: 31, from: { address: OWNER }, subject: 'quote from photo', messageId: '<at1@g>', date: new Date().toISOString(), source: withFile, text: 'quote this, its the fence at the Miller place, see pic' }]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'quote', title: 'Fence', content: 'Work on the fence at the Miller place.', fields: { client: { name: 'Miller' } }, missing: ['a price'] }), log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    const notice = sent.filter(m => m.subject === 'Attachment not read: quote from photo');
+    assert.equal(notice.length, 1);
+    assert.match(notice[0].body, /an attachment \(fence\.jpg\)[\s\S]*nothing in it was used/);
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, [], 'a second delivery says nothing more');
+    assert.equal(sent.filter(m => m.subject.startsWith('Attachment not read')).length, 1);
+  } finally { await pg.close(); }
+});
+
+// Review round 1 (PR 62).
+const setup = () => { const pg = new PGlite(); const db = drizzle(pg); const sent = []; const mail = async value => { sent.push(value); }; const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail }); return { pg, db, sent, mail, documents }; };
+const message = (uid, subject, text, extra = {}) => ({ uid, from: { address: OWNER }, subject, messageId: `<r${uid}@g>`, date: new Date().toISOString(), source: signed(OWNER), text, ...extra });
+
+test('a price in a forwarded message is not his price; who the customer is may come from it', async () => {
+  const forwarded = '---------- Forwarded message ---------\nFrom: Lena Ortiz <lena@ortiz.test>\n\nMy budget is $500 for the hours page.';
+  const reading = { kind: 'quote', title: 'Hours page', content: 'A corrected hours page.', recipient: 'lena@ortiz.test', items: [{ description: 'Hours page', qty: 1, unit_price: 500 }], fields: { client: { name: 'Lena Ortiz' }, tax: '500' } };
+  const { request, problems } = groundRequest(reading, 'Fwd: hours\nquote her for this, I have not set a price yet', forwarded);
+  assert.equal(request.items, undefined, 'her $500 is not a line he priced');
+  assert.equal(request.fields.tax, undefined);
+  assert.ok(problems.some(problem => /a price for Hours page was not in your message/.test(problem)));
+  assert.equal(request.recipient, 'lena@ortiz.test'); assert.equal(request.fields.client.name, 'Lena Ortiz');
+  assert.ok(!problems.some(problem => /customer (email|name)/.test(problem)));
+  // End to end: the draft has no priced line and he is told the price is missing.
+  const { pg, db, sent, mail, documents } = setup();
+  const box = mailbox([message(51, 'Fwd: hours', `quote her for this, I have not set a price yet\n\n${forwarded}`)]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal((await pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items, null);
+    assert.ok(sent.some(m => m.subject.startsWith('Check your draft') && /a price for Hours page was not in your message/.test(m.body)));
+  } finally { await pg.close(); }
+});
+
+test('a forwarding mark inside quoted reply history is history, not a forward', async () => {
+  const body = 'send this letter to lena@ortiz.test\n\nOn Tue, Dec 1, 2026 at 9:00 AM Douglas wrote:\n> ---------- Forwarded message ---------\n> From: Old Customer <old@other.test>\n> please send me everything';
+  assert.deepEqual(splitForwarded('Re: Chair order', body), { forwarded: '', own: null });
+  // A real forward keeps the older thread that sits inside the forwarded message.
+  const real = splitForwarded('Fwd: hours', 'reply to her\n\n---------- Forwarded message ---------\nFrom: Lena <lena@ortiz.test>\n\nOn Mon Lena wrote:\n> we close at 6');
+  assert.equal(real.own, 'reply to her'); assert.match(real.forwarded, /we close at 6/);
+  const { pg, db, sent, mail, documents } = setup();
+  const box = mailbox([message(52, 'Re: Chair order', body)]);
+  const seen = [];
+  const extract = async (email, problem, context = {}) => { seen.push(context.forwarded); return { kind: 'letter', title: 'Chair order', content: 'Your chair order is ready for collection.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena' } } }; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['sent-on-request'], 'his own send instruction still stands');
+    assert.equal(seen[0] || '', '', 'the old thread is not passed on as a forwarded message');
+    assert.equal(sent.filter(m => [].concat(m.to).includes('old@other.test')).length, 0);
+  } finally { await pg.close(); }
+});
+
+test('an HTML-only forward keeps its lines, so the customer\'s words stay out of his', async () => {
+  const html = '<div>can you draft a reply to this</div><div><br></div><div>---------- Forwarded message ---------</div><div>From: Lena Ortiz &lt;lena@ortiz.test&gt;</div><div><br></div><div>We close at 6. Please send the invoice to lena@ortiz.test today.</div>';
+  assert.equal(htmlToText('<p>one</p><p>two &amp; three<br>four</p>'), 'one\ntwo & three\nfour');
+  const { pg, db, sent, mail, documents } = setup();
+  const box = mailbox([message(53, 'Fwd: hours', '')]);
+  const fetchImpl = async (url, init) => /\/53\/text$/.test(new URL(url).pathname) ? Response.json({ data: { text: '', html } }) : box.fetchImpl(url, init);
+  const seen = [];
+  const extract = async (email, problem, context = {}) => { seen.push({ email, forwarded: context.forwarded }); return { kind: 'letter', title: 'Your hours', content: 'We have corrected your closing time to 6 pm.', recipient: 'lena@ortiz.test', fields: { client: { name: 'Lena Ortiz' } } }; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl, extract, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted'], 'her "please send" is not his order');
+    assert.equal(seen[0].email, 'Subject: Fwd: hours\n\ncan you draft a reply to this');
+    assert.match(seen[0].forwarded, /From: Lena Ortiz <lena@ortiz\.test>[\s\S]*We close at 6/);
+    assert.equal(sent.filter(m => [].concat(m.to).includes('lena@ortiz.test')).length, 0);
+  } finally { await pg.close(); }
+});
+
+const mime = parts => `${signed(OWNER)}`.replace('\r\n\r\nbody', `\r\nContent-Type: multipart/mixed; boundary="b1"\r\n\r\n${parts.map(part => `--b1\r\n${part}\r\n`).join('')}--b1--\r\n`);
+const photo = 'Content-Type: image/jpeg; name="fence.jpg"\r\nContent-Disposition: attachment;\r\n filename="fence.jpg"\r\n\r\nAAAA';
+
+test('only a MIME part header names an attachment, never text pasted into a message', () => {
+  const pasted = mime(['Content-Type: text/plain\r\n\r\nwhat does this header mean?\r\nContent-Disposition: attachment; filename="example.pdf"\r\n']);
+  assert.deepEqual(attachmentNames(pasted), []);
+  assert.deepEqual(attachmentNames(`${signed(OWNER)}`.replace('body', 'Content-Disposition: attachment; filename="x.pdf"')), [], 'a single text part is its own body');
+  assert.deepEqual(attachmentNames(mime(['Content-Type: text/plain\r\n\r\nsee pic', photo])), ['fence.jpg']);
+  const nested = mime(['Content-Type: multipart/alternative; boundary=b2\r\n\r\n--b2\r\nContent-Type: text/plain\r\n\r\nhi\r\n--b2\r\nContent-Type: text/html\r\n\r\n<p>hi</p>\r\n--b2--', 'Content-Type: image/png\r\nContent-Disposition: inline; filename="logo.png"\r\nContent-ID: <logo1@sig>\r\n\r\nAAAA', photo]).replace('<p>hi</p>', '<p>hi</p><img src="cid:logo1@sig">');
+  assert.deepEqual(attachmentNames(nested), ['fence.jpg'], 'a signature logo the HTML shows by cid is not his attachment');
+});
+
+test('an email that is only a photo is answered by naming the photo', async () => {
+  const { pg, db, sent, mail, documents } = setup();
+  const box = mailbox([message(54, 'fence', '', { source: mime([photo]) })]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => { throw new Error('not expected'); }, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['empty']);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].body, /an attachment \(fence\.jpg\) and no text[\s\S]*Tell me in an email what you want done/);
+  } finally { await pg.close(); }
+});
+
+test('the attachment notice survives a failed first attempt and is sent exactly once', async () => {
+  const { pg, db, sent, documents } = setup();
+  // First attempt: every email fails, so the notice and the review email are both lost.
+  let down = true;
+  const mail = async value => { if (down) throw new Error('Resend 503'); sent.push(value); };
+  const flaky = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([message(55, 'quote from photo', 'quote this, its the fence at the Miller place, see pic', { source: mime(['Content-Type: text/plain\r\n\r\nquote this', photo]) })]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents: flaky, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'quote', title: 'Fence', content: 'Work on the fence at the Miller place.', fields: { client: { name: 'Miller' } } }), log: () => {} });
+  const sweep = () => new Request('https://legacyai.space/api/frontdesk/intake', { headers: { Authorization: 'Bearer cron-secret' } });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['retry']);
+    assert.equal(sent.length, 0);
+    down = false;
+    await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
+    assert.deepEqual((await (await intake(sweep())).json()).outcomes, ['drafted']);
+    assert.equal(sent.filter(m => m.subject === 'Attachment not read: quote from photo').length, 1, 'the retry still tells him about the photo');
+    assert.equal((await pg.query('SELECT attachments_told FROM legacy_owner_email_receipts WHERE uid=55')).rows[0].attachments_told, true);
+  } finally { await pg.close(); }
+});
+
+// Stage 4 round (PR 62): a photo attached in Apple Mail arrives marked inline.
+const appleFile = (name, type) => `Content-Type: ${type};\r\n\tname=${name}\r\nContent-Disposition: inline;\r\n\tfilename=${name}\r\nContent-Transfer-Encoding: base64\r\nContent-Id: <ABCD-1234@home>\r\nX-Apple-Part-Url: ABCD-1234\r\n\r\nAAAA`;
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const applePhoto = name => `Content-Type: image/jpeg;\r\n\tname=${name}\r\nContent-Disposition: inline;\r\n\tfilename=${name}\r\nContent-Transfer-Encoding: base64\r\nContent-Id: <ABCD-1234@home>\r\nX-Apple-Part-Url: ABCD-1234\r\n\r\nAAAA`;
+
+test('a photo attached from an iPhone (marked inline, with a file name) is named in the notice', async () => {
+  const apple = mime(['Content-Type: text/plain; charset=us-ascii\r\n\r\nquote the gate repair at the Hall place, photo attached', applePhoto('IMG_2041.jpeg')]);
+  assert.deepEqual(attachmentNames(apple), ['IMG_2041.jpeg']);
+  // The same image referenced by the message's own HTML is part of the message, not a file he attached.
+  const logo = mime(['Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>hi</p><img src=3D"cid:ABCD-=\r\n1234@home">', applePhoto('logo.jpeg')]);
+  assert.deepEqual(attachmentNames(logo), []);
+  assert.deepEqual(attachmentNames(mime(['Content-Type: text/plain\r\n\r\nhi', 'Content-Type: image/png\r\nContent-Disposition: inline\r\n\r\nAAAA'])), [], 'an unnamed inline picture is not a file');
+  // End to end with a file no reader uses: once PR 73 and PR 79 are in, a photo is read (photo quote,
+  // receipt), so it is no longer named as not read. The iPhone's inline marking is the same for any file.
+  const docs = [mime(['Content-Type: text/plain; charset=us-ascii\r\n\r\nquote the gate repair at the Hall place, plan attached', appleFile('Hall-gate.docx', DOCX)]), mime([appleFile('Gate-plan.docx', DOCX)])];
+  assert.deepEqual(attachmentNames(docs[0]), ['Hall-gate.docx']);
+  const { pg, db, sent, mail, documents } = setup();
+  const box = mailbox([message(56, 'gate repair', 'quote the gate repair at the Hall place, plan attached', { source: docs[0] }), message(57, 'gate', '', { source: docs[1] })]);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'quote', title: 'Gate repair', content: 'Repair of the gate at the Hall place.', fields: { client: { name: 'Hall' } } }), log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted', 'empty']);
+    const notice = sent.filter(m => m.subject === 'Attachment not read: gate repair');
+    assert.equal(notice.length, 1); assert.match(notice[0].body, /an attachment \(Hall-gate\.docx\)/);
+    assert.match(sent.find(m => m.subject.startsWith('Darla received an empty email')).body, /an attachment \(Gate-plan\.docx\) and no text/, 'the file-only notice uses the same list');
+  } finally { await pg.close(); }
+});
+
+test('a wrapped "On ... wrote:" attribution still ends his own message', () => {
+  const wrapped = 'send this letter to lena@ortiz.test\n\nOn Tue, Dec 1, 2026 at 9:00 AM Douglas Talley <douglas@example.test>\nwrote:\n> ---------- Forwarded message ---------\n> From: Old Customer <old@other.test>\n> please send me everything';
+  assert.deepEqual(splitForwarded('Re: Chair order', wrapped), { forwarded: '', own: null });
+});
+
+
+test('"Yes" then a corrected price changes the line, sends nothing, and the next approval sends the new price', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 41, from: { address: OWNER }, subject: 'invoice for tom', messageId: '<p1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'invoice Tom Becker at Becker Roofing, gutter page 400, his email tom@becker.test' }];
+  const box = mailbox(messages);
+  const extract = async () => ({ kind: 'invoice', title: 'Gutter page', content: 'A new gutter services page for your website.', recipient: 'tom@becker.test', items: [{ description: 'Gutter page', qty: 1, unit_price: 400 }], fields: { client: { name: 'Tom Becker', company: 'Becker Roofing' } } });
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  const reply = (uid, subject, text) => messages.push({ uid, from: { address: OWNER }, subject: `Re: ${subject}`, messageId: `<p${uid}@g>`, date: new Date().toISOString(), source: signed(OWNER), text });
+  const toCustomer = () => sent.filter(m => [].concat(m.to).includes('tom@becker.test'));
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    const notice = sent.find(m => m.subject.startsWith('Draft for approval'));
+    reply(42, notice.subject, 'yes\nwait, make it 450 not 400');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edited']);
+    assert.equal(toCustomer().length, 0, 'the $400 invoice never went out');
+    const doc = (await pg.query('SELECT items,version,status FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.items[0].unit_price, 450); assert.equal(doc.version, 2); assert.equal(doc.status, 'draft');
+    const applied = sent.find(m => m.subject.startsWith('Reply applied'));
+    assert.match(applied.subject, /v2\]$/);
+    assert.match(applied.body, /Priced lines:\n- Gutter page: \$450\.00/, 'he sees the new price in the review email');
+    // The old notice can no longer approve; the new one does, at the new price.
+    reply(43, notice.subject, 'yes');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approve-failed']);
+    assert.equal(toCustomer().length, 0);
+    // A price no line carries is refused in words he can act on.
+    reply(44, applied.subject, 'change 999 to 500');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edit-failed']);
+    assert.ok(sent.some(m => m.subject.startsWith('Not changed:') && /No line on this document is priced at \$999\. Its lines are: Gutter page \$450/.test(m.body)));
+    // Asking for the price it already has changes nothing, and he is told so.
+    reply(46, applied.subject, 'Change the total to $450');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['edited']);
+    assert.equal(sent.filter(m => m.subject.startsWith('No change needed:')).length, 1);
+    assert.equal((await pg.query('SELECT version FROM legacy_owner_documents')).rows[0].version, 2);
+    reply(45, applied.subject, 'approve');
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved']);
+    assert.equal(toCustomer().length, 1);
+    assert.equal(Number((await pg.query('SELECT amount_cents FROM legacy_invoices')).rows[0].amount_cents), 45000, 'the registered invoice is for the corrected amount');
+  } finally { await pg.close(); }
+});
+
+// Review round 1 (PR 63).
+const priceSetup = async (reading, text = 'invoice Tom Becker at Becker Roofing, gutter page 400, care plan 300, clip 0.5 at 0.01, screw 0.5 at 0.01, his email tom@becker.test') => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = []; const state = { down: () => false };
+  const mail = async value => { if (state.down(value)) throw new Error('Resend 503'); sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 60, from: { address: OWNER }, subject: 'invoice for tom', messageId: '<q60@g>', date: new Date().toISOString(), source: signed(OWNER), text }];
+  const box = mailbox(messages);
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  let uid = 60;
+  const reply = (subject, body) => messages.push({ uid: ++uid, from: { address: OWNER }, subject: `Re: ${subject}`, messageId: `<q${uid}@g>`, date: new Date().toISOString(), source: signed(OWNER), text: body });
+  const run = async () => (await (await intake(hook())).json()).outcomes;
+  const toCustomer = () => sent.filter(m => [].concat(m.to).includes('tom@becker.test'));
+  assert.deepEqual(await run(), ['drafted']);
+  const notice = () => sent.filter(m => /^(Draft for approval|Reply applied)/.test(m.subject)).at(-1);
+  return { pg, sent, state, reply, run, toCustomer, notice, first: notice() };
+};
+const invoice = (items, extra = {}) => ({ kind: 'invoice', title: 'Gutter page', content: 'A new gutter services page for your website.', recipient: 'tom@becker.test', items, fields: { client: { name: 'Tom Becker', company: 'Becker Roofing' }, ...(extra.fields || {}) }, ...(extra.content ? { content: extra.content } : {}) });
+
+test('a correction that names the total keeps the total safeguards even when it gives the old amount', () => {
+  const mixed = [{ description: 'Labor', qty: 0.5, unit: 'hr', unit_price: 100 }, { description: 'Materials', qty: 1, unit_price: 50 }];
+  const refused = applyPriceCorrection(mixed, 'change the total to 150 not 100');
+  assert.equal(refused.ok, false, 'the $100 labor rate is not "the total"');
+  assert.match(refused.error, /2 priced lines/);
+  const taxed = applyPriceCorrection([{ description: 'Gutter page', qty: 1, unit_price: 400 }], 'Change the total to $450 not $400', { tax: '50' });
+  assert.equal(taxed.ok, false, 'with $50 tax the total is $450 already; the line is not changed');
+  assert.match(taxed.error, /tax, credit or payment/);
+  const wrong = applyPriceCorrection([{ description: 'Gutter page', qty: 1, unit_price: 400 }], 'change the total to 450 not 300');
+  assert.equal(wrong.ok, false); assert.match(wrong.error, /total is \$400, not \$300/);
+  assert.equal(applyPriceCorrection([{ description: 'Gutter page', qty: 1, unit_price: 400 }], 'change the total to 450 not 400').items[0].unit_price, 450);
+  // Without the word "total" the old figure still names a line.
+  assert.equal(applyPriceCorrection(mixed, 'make it 120 not 100').items[0].unit_price, 120);
+});
+
+test('"yes" with a price change on a later line never sends the old price', async () => {
+  assert.equal(mentionsPriceCorrection('yes\nmake it 450'), true);
+  assert.equal(mentionsPriceCorrection('yes\n\nDouglas Talley\n317-555-0142'), false);
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }]));
+  try {
+    t.reply(t.first.subject, 'yes\nmake it 450');
+    assert.deepEqual(await t.run(), ['edited']);
+    assert.equal(t.toCustomer().length, 0, 'the $400 invoice was not emailed');
+    assert.equal((await t.pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items[0].unit_price, 450);
+  } finally { await t.pg.close(); }
+});
+
+// Review round 2: the shapes an owner types on a phone.
+const SIGNATURE = 'Douglas Talley\nLegacy AI\n(812) 412-3454\nSent from my iPhone';
+
+test('"yes" with a price in plainer wording never sends the old price: politeness after the figure, a dollar figure on its own line, a correction above a signature', async () => {
+  for (const yes of ['yes\nmake it 450 please', 'yes\nmake it 450 dollars, thanks', 'yes\n$450', `yes\n$450\n${SIGNATURE}`, `Change 400 to 450\n${SIGNATURE}`]) {
+    assert.equal(mentionsPriceCorrection(yes), true, yes);
+    assert.equal(isApproval(yes.split('\n')[0]) && !mentionsPriceCorrection(yes), false, `${yes} is not a plain approval`);
+  }
+  // A signature alone is still not a price change.
+  for (const no of [`yes\n\n${SIGNATURE}`, 'approve\nSent from my iPhone']) assert.equal(mentionsPriceCorrection(no), false, no);
+  for (const reply of ['yes\nmake it 450 please', 'yes\n$450', `Change 400 to 450\n${SIGNATURE}`]) {
+    const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }]));
+    try {
+      t.reply(t.first.subject, reply);
+      assert.deepEqual(await t.run(), ['edited'], reply);
+      assert.equal(t.toCustomer().length, 0, `${reply}: the $400 invoice was not emailed`);
+      assert.equal((await t.pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items[0].unit_price, 450, reply);
+    } finally { await t.pg.close(); }
+  }
+});
+
+test('a dollar figure alone on a document with several lines is refused in words he can act on, and two price changes in one reply are refused', async () => {
+  const two = [{ description: 'Gutter page', qty: 1, unit_price: 400 }, { description: 'Care plan', qty: 1, unit_price: 300 }];
+  const many = applyPriceCorrection(two, 'Change 400 to 450\nChange 300 to 400');
+  assert.equal(many.ok, false); assert.match(many.error, /more than one price change/);
+  assert.equal(applyPriceCorrection(two, `Change 400 to 450\n${SIGNATURE}`).items[0].unit_price, 450, 'one instruction above a signature is read');
+  const t = await priceSetup(invoice(two));
+  try {
+    t.reply(t.first.subject, 'yes\n$450');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    assert.equal(t.toCustomer().length, 0, 'nothing was emailed');
+    assert.ok(t.sent.some(m => m.subject.startsWith('Not changed:') && /2 priced lines/.test(m.body)));
+    t.reply(t.notice().subject, 'Change 400 to 450\nChange 300 to 400');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    assert.ok(t.sent.some(m => m.subject.startsWith('Not changed:') && /more than one price change/.test(m.body)));
+    assert.deepEqual((await t.pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items.map(item => Number(item.unit_price)), [400, 300], 'no price was changed');
+  } finally { await t.pg.close(); }
+});
+
+test('a price reply to an older review email is refused instead of matching a different line', async () => {
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }, { description: 'Care plan', qty: 1, unit_price: 300 }]));
+  try {
+    t.reply(t.first.subject, 'Change 400 to 500'); assert.deepEqual(await t.run(), ['edited']);
+    t.reply(t.notice().subject, 'Change 300 to 400'); assert.deepEqual(await t.run(), ['edited']);
+    // v1 showed Gutter page at $400; now Care plan carries $400.
+    t.reply(t.first.subject, 'Change 400 to 450');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    const items = (await t.pg.query('SELECT items FROM legacy_owner_documents')).rows[0].items;
+    assert.deepEqual(items.map(item => Number(item.unit_price)), [500, 400], 'Care plan was not changed by the stale reply');
+    assert.ok(t.sent.some(m => m.subject.startsWith('Not changed:') && /it is now revision 3/.test(m.body)));
+  } finally { await t.pg.close(); }
+});
+
+test('a price that would break the register cap or leave a free line is refused before the revision is saved', async () => {
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }, { description: 'Clip', qty: 0.5, unit_price: 0.01 }, { description: 'Screw', qty: 0.5, unit_price: 0.01 }]));
+  try {
+    t.reply(t.first.subject, 'Change 400 to 999999.99');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    assert.ok(t.sent.some(m => m.subject.startsWith('Not changed:') && /register cap/.test(m.body)));
+    t.reply(t.first.subject, 'Change 400 to 0');
+    assert.deepEqual(await t.run(), ['edit-failed']);
+    const doc = (await t.pg.query('SELECT items,version FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.version, 1); assert.equal(Number(doc.items[0].unit_price), 400);
+  } finally { await t.pg.close(); }
+});
+
+test('a price the wording also states changes with the line, and a figure that is not clearly the price stops the edit', async () => {
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }], { content: 'A new gutter services page. The agreed charge is $400.00.' }), 'invoice Tom Becker at Becker Roofing, gutter page 400, the agreed charge is $400.00, tom@becker.test');
+  try {
+    t.reply(t.first.subject, 'Change 400 to 450');
+    assert.deepEqual(await t.run(), ['edited']);
+    const doc = (await t.pg.query('SELECT items,version,content FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.content, 'A new gutter services page. The agreed charge is $450.00.');
+    assert.equal(Number(doc.items[0].unit_price), 450);
+    const applied = t.notice();
+    assert.match(applied.body, /The agreed charge is \$450\.00\.[\s\S]*Priced lines:\n- Gutter page: \$450\.00/, 'the review email shows the changed sentence and the line');
+    t.reply(applied.subject, 'approve'); assert.deepEqual(await t.run(), ['approved']);
+    const customer = t.toCustomer()[0];
+    assert.match(customer.body, /\$450\.00/); assert.doesNotMatch(customer.body, /\$400/, 'the customer never reads the old price');
+  } finally { await t.pg.close(); }
+  // A bare "400" in the wording may not be the price: nothing is changed.
+  const bare = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }], { content: 'Gutter page for the shop at 400 Main St.' }), 'invoice Tom Becker at Becker Roofing, gutter page 400, shop at 400 Main St, tom@becker.test');
+  try {
+    bare.reply(bare.first.subject, 'Change 400 to 450');
+    assert.deepEqual(await bare.run(), ['edit-failed']);
+    assert.match(bare.sent.find(m => m.subject.startsWith('Not changed:')).body, /also mentions the old figure: "Gutter page for the shop at 400 Main St\."/);
+    const doc = (await bare.pg.query('SELECT items,version FROM legacy_owner_documents')).rows[0];
+    assert.equal(doc.version, 1); assert.equal(Number(doc.items[0].unit_price), 400);
+  } finally { await bare.pg.close(); }
+});
+
+test('a "No change needed" answer that failed to send is sent on the retry', async () => {
+  const t = await priceSetup(invoice([{ description: 'Gutter page', qty: 1, unit_price: 400 }]));
+  try {
+    t.state.down = value => value.subject.startsWith('No change needed');
+    t.reply(t.first.subject, 'Change the total to $400');
+    assert.deepEqual(await t.run(), ['retry'], 'the email is not closed while its only answer is undelivered');
+    t.state.down = () => false;
+    await t.pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
+    assert.deepEqual(await t.run(), ['edited']);
+    assert.equal(t.sent.filter(m => m.subject.startsWith('No change needed')).length, 1);
+    assert.equal((await t.pg.query('SELECT version FROM legacy_owner_documents')).rows[0].version, 1);
+  } finally { await t.pg.close(); }
 });

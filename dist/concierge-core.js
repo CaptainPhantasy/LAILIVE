@@ -1,3 +1,4 @@
+import { firstTouch } from './lead-source.js';
 // Pure public-side operations. No private CRM access, storage, or model fallback.
 export const MAX_SERVICES = 3;
 
@@ -68,7 +69,10 @@ export function buildInquiry(fields, serviceIds, services, consent) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Add a valid reply email address.');
   if (message.length < 10) throw new Error('Add the brief you want Douglas to receive.');
   if (message.length > 8000) throw new Error('Please shorten the brief to 8,000 characters before sharing.');
+  // Where this visitor first came from, so the owner sees which advertising brought the lead.
+  const source = firstTouch();
   return {
+    ...(source ? { source } : {}),
     name, email, company: clean(fields.company), message,
     serviceIds: selectedServices(serviceIds, services).map(service => service.id),
     approval: { confirmed: true, consentVersion: consent.version, marketingOptIn: fields.marketingOptIn === true }

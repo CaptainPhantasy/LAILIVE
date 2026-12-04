@@ -47,12 +47,24 @@ test('the owner workspace stays out of search indexes while staying crawlable', 
 });
 
 test('the sitemap lists exactly the public pages and nothing else', () => {
-  const sitemap = read('dist/sitemap.xml');
+  const sitemap = read('dist/sitemap-pages.xml');
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
   // /reviews/ is generated on every build and is listed even when no note is
   // approved, so it belongs in the expected set rather than the page map.
-  const routes = [...Object.keys(pages), '/reviews/'];
+  // /blog/ is served by /api/blog (vercel.json rewrites), not a file.
+  const routes = [...Object.keys(pages), '/reviews/', '/blog/'];
   assert.deepEqual(new Set(locs), new Set(routes.map(route => `https://legacyai.space${route}`)));
+});
+
+test('sitemap.xml is an index of the pages sitemap and the blog sitemap, and the blog is routed', () => {
+  const index = read('dist/sitemap.xml');
+  assert.match(index, /<sitemapindex/);
+  assert.deepEqual([...index.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]), ['https://legacyai.space/sitemap-pages.xml', 'https://legacyai.space/blog/sitemap.xml']);
+  const vercel = JSON.parse(read('vercel.json'));
+  const to = source => vercel.rewrites.find(rule => rule.source === source)?.destination;
+  assert.equal(to('/blog/'), '/api/blog');
+  assert.equal(to('/blog'), '/api/blog');
+  assert.equal(to('/blog/:slug'), '/api/blog?slug=:slug');
 });
 
 test('the service list in the structured data matches the catalog exactly', () => {

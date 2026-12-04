@@ -12,6 +12,8 @@ let paHistory=[];
 let statusTimer, doorConfigured;
 function status(text,error=false){const el=$('status');clearTimeout(statusTimer);el.textContent=text;el.classList.toggle('error',error);if(text&&!error)statusTimer=setTimeout(()=>{el.textContent='';},8000);}
 function summary(text,error=false){const el=$('summary');el.textContent=text;el.hidden=!text;el.classList.toggle('error',error);}
+// Where a lead first came from, in the words lib/lead-source.js gave it.
+const sourceLine=source=>source?`${source.label}${source.landing?`, landed on ${source.landing}`:''}`:'Not recorded';
 function showLogin(){ $('workspace').hidden=true; $('login').hidden=false; }
 // The door is a password and an HttpOnly cookie now. No provider, no redirect, and the
 // browser attaches the cookie on its own, so nothing here handles a token.
@@ -40,6 +42,7 @@ async function refresh(){
       a.append(node('h3',primary.value));
       contact.identifiers.forEach(x=>a.append(node('p',`${x.kind}: ${x.value}`)));
       const context=node('p',`Last seen ${new Date(contact.lastSeen).toLocaleString()} · ${contact.pages.join(', ')}`);context.className='muted';a.append(context);
+      a.append(node('p',`Came from: ${sourceLine(contact.source)}`));
       if(contact.ipAddresses.length)a.append(node('p',`IP context: ${contact.ipAddresses.join(', ')}`));
       a.append(node('p',`Permission signals at last capture: inquiry reply ${contact.signals.inquiryReply?'checked':'not checked'}; marketing ${contact.signals.marketing?'checked':'not checked'}. A checked box in a draft is not a submitted request.`));
       a.append(action('See sources',async()=>{const data=await api(`/api/owner/contacts?evidence=${encodeURIComponent(contact.visitorId)}`).then(r=>r.json());$('detail').hidden=false;$('detail').replaceChildren(node('h2',`Sources for ${primary.value}`));data.evidence.forEach(e=>$('detail').append(node('p',`${new Date(e.created_at).toLocaleString()} · ${e.page} · ${e.field_name}: ${e.identifiers.map(x=>`${x.kind}=${x.value}`).join('; ')}`)));$('detail').scrollIntoView({behavior:'smooth'});}));
@@ -49,12 +52,33 @@ async function refresh(){
   if(data.inquiries){
     $('inquiries').replaceChildren();
     if(!data.inquiries.inquiries.length)$('inquiries').append(node('p','No inquiries received yet.'));
-    data.inquiries.inquiries.forEach(inquiry=>{const a=node('article','');a.append(node('h3',`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`),node('p',inquiry.message.slice(0,250)),action('Review inquiry',()=>detail(inquiry.id)));$('inquiries').append(a);});
-  } else fail('inquiries','Inquiries');
+    data.inquiries.inquiries.forEach(inquiry=>{const a=node('article','');const from=node('p',`Came from: ${sourceLine(inquiry.source)}`);from.className='muted';a.append(node('h3',`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`),node('p',inquiry.message.slice(0,250)),from,action('Review inquiry',()=>detail(inquiry.id)));$('inquiries').append(a);});
+    // Quotes the owner sent are kept apart from what visitors submitted, and each one
+    // still opens the same view, where a follow-up draft is prepared and reopened.
+    const quotes=data.inquiries.quotes||[];
+    $('quote-records').replaceChildren();
+    if(!quotes.length)$('quote-records').append(node('p','No quotes sent yet.'));
+    quotes.forEach(quote=>{const a=node('article','');a.append(node('h3',`${quote.name||quote.email}${quote.company?' · '+quote.company:''}`),node('p',quote.message.slice(0,250)),action('Open quote follow-up',()=>detail(quote.id)));$('quote-records').append(a);});
+  } else {fail('inquiries','Inquiries');fail('quote-records','Sent quotes');}
   if(data.jobs){
     $('jobs').replaceChildren();
     if(!data.jobs.jobs.length)$('jobs').append(node('p','No jobs yet.'));
-    data.jobs.jobs.forEach(job=>{const a=node('article','');a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));const kept=job.photos;if(kept&&(kept.required||kept.before||kept.after)){const line=node('p',kept.before||kept.after?`Photos kept with the job: ${kept.before} before, ${kept.after} after.`:'Photos: none yet. A before and an after photo are part of this job.');line.className='muted';a.append(line);}$('jobs').append(a);});
+    data.jobs.jobs.forEach(job=>{
+      const a=node('article','');
+      a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));
+      // When the job is, in Indiana time whatever device the owner is on.
+      const when=job.scheduledAt?new Date(job.scheduledAt):null;
+      const time=opts=>when.toLocaleString('en-US',{timeZone:'America/Indiana/Indianapolis',...opts});
+      a.append(node('p',when&&!Number.isNaN(when.getTime())?`${time({weekday:'long',month:'long',day:'numeric'})} at ${time({hour:'numeric',minute:'2-digit',timeZoneName:'short'})} (Indiana time)`:'Time not set'));
+      if(job.notes){const notes=node('p',`Notes: ${job.notes}`);notes.className='muted';a.append(notes);}
+      // Opens the job page (the one the technician uses). The session is checked again when it is followed.
+      const links=node('p','');links.className='invoice-actions';
+      const open=node('a','Open job');open.href=`/api/owner/jobs?open=${encodeURIComponent(job.jobId)}`;open.target='_blank';open.rel='noopener noreferrer';links.append(open);
+      a.append(links);
+      // Before and after photos kept with the job (PR 74).
+      const kept=job.photos;if(kept&&(kept.required||kept.before||kept.after)){const line=node('p',kept.before||kept.after?`Photos kept with the job: ${kept.before} before, ${kept.after} after.`:'Photos: none yet. A before and an after photo are part of this job.');line.className='muted';a.append(line);}
+      $('jobs').append(a);
+    });
   } else fail('jobs','Jobs');
   if(data.documents){
     $('documents').replaceChildren();
@@ -126,7 +150,8 @@ async function refresh(){
 }
 async function detail(id){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());
-  $('detail').hidden=false;$('detail').replaceChildren(node('h2',inquiry.name),node('p',inquiry.email),node('pre',inquiry.message),node('h3','Recorded consent'));
+  $('detail').hidden=false;$('detail').replaceChildren(node('h2',inquiry.name||'Quote you sent'),node('p',inquiry.email),node('p',`Came from: ${sourceLine(inquiry.source)}${inquiry.source?.referrer?` · linked from ${inquiry.source.referrer}`:''}`),node('pre',inquiry.message),node('h3','Recorded consent'));
+  if(!inquiry.consent.length)$('detail').append(node('p','None. You sent this quote; the customer did not submit an inquiry, so no email or marketing choice is on record.'));
   inquiry.consent.forEach(c=>$('detail').append(node('p',`${c.purpose}: ${c.choice} · ${new Date(c.created_at).toLocaleString()} · ${c.notice_text}`)));
   $('detail').append(action('Prepare a reply draft',async()=>{status('Preparing a draft; no email will be sent.');const {draft}=await api('/api/owner/follow-up',{method:'POST',body:JSON.stringify({inquiryId:id,instructions:''})}).then(r=>r.json());const saved=node('p','Saved as a draft. Nothing has been sent.');$('detail').append(node('h3',draft.subject),node('pre',draft.body),saved);saved.scrollIntoView({behavior:'smooth',block:'nearest'});return `Reply draft saved for ${inquiry.name}: "${draft.subject}". Nothing has been sent.`;}));
   inquiry.drafts.forEach(d=>$('detail').append(node('h3',d.subject),node('pre',d.body)));
