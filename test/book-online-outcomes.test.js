@@ -267,7 +267,7 @@ test('the chat and the phone never correct in place: the same key and time with 
   assert.match(event.summary, /Dana Miller$/);
 }));
 
-test('a correction that cannot be written is held: the owner is told once and no further press is asked for', async () => setup(async ({ slots, post, check, provider, sent }) => {
+test('a correction that cannot be written is held: the owner is told once and no further press is asked for', async () => setup(async ({ slots, post, check, later, provider, sent }) => {
   const requestId = randomUUID();
   provider.state.lose = 1;
   provider.state.blind = true;
@@ -283,7 +283,10 @@ test('a correction that cannot be written is held: the owner is told once and no
   assert.match(checks(sent)[0].body, /dana@example\.com/);
   assert.equal(bookings(sent).length, 0);
   assert.equal(provider.events.size, 1);
-  // The page's own check never calls it booked while the record holds other details.
+  // The page's own check never calls it booked while the record holds other
+  // details: pending while the correction could still land, then held.
+  assert.equal((await read(await check(requestId))).pending, true);
+  later(66000);
   const asked = await read(await check(requestId));
   assert.equal(asked.booked, false); assert.equal(asked.held, true);
   assert.match(asked.error, /^Your booking for Friday, December 4 at 8:00 AM is on our calendar with the details you first entered/);
@@ -302,6 +305,7 @@ test('a correction that fails after an earlier hold: never answered booked, and 
   provider.patch = async () => { throw new Error('PATCH refused'); };
   const corrected = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
   assert.equal(corrected.held, true); assert.equal(corrected.booked, false);
+  later(66000);
   const asked = await read(await check(requestId));
   assert.equal(asked.booked, false); assert.equal(asked.held, true);
   assert.equal(bookings(sent).length, 0, 'no "booked" email naming an address the calendar does not have');
@@ -492,4 +496,49 @@ test("Book Online: the page's check alone reads back a correction whose answer w
   assert.equal((await read(await check(requestId))).booked, true, 'the event carries the corrected details');
   assert.equal((await pg.query('SELECT fingerprint FROM legacy_live_bookings')).rows[0].fingerprint, fixedPrint);
   void event; void later;
+}));
+
+// Round 6183754932 (on dacb3ca)
+test('a check during a correction still being written answers pending, then booked once it lands', async () => setup(async ({ slots, post, check, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' });
+  later(SETTLED);
+  await check(requestId);
+  provider.state.blind = false;
+  // The correcting press is still writing when the page checks.
+  let land;
+  const patch = provider.patch;
+  provider.patch = (id, changes) => new Promise(resolve => { land = () => resolve(patch(id, changes)); });
+  const pressing = post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  later(2000);
+  const during = await read(await check(requestId));
+  assert.equal(during.pending, true, 'not reported failed while it may still land');
+  assert.equal(sent.filter(m => /could not be updated/.test(m.body)).length, 0);
+  land();
+  assert.equal((await read(await pressing)).booked, true);
+  assert.equal((await read(await check(requestId))).booked, true);
+  assert.equal(sent.filter(m => /could not be updated/.test(m.body)).length, 0, 'no "could not be updated" email');
+}));
+
+test('a further change after a correction whose answer and read-back were lost is applied, not held for good', async () => setup(async ({ slots, post, check, later, provider }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' });
+  later(SETTLED);
+  await check(requestId);
+  provider.state.blind = false;
+  // The correction is written, but its answer and its read-back are both lost.
+  const patch = provider.patch;
+  provider.patch = async (id, changes) => { await patch(id, changes); provider.state.blind = true; throw new Error('timeout after PATCH'); };
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }))).held, true);
+  provider.state.blind = false; provider.patch = patch;
+  later(120000);
+  const more = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com', phone: '(812) 555-0199' }));
+  assert.equal(more.booked, true, 'the further change is applied to her own event');
+  const [event] = provider.events.values();
+  assert.deepEqual(event.attendees.map(person => person.email), ['dana@example.com']);
+  assert.match(event.description, /Callback: \(812\) 555-0199/);
+  assert.equal((await read(await check(requestId))).booked, true);
 }));
