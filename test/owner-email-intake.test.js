@@ -1000,3 +1000,15 @@ test('a send on request is one plain send sentence and nothing else; any other t
   for (const yes of ['Approve\nSent from my iPhone', 'Yes\nSent via the Samsung Galaxy S21 5G, an AT&T 5G smartphone', 'Approve\nSent from Yahoo Mail for iPhone', 'Yes\nGet Outlook for iOS'])
     assert.equal(isApproval(yes), true, yes);
 });
+
+// Review 4796179065 and 4796179075 at 54a3f85: "send the invoice to <address>" plus a second person, and a
+// question opening with the company's name words, both hold under the one-sentence rule.
+test('a second person beside "send the invoice to ...", or a question opening with the company name, holds the send', () => {
+  const invoice = { kind: 'invoice', title: 'Website setup', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const held of ['Invoice Jane Doe $500 for website setup. Send the invoice to jane@example.test: to him and her.', 'Invoice Jane Doe $500 for website setup. To him and the customer: send the invoice to jane@example.test.', 'Invoice Jane Doe $500 for website setup. For him and her, send the invoice to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Email the invoice to jane@example.test: to him and her.', 'Send the invoice to jane@example.test: to him and her.', 'For him and her, send the invoice to jane@example.test.'])
+    assert.equal(sendRequested(held, 'jane@example.test', invoice), false, held);
+  const ready = { ...invoice, fields: { client: { name: 'Jane Doe', company: 'Are You Ready Fitness' } } };
+  for (const held of ['Invoice Jane Doe at Are You Ready Fitness $500 for website setup. Are you ready for the invoice. Send it to jane@example.test.', 'Are you ready for the invoice. Send it to jane@example.test.'])
+    assert.equal(sendRequested(held, 'jane@example.test', ready), false, held);
+  assert.equal(sendRequested('Send the invoice to jane@example.test.', 'jane@example.test', ready), true);
+});
