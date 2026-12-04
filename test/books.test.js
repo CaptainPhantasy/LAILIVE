@@ -612,7 +612,7 @@ test('the vendor he leads with decides the category; a word in his sentence does
 test('the reading is told what a receipt is, and what is not one', async () => {
   const { requestInstructions, requestSchema } = await import('../lib/owner-email-intake.js');
   assert.match(requestInstructions, /from_receipt: the input may list attachedFiles/);
-  assert.match(requestInstructions, /Leave it false for everything else, including: a photo of a job or of damage; a question about a job, a price or what to charge; a message he wants passed to someone/);
+  assert.match(requestInstructions, /a photo of a job or of damage; a question about a job, a price, his spending or what to charge; a message he wants passed to someone/);
   assert.equal(requestSchema.parse({ kind: 'question', title: 'Receipt', content: 'Home Depot 84.12', from_receipt: true }).from_receipt, true);
   assert.equal(requestSchema.parse({ kind: 'question', title: 'Q', content: 'x' }).from_receipt, undefined);
 });
@@ -627,7 +627,7 @@ test('an email that starts with Receipt or Expenses but says more is read by Dar
     'Expenses on the Miller job came to $1,240.50, add that to her invoice and send it to me to look over',
     'Expense report for November, can you put one together for my accountant? Roughly 2,300.00 in materials.',
   ];
-  for (const line of [...requests, 'expense report for November', 'expense parking downtown', 'expense 40 parts 2 boxes', 'expense 350 from Pat for the gutter repair he did last week please', 'expense 60 Shell, and send Tom his invoice', 'receipt 84.12 Home Depot', 'expense 45.10']) assert.equal(expenseEntry(line, today), null, line);
+  for (const line of [...requests, 'expense report for November', 'expense parking downtown', 'expense 60 is that right?', 'receipt 84.12 Home Depot', 'Expense: Home Depot 62.80']) assert.equal(expenseEntry(line, today), null, line);
   assert.deepEqual(expenseEntry('expense 45.10 Shell gas yesterday', today), { cents: 4510, day: '2026-12-03', words: 'Shell gas' });
   assert.deepEqual(expenseEntry('Expenses: $1,204.50 Becker Lumber Nov 20.', today), { cents: 120450, day: '2026-11-20', words: 'Becker Lumber' });
   const { email, entries, read } = await world(t);
@@ -664,4 +664,46 @@ test('the vendor is the name the rules know, not everything he wrote after it', 
   await email('send me the books', { subject: 'books' });
   const row = csvText(attachment(sent.at(-1), /^ledger/)).trim().split('\r\n')[1];
   assert.match(row, /,Menards,Menards 212\.47 for the Alvarez deck boards,.*,L1-2026-11-18-menards\.pdf,/, 'his full words stay in the description; the file is named for the vendor');
+});
+
+// PR 79 final review, round four: an expense line is an entry whatever follows the amount.
+test('a line that starts with expense and an amount is recorded however long it is', async t => {
+  const { expenseEntry, vendorIn } = await import('../lib/books.js');
+  const today = '2026-12-04';
+  assert.deepEqual(expenseEntry('expense 45.10 Shell gas, yesterday', today), { cents: 4510, day: '2026-12-03', words: 'Shell gas' });
+  assert.deepEqual(expenseEntry('expense 45.10 Shell gas, 12/2', today), { cents: 4510, day: '2026-12-02', words: 'Shell gas' });
+  assert.deepEqual(expenseEntry('expense 89.99 Harbor Freight 2 ton jack', today), { cents: 8999, day: '', words: 'Harbor Freight 2 ton jack' });
+  assert.equal(vendorIn('AT&T phone bill'), 'AT&T'); assert.equal(vendorIn('Becker Supply deck screws and nails'), 'Becker Supply'); assert.equal(vendorIn('Harbor Freight 2 ton jack'), 'Harbor Freight');
+  const { email, entries, read } = await world(t);
+  const lines = ['expense 62.80 Home Depot screws and caulk for the Alvarez job', 'expense 41.27 Ace Hardware deck screws and a box of joist hangers', 'expense 45.10 Shell gas, yesterday', 'expense 89.99 Harbor Freight 2 ton jack', 'expense 75 AT&T phone bill'];
+  for (const [n, line] of lines.entries()) assert.equal((await email(line, { subject: `e${n}` })).outcome, 'books-expense', line);
+  // Two lines in one email, with a greeting and a sign-off.
+  const pair = await email('Hi Darla,\nexpense 12 parking\nexpense 62.80 Home Depot screws and caulk for the Alvarez job\nThanks', { subject: 'two' });
+  assert.equal(pair.outcome, 'books-expense'); assert.equal(pair.mail[0].subject, '[Books] Recorded: 2 expenses');
+  assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party, e.category, e.day]), [
+    [6280, 'Home Depot', 'Materials and supplies', '2026-12-04'], [4127, 'Ace Hardware', 'Materials and supplies', '2026-12-04'], [4510, 'Shell', 'Car and truck', '2026-12-03'],
+    [8999, 'Harbor Freight', 'Materials and supplies', '2026-12-04'], [7500, 'AT&T', 'Utilities', '2026-12-04'], [1200, 'parking', UNSORTED, '2026-12-04'], [6280, 'Home Depot', 'Materials and supplies', '2026-12-04'],
+  ]);
+  assert.equal(read.length, 0, 'none of them needed the reading');
+});
+
+test('an expense said in a sentence is recorded when the reading says it is one, and he is told so', async t => {
+  const { email, entries, read, shown } = await world(t);
+  // One plain line and one sentence: not the plain form, so the reading decides. It says: an expense.
+  const mixed = await email('expense 12 parking\nAlso spent $62.80 at Home Depot on screws for the Alvarez job\nCan you call Pat back?', { subject: 'today', receipt: true });
+  assert.equal(mixed.outcome, 'books-expense');
+  assert.match(mixed.mail[0].body, /^Your email read as expenses you paid, so I recorded them as money out\. If that is wrong, reply: L1 remove\.\n\nL1: \$12\.00 paid to parking on December 4, 2026, with no category yet\./);
+  assert.match(mixed.mail[0].body, /L2: \$62\.80 paid to Home Depot on December 4, 2026, filed under Materials and supplies\. No receipt file is attached to it\./);
+  assert.match(mixed.mail[0].body, /Not read: "Can you call Pat back\?"\. I did not act on that line\. If it is a separate request, send it in its own email\./);
+  assert.deepEqual(shown.at(-1).context, {}, 'no file, so the reading is shown none');
+  // The reading says it is not an expense: nothing is recorded, whatever amounts it holds.
+  const customer = await email('Receipt for Pat Rivera, he paid $350 cash today for the gutter repair. Please email it to pat.rivera@example.test', { subject: 'Pat', receipt: false });
+  assert.equal(customer.outcome, 'answered');
+  // The reading says expense but no line carries an amount: nothing to record, answered as usual.
+  assert.equal((await email('I bought some screws for the Alvarez job', { subject: 'screws', receipt: true })).outcome, 'answered');
+  assert.deepEqual((await entries()).map(e => [e.amount_cents, e.direction, e.source]), [[1200, 'out', 'expense'], [6280, 'out', 'expense']]);
+  assert.equal(read.length, 1);
+  const { requestInstructions } = await import('../lib/owner-email-intake.js');
+  assert.match(requestInstructions, /With no file: only when he states an expense he paid and its amount/);
+  assert.match(requestInstructions, /Leave it false for everything else, including: money a customer paid him, or a receipt he wants written for a customer;/);
 });
