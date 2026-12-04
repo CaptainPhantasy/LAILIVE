@@ -366,3 +366,59 @@ test('a rewritten need is carried to the calendar and the owner, whether the fir
     assert.match(sent[0].body, /Water heater is leaking/);
   });
 });
+
+// Round 6183322665 (on 898791d)
+test('in the chat a second call for the same booking, with the need worded differently, is the same booking', async () => setup(async ({ slots, provider }) => {
+  const db = drizzle(new PGlite());
+  const booking = createLiveBooking({ getDb: () => db, env: client, provider, now: () => START });
+  const schedule = { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 };
+  const requestId = `closer:session-1:${'b'.repeat(16)}`;
+  const details = { slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@example.com', approved: true, requestId };
+  assert.equal((await booking.reserve(details, { company: 'Fixture Plumbing', need: 'Leaking water heater', schedule })).booked, true);
+  const again = await booking.reserve(details, { company: 'Fixture Plumbing', need: 'Water heater is leaking', schedule });
+  assert.equal(again.booked, true); assert.equal(again.replay, true);
+  assert.equal(provider.calls.length, 1); assert.equal(provider.patches.length, 0);
+}));
+
+for (const change of ['moved', 'deleted']) {
+  test(`a held booking whose event the owner ${change} frees its hour, and the visitor stays held`, async () => setup(async ({ slots, times, post, check, later, provider, pg }) => {
+    const requestId = randomUUID();
+    provider.state.lose = 1; provider.state.blind = true;
+    await post({ requestId, slotStart: slots[0].start });
+    later(SETTLED);
+    assert.equal((await read(await check(requestId))).held, true);
+    const [event] = provider.events.values();
+    provider.events.set(event.id, change === 'moved'
+      ? { ...event, start: { dateTime: slots.at(-1).start }, end: { dateTime: new Date(Date.parse(slots.at(-1).start) + 3600000).toISOString() } }
+      : { ...event, status: 'cancelled' });
+    provider.state.blind = false;
+    later(3600000);
+    assert.ok((await times()).some(slot => slot.start === slots[0].start), 'the hour is offered again');
+    assert.equal((await pg.query('SELECT status FROM legacy_live_bookings WHERE request_id = $1', [`web:${requestId}`])).rows[0].status, 'released');
+    assert.equal((await read(await check(requestId))).held, true, 'her own check still says held');
+    const pressed = await read(await post({ requestId, slotStart: slots[0].start }));
+    assert.equal(pressed.booked, false); assert.equal(provider.calls.length, 1, 'nothing is re-booked on her key');
+  }));
+}
+
+test('holds that cannot settle never starve later ones, and long-past ones are not read', async () => setup(async ({ slots, times, post, check, later, provider, pg }) => {
+  provider.state.drop = true; provider.state.blind = true;
+  const spread = [];
+  for (const slot of slots) if (spread.every(other => Math.abs(Date.parse(other.start) - Date.parse(slot.start)) >= 3 * 3600000)) spread.push(slot);
+  for (const slot of spread.slice(0, 4)) assert.equal((await post({ requestId: randomUUID(), slotStart: slot.start })).status, 202);
+  later(SETTLED);
+  // Three of them become unreadable for good (their event id is never answerable).
+  const stuck = (await pg.query("SELECT request_id, event_id FROM legacy_live_bookings ORDER BY starts_at LIMIT 3")).rows.map(row => row.event_id);
+  provider.state.blind = false;
+  const get = provider.get, list = provider.list;
+  provider.get = async id => { if (stuck.includes(id)) throw new Error('unreadable'); return get(id); };
+  provider.list = async (min, max) => { const items = await list(min, max); if (spread.slice(0, 3).some(slot => Date.parse(slot.start) === Date.parse(min))) throw new Error('unreadable'); return items; };
+  for (let load = 0; load < 3; load++) await times();
+  const fourth = (await pg.query("SELECT status FROM legacy_live_bookings ORDER BY starts_at OFFSET 3 LIMIT 1")).rows[0].status;
+  assert.equal(fourth, 'failed', 'the fourth hold is reached and released');
+  // Long past: not read at all.
+  later(40 * 86400000);
+  const reads = provider.reads;
+  await times();
+  assert.equal(provider.reads, reads, 'past appointments are not read');
+}));
