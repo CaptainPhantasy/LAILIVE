@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { randomUUID } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createJobHandler, ensureJobsSchema } from '../lib/jobs.js';
@@ -9,7 +11,7 @@ import { createSignoffHandler } from '../lib/signoffs.js';
 import { ensureOwnerDocumentSchema } from '../lib/owner-documents.js';
 import { ensureInvoiceSchema } from '../lib/invoices.js';
 import { signOwnerToken } from '../lib/owner-documents-core.js';
-import { photoType, jobChecklist, photoHold, MAX_PHOTO_BYTES, MAX_PHOTOS_PER_SLOT } from '../lib/job-photos.js';
+import { photoType, photoIsWhole, jobChecklist, photoHold, MAX_PHOTO_BYTES, MAX_PHOTOS_PER_SLOT } from '../lib/job-photos.js';
 
 // The site sells The Technician Dashboard: "Guide every technician through the same sequence:
 // en route, on site, working and done. Required steps and before photos stay part of the job,
@@ -19,8 +21,12 @@ const env = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24charac
 const BASE = 'https://legacyai.space/api/frontdesk/jobs';
 // A real 1x1 JPEG and PNG, so the server's own check of the bytes is what passes them.
 const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=', 'base64');
-// (The PNG carries trailing bytes so it clears the server's 100-byte "no photo arrived" floor.)
-const PNG = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'), Buffer.alloc(64)]);
+// A whole PNG built here, chunk by chunk with its checksums: a 24x24 grey picture.
+const crcTable = (() => { const table = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; } return table; })();
+const crc = bytes => { let c = 0xffffffff; for (const byte of bytes) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type, 'latin1'), data]); const out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc(body), body.length + 4); return out; };
+const png = (shade = 128) => { const header = Buffer.alloc(13); header.writeUInt32BE(24, 0); header.writeUInt32BE(24, 4); header[8] = 8; header[9] = 0; const rows = Buffer.alloc(24 * 25, shade); for (let y = 0; y < 24; y++) rows[y * 25] = 0; return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows, { level: 0 })), chunk('IEND', Buffer.alloc(0))]); };
+const PNG = png();
 
 async function world(t) {
   const pg = new PGlite(); t.after(() => pg.close());
@@ -30,9 +36,11 @@ async function world(t) {
   const tokenFor = id => signOwnerToken({ id, scope: 'job', exp: Date.now() + 86400000 }, env.RECEPTIONIST_SESSION_SECRET);
   const page = async token => (await handler(new Request(`${BASE}?token=${encodeURIComponent(token)}`))).text();
   const advance = token => handler(new Request(BASE, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token, action: 'advance' }) }));
-  const upload = (token, slot, bytes, name = 'photo.jpg') => { const form = new FormData(); form.set('token', token); form.set('action', 'photo'); form.set('slot', slot); form.set('photo', new File([bytes], name, { type: 'image/jpeg' })); return handler(new Request(BASE, { method: 'POST', body: form })); };
+  const post = (token, slot, bytes, { name = 'photo.jpg', uploadId = randomUUID() } = {}) => { const form = new FormData(); form.set('token', token); form.set('action', 'photo'); form.set('slot', slot); if (uploadId) form.set('upload_id', uploadId); form.set('photo', new File([bytes], name, { type: 'image/jpeg' })); return handler(new Request(BASE, { method: 'POST', body: form })); };
+  // A kept photo answers with a redirect to the job page; this follows it, as a browser does.
+  const upload = async (token, slot, bytes, options) => { const response = await post(token, slot, bytes, typeof options === 'string' ? { name: options } : options); return response.status === 303 ? handler(new Request(new URL(response.headers.get('location'), BASE))) : response; };
   const status = async id => (await pg.query('SELECT status FROM legacy_jobs WHERE id=$1', [id])).rows[0].status;
-  return { pg, db, sent, handler, create, tokenFor, page, advance, upload, status };
+  return { pg, db, sent, handler, create, tokenFor, page, advance, upload, post, status };
 }
 
 test('a new job walks the technician through the steps and holds at each photo until one is kept', async t => {
@@ -150,7 +158,7 @@ test('the owner sees how many photos each job has, and a job with none reads nor
 test('the customer sees the job\'s photos on the sign-off page of the invoice for that job, and only then', async t => {
   const { pg, db, create, tokenFor, upload, advance } = await world(t);
   await ensureOwnerDocumentSchema(db); await ensureInvoiceSchema(db);
-  const job = await (await create({ job_id: 'JOB-P8', customer_name: 'Marian Okafor' })).json();
+  const job = await (await create({ job_id: 'JOB-P8', customer_name: 'Marian Okafor', customer_email: 'Marian@Example.test' })).json();
   const token = tokenFor(job.id);
   await advance(token); await advance(token); await upload(token, 'before', JPEG); await advance(token); await upload(token, 'after', PNG);
   const doc = id => pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status,delivered_at) VALUES ($1,$2,'invoice','Gutter repair','Work done.','marian@example.test','sent',now())`, [id, `call-${id}`]);
@@ -180,7 +188,100 @@ test('the job page lets the phone shrink a camera photo before sending it', asyn
   assert.match(await response.text(), /<script src="\/job-photos\.js" defer><\/script>/);
   const script = readFileSync(new URL('../dist/job-photos.js', import.meta.url), 'utf8');
   // Found on the first dogfood run: re-submitting from inside the submit handler's own turn is ignored by the browser.
-  assert.match(script, /if \(busy\) \{ event\.preventDefault\(\);[^\n]*setTimeout\(\(\) => form\.requestSubmit\(button\), 0\)/);
+  assert.match(script, /if \(busy\) \{ event\.preventDefault\(\);[^\n]*setTimeout\(\(\) => \{ if \(waiting === choice\) form\.requestSubmit\(button\); \}, 0\)/);
   assert.doesNotMatch(script, /finally\(\(\) => \{ form\.dataset\.prepared/);
   assert.match(script, /createImageBitmap/); assert.match(script, /toBlob\(resolve, 'image\/jpeg'/); assert.match(script, /data-photo-form/);
+});
+
+// PR 74 review, five threads.
+test('a job\'s photos are never shown on another customer\'s document', async t => {
+  const { pg, db, create, tokenFor, upload, advance } = await world(t);
+  await ensureOwnerDocumentSchema(db); await ensureInvoiceSchema(db);
+  const bob = await (await create({ job_id: 'JOB-BOB', customer_name: 'Bob Stone', customer_email: 'bob@example.test' })).json();
+  const noEmail = await (await create({ job_id: 'JOB-NOEMAIL', customer_name: 'Walk In' })).json();
+  for (const job of [bob, noEmail]) { const token = tokenFor(job.id); await advance(token); await advance(token); assert.equal((await upload(token, 'before', JPEG)).status, 200); }
+  const doc = (id, recipient) => pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,recipient,status,delivered_at) VALUES ($1,$2,'invoice','Gutter repair','Work done.',$3,'sent',now())`, [id, `call-${id}`, recipient]);
+  const ALICE = 'bbbbbbbb-0000-4000-8000-000000000001', BOBDOC = 'bbbbbbbb-0000-4000-8000-000000000002', WALKIN = 'bbbbbbbb-0000-4000-8000-000000000003';
+  await doc(ALICE, 'alice@example.test'); await doc(BOBDOC, 'bob@example.test'); await doc(WALKIN, 'alice@example.test');
+  // The mistake from the review: Alice's invoice registered against Bob's job.
+  await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status,job) VALUES ($1,45000,current_date,'open',$2),($3,45000,current_date,'open',$2),($4,45000,current_date,'open',$5)`, [ALICE, bob.id, BOBDOC, WALKIN, noEmail.id]);
+  const signoffs = createSignoffHandler({ getDb: () => db, mail: async () => true, env });
+  const link = id => `https://legacyai.space/api/frontdesk/signoff?token=${encodeURIComponent(signOwnerToken({ id, scope: 'signoff', exp: Date.now() + 86400000 }, env.RECEPTIONIST_SESSION_SECRET))}`;
+  const photoId = (await pg.query('SELECT id FROM legacy_job_photos WHERE job=$1', [bob.id])).rows[0].id;
+  const alice = await signoffs(new Request(link(ALICE)));
+  assert.equal(alice.status, 200);
+  assert.doesNotMatch(await alice.text(), /Photos from the job|photo=/, 'Alice does not see Bob\'s photos');
+  assert.equal((await signoffs(new Request(`${link(ALICE)}&photo=${photoId}`))).status, 404, 'nor can her link fetch one');
+  // Bob's own invoice for his own job shows them.
+  assert.match(await (await signoffs(new Request(link(BOBDOC)))).text(), /Photos from the job/);
+  assert.equal((await signoffs(new Request(`${link(BOBDOC)}&photo=${photoId}`))).status, 200);
+  // A job with no customer email on it is shared with nobody.
+  assert.doesNotMatch(await (await signoffs(new Request(link(WALKIN)))).text(), /Photos from the job/);
+});
+
+test('a photo that did not arrive whole is refused and does not clear the checklist', async t => {
+  const { pg, create, tokenFor, post, advance, page, status } = await world(t);
+  assert.equal(photoIsWhole(PNG), true); assert.equal(photoIsWhole(JPEG), true);
+  const cutPng = PNG.subarray(0, PNG.length - 40), cutJpeg = Buffer.concat([JPEG.subarray(0, 110), Buffer.alloc(40)]);
+  const badSum = Buffer.from(PNG); badSum[60] ^= 0xff;
+  for (const [name, bytes] of [['a PNG cut short', cutPng], ['a JPEG with no end', cutJpeg], ['a PNG with damaged data', badSum]]) assert.equal(photoIsWhole(bytes), false, name);
+  const job = await (await create({ job_id: 'JOB-CUT', customer_name: 'Lee Roe' })).json();
+  const token = tokenFor(job.id);
+  await advance(token); await advance(token);
+  for (const bytes of [cutPng, cutJpeg, badSum]) {
+    const refused = await post(token, 'before', bytes);
+    assert.equal(refused.status, 400);
+    assert.match(await refused.text(), /did not arrive whole, so it was not kept\. Take it again, or choose another photo\./);
+  }
+  assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_job_photos')).rows[0].n, 0);
+  const held = await page(token);
+  assert.match(held, /Take a before photo first/, 'the job is still waiting for a real photo');
+  assert.match(held, /name="photo" accept="image\/\*"/, 'and the technician can choose another');
+  assert.equal((await advance(token)).status, 409);
+  assert.equal(await status(job.id), 'on_site');
+});
+
+test('sending the same upload again keeps one photo, and a kept photo redirects to the job page', async t => {
+  const { pg, create, tokenFor, post, handler } = await world(t);
+  const job = await (await create({ job_id: 'JOB-RETRY', customer_name: 'Lee Roe' })).json();
+  const token = tokenFor(job.id);
+  const firstPage = await (await handler(new Request(`${BASE}?token=${encodeURIComponent(token)}`))).text();
+  const uploadId = firstPage.match(/name="upload_id" value="([a-f0-9-]{36})"/)[1];
+  assert.notEqual((await (await handler(new Request(`${BASE}?token=${encodeURIComponent(token)}`))).text()).match(/name="upload_id" value="([a-f0-9-]{36})"/)[1], uploadId, 'each page load gets its own upload id');
+  const first = await post(token, 'before', JPEG, { uploadId });
+  assert.equal(first.status, 303);
+  assert.match(first.headers.get('location'), /^\/api\/frontdesk\/jobs\?token=[^&]+&kept=before$/, 'a path on this deployment, so a refresh is a plain page load');
+  // The reply was lost; the phone sends the same upload again.
+  const again = await post(token, 'before', JPEG, { uploadId });
+  assert.equal(again.status, 303);
+  assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_job_photos')).rows[0].n, 1, 'one photo, one of the six places used');
+  assert.equal((await pg.query(`SELECT count(*)::int AS n FROM legacy_job_events WHERE status='before_photo'`)).rows[0].n, 1, 'and one receipt');
+  const landed = await (await handler(new Request(new URL(again.headers.get('location'), BASE)))).text();
+  assert.match(landed, /Before photo kept with this job\./);
+  assert.match(landed, /alt="Before photo 1 of 1"/);
+  // A form sent with no id is recognised by its picture instead.
+  await post(token, 'before', PNG, { uploadId: '' }); await post(token, 'before', PNG, { uploadId: '' });
+  assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_job_photos')).rows[0].n, 2);
+  // A second, different photo under a new id is a second photo.
+  assert.equal((await post(token, 'before', png(40))).status, 303);
+  assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_job_photos')).rows[0].n, 3);
+});
+
+test('two phones sending at once cannot take a seventh place', async t => {
+  const { pg, create, tokenFor, post } = await world(t);
+  const job = await (await create({ job_id: 'JOB-RACE', customer_name: 'Lee Roe' })).json();
+  const token = tokenFor(job.id);
+  for (let i = 0; i < MAX_PHOTOS_PER_SLOT - 1; i++) assert.equal((await post(token, 'before', png(10 + i))).status, 303);
+  const both = await Promise.all([post(token, 'before', png(200)), post(token, 'before', png(201)), post(token, 'before', png(202))]);
+  assert.deepEqual(both.map(response => response.status).sort(), [303, 409, 409]);
+  assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_job_photos')).rows[0].n, MAX_PHOTOS_PER_SLOT);
+  const source = readFileSync(new URL('../lib/job-photos.js', import.meta.url), 'utf8');
+  assert.match(source, /pg_advisory_xact_lock\(hashtextextended\(\$\{`job-photos:\$\{jobId\}`\}, 0\)\)/, 'the count and the write happen under one lock per job');
+});
+
+test('on the phone, a photo chosen second is the one that is sent', () => {
+  const script = readFileSync(new URL('../dist/job-photos.js', import.meta.url), 'utf8');
+  assert.match(script, /const mine = \+\+choice;/);
+  assert.match(script, /\.then\(small => \{\n\s+if \(mine !== choice\) return;/, 'an earlier photo that finishes late does not replace the file');
+  assert.match(script, /\.finally\(\(\) => \{ if \(mine === choice\) busy = false; \}\)/, 'and does not mark the form ready while the latest is still shrinking');
 });
