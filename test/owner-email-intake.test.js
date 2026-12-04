@@ -347,6 +347,22 @@ test('everyday approvals count, with a one-line signature or a lowercase first n
     assert.equal(isApproval(no), false, no);
 });
 
+// Stage 2 review of PR 56: conditions about the document hold the send; a "First" in a name does not.
+test('a conditional send is held, and a company or domain named First still sends', () => {
+  assert.equal(sendRequested('Invoice Jane Doe at Doe LLC for receptionist setup, $640. Send this invoice to jane@doe.test if the total is under $500.', 'jane@doe.test'), false);
+  assert.equal(sendRequested('Invoice Jane $640. Send this invoice to jane@doe.test as long as it shows the discount.', 'jane@doe.test'), false);
+  assert.equal(sendRequested('Invoice Dana Smith at First Bank for receptionist setup, $640. Send this invoice to dana@first.example.', 'dana@first.example'), true);
+  assert.equal(sendRequested('send invoice to dana@example.com, show me first', 'dana@example.com'), false);
+});
+
+// Stage 2 review of PR 56: a trailing line is a signature only when it is plainly his.
+test('an approval with a title-cased instruction under it is not an approval; his own signature is', () => {
+  for (const no of ['Yes send it today\nUse The Billing Address', 'Yes\njane@new.test', 'Yes\n(317) 555-1212', 'yes\nJane Doe', 'Approved\nNew Address On File'])
+    assert.equal(isApproval(no), false, no);
+  for (const yes of ['Approved\nDouglas Talley | Legacy AI | 812-412-3454', 'yes\ndoug', 'Send it\n--\nDouglas Talley | Legacy AI LLC\n812-412-3454\ndouglas@legacyai.space\nlegacyai.space'])
+    assert.equal(isApproval(yes), true, yes);
+});
+
 // Review findings on PR 47: a correction after "Yes" means the draft is not sent as it stands.
 test('an approval followed by a correction line is not an approval; a signature still is', () => {
   for (const no of ['Yes\nMake the total $500.', 'Yes\nUse jane@example.com as the recipient.', 'Approved\nAlso add the sales tax', 'Send it\nIt goes to Pat now', 'Yes\nTotal should be 450', 'Looks good\nPlease use the new address on Elm St', 'OK\nJane Doe <jane@new.test>'])
@@ -434,6 +450,27 @@ test('a retry of a send request keeps an earlier draft in review and warns about
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['send-uncertain']);
     assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 0, 'nothing resent to the customer');
     assert.ok(sent.slice(before).some(m => m.subject.startsWith('Check before resending')), 'he is told to check before resending');
+  } finally { await pg.close(); }
+});
+
+// Stage 2 review of PR 56: a retry whose reading has gaps still sees the earlier send.
+test('a retried send request whose second reading has a gap makes no new approvable draft', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 51, from: { address: OWNER }, subject: 'Invoice for Jane Doe', messageId: '<r3@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe at Doe LLC for the receptionist setup, $640. Send this invoice to jane@doe.test.' }];
+  const box = mailbox(messages);
+  let reading = { kind: 'invoice', title: 'Receptionist setup', content: 'Receptionist setup for Doe LLC.', recipient: 'jane@doe.test', items: [{ description: 'Receptionist setup', qty: 1, unit_price: 640 }], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['sent-on-request']);
+    await pg.query("UPDATE legacy_owner_email_receipts SET outcome='retry', claimed_at=now() - interval '1 hour'");
+    reading = { kind: 'invoice', title: 'AI receptionist setup', content: 'Setup for Doe LLC.', recipient: 'jane@doe.test', missing: ['the due date'], items: [{ description: 'Receptionist setup', qty: 1, unit_price: 640 }], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } };
+    const sentBefore = sent.length;
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['sent-on-request']);
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1, 'no second draft');
+    assert.ok(!sent.slice(sentBefore).some(m => /Draft for approval/.test(m.subject)), 'no new APPROVE notice');
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
   } finally { await pg.close(); }
 });
 
