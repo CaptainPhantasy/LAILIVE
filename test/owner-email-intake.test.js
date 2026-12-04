@@ -866,3 +866,11 @@ test('"Send a quote" on an invoice draft is not an approval, and "asap", "just",
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
   assert.equal(sendRequested('Invoice Jane Doe $500 for website setup. Net 60. Send it to jane@example.test.', 'jane@example.test', facts), false, 'terms that are not on the document hold');
 });
+
+// Stage 2 review at ba1f5fd: "Ok to send it" approves like "Ok to send".
+test('"Ok to send it" and its forms approve; a negated or questioned one does not', () => {
+  for (const yes of ['Ok to send it', 'Okay to send it', 'Fine to send it', 'Good to send it out', 'Ok to send it to her', 'Ok to send'])
+    assert.equal(isApproval(yes, 'invoice'), true, yes);
+  for (const no of ['Not ok to send', 'Is it ok to send', 'Ok to send a quote'])
+    assert.equal(isApproval(no, 'invoice'), false, no);
+});
