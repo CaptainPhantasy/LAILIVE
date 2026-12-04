@@ -230,3 +230,85 @@ test('the check never writes an event and answers only what is recorded', async 
   for (let i = 0; i < 4; i++) { await check(requestId); later(10000); }
   assert.equal(provider.calls.length, 1, 'checks only read');
 }));
+
+// Round 6182931871 (on de7df96)
+test('Confirm after a recorded failure checks the hour first: an appointment the owner entered meanwhile is never double-booked', async () => setup(async ({ slots, post, check, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.drop = 1;
+  await post({ requestId, slotStart: slots[0].start });
+  later(SETTLED);
+  assert.equal((await read(await check(requestId))).failed, true);
+  const end = new Date(Date.parse(slots[0].start) + 3600000).toISOString();
+  provider.events.set('owner-own-job', { id: 'owner-own-job', kind: 'calendar#event', status: 'confirmed', summary: 'Hendricks: water heater install', start: { dateTime: slots[0].start }, end: { dateTime: end } });
+  const again = await read(await post({ requestId, slotStart: slots[0].start }));
+  assert.equal(again.status, 409);
+  assert.equal(again.error, 'That time is no longer available. Choose another one.');
+  assert.equal(provider.events.size, 1, "only the owner's own job");
+  assert.equal(sent.length, 0);
+  // A corrected retry of a failed key takes the same check.
+  const fixed = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' }));
+  assert.equal(fixed.status, 409);
+  assert.equal(provider.events.size, 1);
+}));
+
+test('the chat and the phone never correct in place: the same key and time with another person is held, the first booking untouched', async () => setup(async ({ slots, provider }) => {
+  const db = drizzle(new PGlite());
+  const booking = createLiveBooking({ getDb: () => db, env: client, provider, now: () => START });
+  const requestId = `closer:session-1:${'a'.repeat(16)}`;
+  const first = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@example.com', approved: true, requestId }, { company: 'Fixture Plumbing', need: 'Leaking water heater', schedule: { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 } });
+  assert.equal(first.booked, true);
+  const second = await booking.reserve({ slotStart: slots[0].start, name: 'Tom Miller', email: 'tom@example.com', approved: true, requestId }, { company: 'Fixture Plumbing', need: 'Kitchen drain', schedule: { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 } });
+  assert.equal(second.booked, false);
+  assert.equal(second.detailsChanged, true);
+  assert.equal(provider.patches.length, 0);
+  const [event] = provider.events.values();
+  assert.deepEqual(event.attendees.map(person => person.email), ['dana@example.com']);
+  assert.match(event.summary, /Dana Miller$/);
+}));
+
+test('a correction that cannot be written is held: the owner is told once and no further press is asked for', async () => setup(async ({ slots, post, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1;
+  provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' });
+  provider.state.blind = false;
+  provider.patch = async () => { throw new Error('PATCH refused'); };
+  for (let press = 0; press < 3; press++) {
+    const answer = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+    assert.equal(answer.status, 409); assert.equal(answer.held, true); assert.equal(answer.pending, undefined);
+    assert.equal(answer.error, "Your booking for Friday, December 4 at 8:00 AM is on our calendar with the details you first entered, but we couldn't update it with your changes. We've asked the owner to check Friday, December 4 at 8:00 AM and confirm it with you, so please don't book another time. You can also call us at (812) 555-0100.");
+  }
+  assert.equal(checks(sent).length, 1, 'the owner is told once');
+  assert.match(checks(sent)[0].body, /dana@example\.com/);
+  assert.equal(bookings(sent).length, 0);
+  assert.equal(provider.events.size, 1);
+}));
+
+test('a rewritten need is carried to the calendar and the owner, whether the first answer was lost or only its receipt', async () => {
+  // The first try booked and only its answer was lost on the way to the phone.
+  await setup(async ({ slots, post, provider, sent }) => {
+    const requestId = randomUUID();
+    assert.equal((await read(await post({ requestId, slotStart: slots[0].start, need: 'Quote for a new faucet' }))).booked, true);
+    const retry = await read(await post({ requestId, slotStart: slots[0].start, need: 'Water heater is leaking into the basement, gas smell near the unit' }));
+    assert.equal(retry.booked, true);
+    const [event] = provider.events.values();
+    assert.match(event.description, /Need: Water heater is leaking into the basement, gas smell near the unit/);
+    assert.doesNotMatch(event.description, /faucet/);
+    assert.equal(provider.calls.length, 1);
+    assert.equal(bookings(sent).length, 2);
+    assert.match(sent[1].subject, /^Online booking \(details corrected\):/);
+    assert.match(sent[1].body, /gas smell/);
+  });
+  // The first try's receipt was lost and the calendar could not be read.
+  await setup(async ({ slots, post, provider, sent }) => {
+    const requestId = randomUUID();
+    provider.state.lose = 1; provider.state.blind = true;
+    assert.equal((await post({ requestId, slotStart: slots[0].start, need: 'Quote for a new faucet' })).status, 202);
+    provider.state.blind = false;
+    assert.equal((await read(await post({ requestId, slotStart: slots[0].start, need: 'Water heater is leaking into the basement' }))).booked, true);
+    const [event] = provider.events.values();
+    assert.match(event.description, /Need: Water heater is leaking into the basement/);
+    assert.equal(bookings(sent).length, 1);
+    assert.match(sent[0].body, /Water heater is leaking/);
+  });
+});
