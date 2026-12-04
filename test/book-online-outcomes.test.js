@@ -381,7 +381,7 @@ test('in the chat a second call for the same booking, with the need worded diffe
 }));
 
 for (const change of ['moved', 'deleted']) {
-  test(`a held booking whose event the owner ${change} frees its hour, and the visitor stays held`, async () => setup(async ({ slots, times, post, check, later, provider, pg }) => {
+  test(`a held booking whose event the owner ${change} frees its hour, and her key answers what the calendar shows`, async () => setup(async ({ slots, times, post, check, later, provider, pg }) => {
     const requestId = randomUUID();
     provider.state.lose = 1; provider.state.blind = true;
     await post({ requestId, slotStart: slots[0].start });
@@ -394,10 +394,22 @@ for (const change of ['moved', 'deleted']) {
     provider.state.blind = false;
     later(3600000);
     assert.ok((await times()).some(slot => slot.start === slots[0].start), 'the hour is offered again');
-    assert.equal((await pg.query('SELECT status FROM legacy_live_bookings WHERE request_id = $1', [`web:${requestId}`])).rows[0].status, 'released');
-    assert.equal((await read(await check(requestId))).held, true, 'her own check still says held');
-    const pressed = await read(await post({ requestId, slotStart: slots[0].start }));
-    assert.equal(pressed.booked, false); assert.equal(provider.calls.length, 1, 'nothing is re-booked on her key');
+    const row = (await pg.query('SELECT status, starts_at FROM legacy_live_bookings WHERE request_id = $1', [`web:${requestId}`])).rows[0];
+    if (change === 'moved') {
+      // Moved: still her booking, at the calendar's new time.
+      assert.equal(row.status, 'confirmed');
+      assert.equal(new Date(row.starts_at).toISOString(), new Date(slots.at(-1).start).toISOString());
+      const asked = await read(await check(requestId));
+      assert.equal(asked.booked, true); assert.equal(asked.start, new Date(slots.at(-1).start).toISOString());
+      const pressed = await read(await post({ requestId, slotStart: slots[0].start }));
+      assert.equal(pressed.booked, true); assert.equal(pressed.start, new Date(slots.at(-1).start).toISOString(), 'a press answers the moved time');
+    } else {
+      // Deleted: closed; her key stays held and is never re-booked.
+      assert.equal(row.status, 'released');
+      assert.equal((await read(await check(requestId))).held, true);
+      assert.equal((await read(await post({ requestId, slotStart: slots[0].start }))).booked, false);
+    }
+    assert.equal(provider.calls.length, 1, 'nothing is re-booked on her key');
   }));
 }
 
