@@ -6,8 +6,10 @@
     "build": "node build-areas.mjs && node build-testimonials.mjs && node build-seo.mjs && node build-knowledge.mjs && node build-vercel.mjs",
     "build:seo": "node build-seo.mjs",
     "dev": "node preview.mjs",
-    "test": "node --test test/*.test.js",
-    "test:build": "node --test test/*.test.js"
+    "proving-ground": "node scripts/proving-ground/server.mjs",
+    "test": "node --test test/*.test.js && npm run test:proving-ground",
+    "test:build": "node --test test/*.test.js",
+    "test:proving-ground": "node --test test/proving-ground/*.test.js"
   },
   "dependencies": {
     "@neondatabase/auth": "0.5.0-beta",
