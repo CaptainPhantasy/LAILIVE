@@ -454,3 +454,63 @@ test('a Board memo goes out only to a named person and only once its analysis is
   assert.equal(canSendDraft({ kind: 'letter', recipient: 'sam@partner.test', content: 'Hi' }), true);
   assert.equal(canSendDraft({ kind: 'letter', recipient: '', content: 'Hi' }), false);
 });
+
+test('an AI outage is retried and never blames his email; an unusable reading still says so', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 9, from: { address: OWNER }, subject: 'quote for jane', messageId: '<ai1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'need a quote for Jane Holloway, website refresh 2400' }];
+  const box = mailbox(messages);
+  let down = true;
+  const extract = async () => { if (down) throw Object.assign(new Error('Unauthenticated request to AI Gateway.'), { name: 'GatewayAuthenticationError' }); return { kind: 'quote', title: 'Website refresh', content: 'A refresh of your website.', items: [{ description: 'Website refresh', qty: 1, unit_price: 2400 }], fields: { client: { name: 'Jane Holloway' } } }; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  const sweep = () => new Request('https://legacyai.space/api/frontdesk/intake', { headers: { Authorization: 'Bearer cron-secret' } });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['retry'], 'an outage leaves the email to be tried again');
+    assert.equal(sent.length, 0, 'he is not told his email could not be read');
+    await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
+    down = false;
+    assert.deepEqual((await (await intake(sweep())).json()).outcomes, ['drafted'], 'the same email is drafted once the service is back');
+    assert.equal(sent.filter(m => /could not read|could not finish/.test(m.subject)).length, 0);
+    // An outage that never recovers is reported as the service's failure, once.
+    messages.push({ uid: 10, from: { address: OWNER }, subject: 'letter', messageId: '<ai2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'write a letter to Carol' });
+    down = true;
+    for (let attempt = 0; attempt < 3; attempt++) { await intake(sweep()); await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes' WHERE uid=10"); }
+    const failed = sent.filter(m => m.subject === 'Darla could not finish an email request');
+    assert.equal(failed.length, 1);
+    assert.match(failed[0].body, /AI service that reads your email could not be reached/);
+    assert.equal(sent.filter(m => m.subject.startsWith('Darla could not read your request')).length, 0);
+    // A reading that came back unusable is still his to rephrase.
+    messages.push({ uid: 11, from: { address: OWNER }, subject: 'hm', messageId: '<ai3@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'asdf' });
+    const unusable = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => ({ kind: 'nonsense' }), log: () => {} });
+    assert.deepEqual((await (await unusable(hook())).json()).outcomes, ['unreadable']);
+    assert.equal(sent.filter(m => m.subject.startsWith('Darla could not read your request')).length, 1);
+  } finally { await pg.close(); }
+});
+
+test('a reading cut off at the model output limit is retried, not called unreadable', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([{ uid: 15, from: { address: OWNER }, subject: 'quote for jane', messageId: '<len1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'need a quote for Jane Holloway, website refresh 2400' }]);
+  // What AI SDK 7 hands back when the model stops at maxOutputTokens: the
+  // finish reason is "length" and reading .output throws.
+  let cut = true, calls = 0;
+  const generate = async () => {
+    calls++;
+    if (cut) return { finishReason: 'length', get output() { throw Object.assign(new Error('No output generated.'), { name: 'AI_NoOutputGeneratedError' }); } };
+    return { finishReason: 'stop', output: { kind: 'quote', title: 'Website refresh', content: 'A refresh of your website.', items: [{ description: 'Website refresh', qty: 1, unit_price: 2400 }], fields: { client: { name: 'Jane Holloway' } } } };
+  };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env: { ...env, AI_GATEWAY_API_KEY: 'test-key-not-used' }, fetchImpl: box.fetchImpl, generate, log: () => {} });
+  const sweep = () => new Request('https://legacyai.space/api/frontdesk/intake', { headers: { Authorization: 'Bearer cron-secret' } });
+  try {
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['retry']);
+    assert.equal(calls, 1);
+    assert.equal(sent.length, 0, 'no "could not read your request" for a cut-off reading');
+    assert.deepEqual(box.flags.get(15), undefined, 'the email is not marked seen');
+    await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes'");
+    cut = false;
+    assert.deepEqual((await (await intake(sweep())).json()).outcomes, ['drafted'], 'the next sweep reads it again and drafts it');
+    assert.equal(sent.filter(m => /could not read|could not finish/.test(m.subject)).length, 0);
+  } finally { await pg.close(); }
+});
