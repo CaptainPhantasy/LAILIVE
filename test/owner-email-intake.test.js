@@ -25,11 +25,15 @@ const NOTICE = ['Your invoice was saved.', 'Your draft was saved.', 'Your quote 
 // When Darla sent the email these cases quote: Thu, Dec 3, 2026, 5:00 PM Eastern. A quoted header or
 // attribution counts as her history only when it dates one of her emails within 48 hours (PR56-27/28).
 const SENT_AT = Date.UTC(2026, 11, 3, 22, 0);
+// Every email Darla sent about the draft in those cases (2026-12-04, PR56-29): the review email at 5:00 PM,
+// a "Reply applied" email at 5:10 PM and a notice at 5:45 PM Eastern. A quoted date counts only when it is
+// one of these to the minute (+/-2), read in any whole or half hour UTC offset.
+const SENT_TIMES = [SENT_AT, Date.UTC(2026, 11, 3, 22, 10), Date.UTC(2026, 11, 3, 22, 45)];
 // The addresses and subjects of the emails these cases quote: the lane's test owner (douglas.test@example.test,
 // owner@example.test) and the review subjects of the lane's draft.
 const FIXTURE_TO = ['douglas.test@example.test', 'owner@example.test'];
 const FIXTURE_SUBJECTS = ['Draft for approval', 'Draft for approval: Website setup', 'Draft for approval: Website setup [Draft 1a2b3c4d v1]'];
-const darla = { sent: NOTICE, at: [SENT_AT] };
+const darla = { sent: NOTICE, at: SENT_TIMES };
 const signed = (from, domain = from.split('@')[1]) => `Authentication-Results: mx1.hostinger.com;\r\n dkim=pass header.d=${domain} header.s=20230601;\r\n spf=pass smtp.mailfrom=${from};\r\n dmarc=pass (p=NONE) header.from=${domain}\r\nFrom: Douglas <${from}>\r\nSubject: x\r\n\r\nbody`;
 
 // A fake Hostinger Mail API mailbox.
@@ -1079,7 +1083,7 @@ test('every email-lane case from the PR 56 rounds approves or holds exactly as t
     // A case with subjects is checked against the subjects of Darla's emails about the draft too (PR56-25).
     // Each is quoted as sent to the lane's test owner on Dec 3 (FIXTURE_TO, SENT_AT); a hold notice's text is in holds.
     const subject = item.subjects ? { subject: item.subject, subjects: item.subjects } : { subjects: FIXTURE_SUBJECTS };
-    if (item.type === 'reply') assert.equal(isApproval(item.text, item.kind ?? undefined, { ...(item.sent === undefined ? darla : { sent: item.sent, at: [SENT_AT] }), to: FIXTURE_TO, ...subject, ...(item.holds ? { holds: item.holds } : {}) }), item.approve, `${item.id}: ${item.subject ?? ''} | ${item.text}`);
+    if (item.type === 'reply') assert.equal(isApproval(item.text, item.kind ?? undefined, { ...(item.sent === undefined ? darla : { sent: item.sent, at: SENT_TIMES }), to: FIXTURE_TO, ...subject, ...(item.holds ? { holds: item.holds } : {}) }), item.approve, `${item.id}: ${item.subject ?? ''} | ${item.text}`);
     else assert.equal(sendRequested(item.text, item.recipient, { kind: item.kind, fields: { client: { name: item.name ?? undefined } } }, { subject: item.subject }), item.send, `${item.id}: ${item.text}`);
   }
   assert.equal(cases.filter(item => item.approve).length, 96);
@@ -1102,11 +1106,11 @@ test('strict gate: anything he writes below or between quoted history holds an a
     assert.equal(isApproval(held, 'invoice', darla), false, held);
     assert.equal(approvalDecision(held, 'invoice', darla).belowQuote, true, held);
   }
-  for (const yes of [`APPROVE\r\n\r\nOn Thu, Dec 3, 2026 at 12:04${N}PM Darla at Legacy AI <darla@legacyai.space> wrote:\r\n\r\n> Your quote Q-002 is ready.\r\n`, `APPROVE\r\n\r\n${quote.replace(/\n/g, '\r\n')}\r\n\r\n`, `Yes\n\n${quote}\n>\n>> saved\n\n`])
+  for (const yes of [`APPROVE\r\n\r\nOn Thu, Dec 3, 2026 at 5:01${N}PM Darla at Legacy AI <darla@legacyai.space> wrote:\r\n\r\n> Your quote Q-002 is ready.\r\n`, `APPROVE\r\n\r\n${quote.replace(/\n/g, '\r\n')}\r\n\r\n`, `Yes\n\n${quote}\n>\n>> saved\n\n`])
     assert.equal(isApproval(yes, 'quote', darla), true, yes);
   // Without the email Darla sent (its text and when she sent it), no quoted line can be shown to be hers.
   assert.deepEqual(approvalDecision(`Yes\n\n${quote}`, 'invoice'), { approved: false, belowQuote: true, line: `On Thu, Dec 3, 2026 at 5:45 PM Darla at Legacy AI <darla@legacyai.space>` });
-  assert.deepEqual(approvalDecision(`Yes\n\n${quote}`, 'invoice', { at: [SENT_AT] }), { approved: false, belowQuote: true, line: 'Your invoice was saved.' });
+  assert.deepEqual(approvalDecision(`Yes\n\n${quote}`, 'invoice', { at: SENT_TIMES }), { approved: false, belowQuote: true, line: 'Your invoice was saved.' });
   const facts = { kind: 'invoice', fields: { client: { name: 'Jane Doe' } } };
   assert.equal(sendRequested(`Send it to jane@example.test.\n\n${quote}\nmake it 450 first`, 'jane@example.test', facts), false);
   // A new request answers no email of hers that can be checked: quoted history holds the send.
