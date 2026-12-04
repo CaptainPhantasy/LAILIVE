@@ -1035,3 +1035,38 @@ test('the business\'s stationery contact is the owner\'s own signature, and only
     assert.equal((await w.dispatcher.fromOwnerEmail({ subject, text: 'Yes\n812-412-3454\nBrown County, Indiana\ndouglas@legacyai.space\nlegacyai.space' })).outcome, 'dispatched');
   } finally { await w.close(); }
 });
+
+// ---- stage 4, round 8 (fixed in round 9): a condition shaped like a place, street or web line is not a signature ----
+
+test('a place, street or web line must have its real shape; a condition shaped like one is not a signature', async () => {
+  const { signatureLine } = await import('../lib/dispatch.js');
+  // Conditions and instructions that look a little like a place, a street or a web address.
+  for (const line of ['If he is in Indiana', 'Not in Ohio', 'Ask Georgia', 'Only if in Indiana', 'if he is in indiana', 'Unless Indiana', 'When in Ohio', 'Call Virginia', 'Check Washington', 'Before Ohio', 'After 5', 'Wait, OK', 'Later, OR', 'Brown County Indiana', 'brown county, indiana',
+    '3 blocks down the road', '10 min drive', '5 miles down the road', '2nd St', 'Wait.Tomorrow', 'Wait.tomorrow', 'LegacyAI.Space', 'hold.on'])
+    assert.equal(signatureLine(line), false, line);
+  // Real stationery lines still are.
+  for (const line of ['Brown County, Indiana', 'Nashville, IN 47448', 'Bloomington, Indiana 47404', 'BROWN COUNTY, INDIANA', 'Washington, Indiana', '123 Main St', '4500 N. College Ave, Suite 2', '123 Main St, Nashville, IN 47448', 'PO Box 12', 'P.O. Box 77',
+    '812-412-3454', 'Call: 812-412-3454', 'Cell: 812-412-3454', 'legacyai.space', 'https://legacyai.space', 'www.legacyai.com', 'douglas@legacyai.space'])
+    assert.equal(signatureLine(line), true, line);
+  // Through the dispatcher: each condition under a yes sends nobody and is quoted; the stationery blocks confirm.
+  const w = await world();
+  try {
+    await w.dispatcher.saveTechnician({ name: 'Sam Lee', email: 'samlee@crew.test', home_zip: '46220', equipment: 'sewer camera' });
+    let number = 0;
+    const ask = async () => { const id = `JOB-R9${String.fromCharCode(97 + number++)}`; await w.jobs(create({ job_id: id, customer_name: `Customer ${id}`, service: 'Sewer camera inspection', address: 'Bloomington, IN 47404' })); return { id, subject: `Re: ${w.sent.find(message => message.subject.includes(`[Dispatch ${id} `)).subject}` }; };
+    const has = async id => (await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id=$1`, [id])).rows[0].assigned_to;
+    const TEST = { name: 'Douglas (test)', address: 'douglas@example.test' };
+    for (const condition of ['If he is in Indiana', 'Not in Ohio', 'Ask Georgia', 'Only if in Indiana', '3 blocks down the road', '10 min drive', 'Wait.Tomorrow']) for (const signed of ['', '\n\nDouglas (test)\nOwner, Legacy AI\n812-412-3454\nBrown County, Indiana']) {
+      const q = await ask(), mailed = w.sent.length, text = `Yes\n${condition}${signed}`;
+      const answer = await w.dispatcher.fromOwnerEmail({ subject: q.subject, text, sender: TEST });
+      assert.equal(answer.outcome, 'dispatch-question', text); assert.equal(await has(q.id), '', text);
+      assert.equal(w.sent.length, mailed, `no technician mail: ${text}`);
+      assert.ok(answer.body.includes(`\n\n"${condition}"\n\n`), text);
+    }
+    for (const block of ['Douglas (test)\nBrown County, Indiana', 'Douglas (test)\nOwner, Legacy AI\n812-412-3454', '812-412-3454', 'Douglas (test)\nOwner, Legacy AI\n812-412-3454\nBrown County, Indiana\nlegacyai.space']) {
+      const q = await ask(), text = `Yes\n\n${block}`;
+      assert.equal((await w.dispatcher.fromOwnerEmail({ subject: q.subject, text, sender: TEST })).outcome, 'dispatched', text);
+      assert.notEqual(await has(q.id), '', text);
+    }
+  } finally { await w.close(); }
+});
