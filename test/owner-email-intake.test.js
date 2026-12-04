@@ -767,3 +767,16 @@ test('an approval is made of whole approval phrases, and a direct send must be a
   for (const yes of ['Invoice Jane Doe $500 for website setup. Please send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Go ahead and send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup and email it to jane@example.test.', 'Hi Darla, invoice Jane Doe $500 for website setup. Send it to jane@example.test.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
 });
+
+// Stage 2 review at 61536e5: a question in approval words is not an approval; "right now" and a one-word yes are; "is" in a plain send is fine.
+test('a question in approval words holds, "send it right now" and "Yes, correct" approve, and "Her email is ..." still sends', () => {
+  for (const no of ['Is it ok to send it', 'Is it all right to send it to her', 'Is this ok to send to the customer', 'Is that ok', 'Ok is that right'])
+    assert.equal(isApproval(no), false, no);
+  for (const yes of ['Send it right now', 'Yes send it right now please', 'Right, send it', 'Yes, correct. Send it.', 'Correct, send it'])
+    assert.equal(isApproval(yes), true, yes);
+  const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.', 'Invoice Jane Doe $500 for website setup. The total is $500. Send it to jane@example.test.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  for (const no of ['Invoice Jane Doe $500 for website setup. Is it right to send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Its fine to send it to jane@example.test'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+});
