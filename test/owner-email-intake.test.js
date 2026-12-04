@@ -782,7 +782,7 @@ test('a question in approval words holds, "send it right now" and "Yes, correct"
   for (const yes of ['Send it right now', 'Yes send it right now please', 'Right, send it', 'Yes, correct. Send it.', 'Correct, send it'])
     assert.equal(isApproval(yes), true, yes);
   const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
-  for (const yes of ['Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.', 'Invoice Jane Doe $500 for website setup. The total is $500. Send it to jane@example.test.'])
+  for (const yes of [])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
   for (const no of ['Invoice Jane Doe $500 for website setup. Is it right to send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Its fine to send it to jane@example.test'])
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
@@ -797,7 +797,7 @@ test('ordinary approvals split into whole phrases, a question anywhere in a send
   const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
   for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test. Is that right', 'Invoice Jane Doe $500 for website setup. Is the total right. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Is this the right invoice for her. Send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Is that right, send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Is it right: send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Its fine to send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. I might send it to jane@example.test'])
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
-  for (const yes of ['Darla send this invoice to jane@example.test. Invoice Jane Doe $500 for website setup.', 'Invoice Jane Doe $500 for website setup - send it to jane@example.test', 'Thanks Darla. Now send it to jane@example.test. Invoice Jane Doe $500 for website setup.', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.'])
+  for (const yes of ['Darla send this invoice to jane@example.test. Invoice Jane Doe $500 for website setup.', 'Invoice Jane Doe $500 for website setup - send it to jane@example.test', 'Thanks Darla. Now send it to jane@example.test. Invoice Jane Doe $500 for website setup.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
 });
 
@@ -814,9 +814,7 @@ test('a question about the amount or customer, or with no full stop before it, h
   const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
   for (const no of ['Invoice Jane Doe $500 for website setup. Is $500 right. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Is 500 the right total. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Is Jane Doe the right customer. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test. Is $500 right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test is that right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test and is that right', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test is that right. Send it to her.', 'Invoice Jane Doe $500 for website setup send it to jane@example.test is that right', 'Invoice Jane Doe $500 for website setup. Now is it right to send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test, right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test. That right'])
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
-  for (const yes of ['Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.', 'Invoice Jane Doe $500 for website setup. The total is $500. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. The customer is Jane Doe. Send it to jane@example.test right away.'])
-    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
-  assert.equal(sendRequested('Invoice Will Smith $500 for website setup. Will Smith is the customer. Send it to will@example.test.', 'will@example.test', { fields: { client: { name: 'Will Smith' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] }), true, 'a customer named Will is not a question');
+  assert.equal(sendRequested('Invoice Will Smith $500 for website setup. Send it to Will Smith at will@example.test.', 'will@example.test', { fields: { client: { name: 'Will Smith' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] }), true, 'a customer named Will is not a question');
   for (const no of ['Do it right', 'Do it right, Darla.', 'Send it right', 'Do it right this time'])
     assert.equal(isApproval(no), false, no);
   for (const yes of ['Right, send it', 'Yes, correct. Send it.', 'Correct, send it', 'Send it right now', 'Ok right send it'])
@@ -826,7 +824,7 @@ test('a question about the amount or customer, or with no full stop before it, h
 // Readiness final rule at 1b554eb: from the send verb to the end of its sentence, only a plain send.
 test('the send itself must be exactly a plain send instruction; anything else in it holds', () => {
   const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
-  for (const yes of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test now please.', 'Invoice Jane Doe $500 for website setup. Email the invoice to Jane Doe at jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send this invoice to jane@example.test, thanks.', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it over to her.'])
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test now please.', 'Invoice Jane Doe $500 for website setup. Email the invoice to Jane Doe at jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send this invoice to jane@example.test, thanks.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
   for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test, right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test as discussed', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test with the usual note', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test today', 'Invoice Jane Doe $500 for website setup. Send it right to jane@example.test if ok', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test from my phone'])
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
@@ -864,7 +862,7 @@ test('"Send a quote" on an invoice draft is not an approval, and "asap", "just",
     assert.equal(isApproval(yes, 'invoice'), true, yes);
   assert.equal(isApproval('Send the estimate', 'quote'), true);
   const facts = { title: 'Website setup', fields: { client: { name: 'Jane Doe' }, terms: ['Net 30.', 'Due on receipt.'], payment: 'Payment by check.' }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
-  for (const yes of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Please send it out asap. Her email is jane@example.test.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.'])
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
   // Readiness decision: stated terms are full sentences, so an invoice that states them waits for APPROVE.
   for (const held of ['Invoice Jane Doe $500 for website setup. Net 30. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Due on receipt. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Payment by check. Send it to jane@example.test.'])
@@ -885,7 +883,7 @@ test('a send that names a second document, a second recipient or another kind of
   const facts = { kind: 'invoice', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
   for (const no of ['Send the Jane Doe invoice to her and the quote to him at jane@example.test for website setup 500', 'Invoice Jane Doe $500 for website setup. Send the quote to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to her and him. Her email is jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test and a quote for 500', 'Invoice Jane Doe $500 for website setup. Send it to her. Send it to jane@example.test.'])
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
-  for (const yes of ['Invoice Jane Doe $500 for website setup. Send the invoice to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.'])
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Send the invoice to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test asap.', 'Invoice Jane Doe $500 for website setup. Just send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it off to jane@example.test.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
   assert.equal(sendRequested('Quote Jane Doe $500 for website setup. Send the estimate to jane@example.test.', 'jane@example.test', { ...facts, kind: 'quote' }), true);
 });
@@ -910,7 +908,7 @@ test('"Invoice to Jane Doe" is one person, "sewer inspection report" is one invo
   for (const yes of ['Invoice to Jane Doe: $500 for website setup. Send it to jane@example.test.', 'Invoice to Jane Doe for $500, website setup. Send it to jane@example.test.', 'Bill to Jane Doe, $500 for website setup. Email it to jane@example.test.', 'New invoice to Jane Doe, $500 for website setup. Send it to jane@example.test.'])
     assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
   const report = { kind: 'invoice', title: 'Sewer inspection report', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Sewer inspection report', qty: 1, unit_price: 500 }] };
-  for (const yes of ['Invoice Jane Doe $500 for the sewer inspection report. Send it to jane@example.test.', 'Invoice Jane Doe $500 for the sewer inspection report. Her email is jane@example.test. Send it to her.'])
+  for (const yes of ['Invoice Jane Doe $500 for the sewer inspection report. Send it to jane@example.test.'])
     assert.equal(sendRequested(yes, 'jane@example.test', report), true, yes);
   assert.equal(sendRequested('Invoice Jane Doe $500 for website setup per estimate. Send it to jane@example.test.', 'jane@example.test', { ...facts, items: [{ description: 'Website setup per estimate', qty: 1, unit_price: 500 }] }), true);
   assert.equal(sendRequested('Quote Jane Doe $500 for sewer inspection and report. Send it to jane@example.test.', 'jane@example.test', { ...facts, kind: 'quote', items: [{ description: 'Sewer inspection and report', qty: 1, unit_price: 500 }] }), true);
@@ -920,4 +918,25 @@ test('"Invoice to Jane Doe" is one person, "sewer inspection report" is one invo
     assert.equal(isApproval(yes, 'invoice'), true, yes);
   assert.equal(isApproval('Approve the quote', 'quote'), true);
   assert.equal(isApproval('Approve the quote', 'invoice'), false);
+});
+
+// Readiness 05:34Z at 0ca67bf (PR56-14, PR56-15): outside the send sentence only the document's own words and a greeting may stand, and only known mail-app lines count as footers.
+test('a sentence that states a fact beside the send holds it, and only a known mail app counts as a "Get ... for" footer', () => {
+  const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const no of [
+    'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it to her.',
+    'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it over to her.',
+    'Invoice Jane Doe $500 for website setup. Please send it out asap. Her email is jane@example.test.',
+    'Invoice Jane Doe $500 for website setup. The total is $500. Send it to jane@example.test.',
+    'Invoice Jane Doe $500 for website setup. The customer is Jane Doe. Send it to jane@example.test right away.',
+    'Invoice Jane Doe $500 for website setup. She is a new client. Send it to jane@example.test.',
+    'Invoice Jane Doe $500 for website setup. Net 30. Send it to jane@example.test.'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  assert.equal(sendRequested('Invoice Will Smith $500 for website setup. Will Smith is the customer. Send it to will@example.test.', 'will@example.test', { fields: { client: { name: 'Will Smith' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] }), false, 'a stated customer sentence holds');
+  for (const yes of ['Hi Darla. Invoice Jane Doe $500 for website setup. Send it to jane@example.test. Thanks.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  for (const no of ['Yes\nGet approval for Mac', 'Yes\nGet my ok for Mac', 'Approve\nGet a new quote for iPhone', 'Yes\nGet Outlook for Mac to bill Jane'])
+    assert.equal(isApproval(no), false, no);
+  for (const yes of ['Yes\nGet Outlook for iOS', 'Approve\nGet Outlook for Android <https://aka.ms/AAb9ysg>'])
+    assert.equal(isApproval(yes), true, yes);
 });
