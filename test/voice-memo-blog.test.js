@@ -6,7 +6,7 @@ import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createOwnerEmailIntake, requestSchema, requestInstructions } from '../lib/owner-email-intake.js';
 import { createVoiceMemoBlog, createMemoTranscriber, createMemoWriter, audioAttachments, unsaidFigures, slugFor, memoPostSchema, isPublishApproval, isTakeDown, chooseRecording } from '../lib/voice-memo.js';
 import { createOwnerMailer } from '../lib/assistant.js';
-import { renderBody } from '../lib/blog-pages.js';
+import { renderBody, noticePage, blogIndexPage } from '../lib/blog-pages.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
 // Blog From A Voice Memo, end to end, with the two model steps (hearing the
@@ -625,4 +625,10 @@ test('a post published while mail is down is still announced: the reply is retri
     assert.deepEqual((await (await s.intake(hook())).json()).outcomes, ['published']);
     assert.equal(s.sent.filter(m => /^Published:/.test(m.subject)).length, 1);
   } finally { await s.pg.close(); }
+});
+
+test('public blog pages record where a visitor came from; owner pages do not', () => {
+  const company = { name: 'Legacy AI', phone: '', color: '#123456' };
+  assert.match(blogIndexPage({ origin: 'https://example.test', posts: [], company }), /<script type="module" src="\/lead-source\.js"><\/script><\/body>/, 'the public blog loads the first-touch script (PR 72)');
+  assert.doesNotMatch(noticePage({ title: 'Published', text: 'Done.', company }), /lead-source\.js/, 'an owner notice page never records a first touch');
 });

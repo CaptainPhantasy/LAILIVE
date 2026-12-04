@@ -165,6 +165,10 @@ test('a carrier text gateway on the list never blocks the ordinary mailboxes', a
   try {
     assert.equal(await createOwnerMailer({ env: mailerEnv, fetcher: fetcher(payload => payload.to[0].endsWith('@vtext.com')) })({ to, subject: 'Noon update', body: 'Two calls.' }), true);
     await assert.rejects(createOwnerMailer({ env: mailerEnv, fetcher: fetcher(() => true) })({ to, subject: 'Noon update', body: 'Two calls.' }), /Resend returned 422/, 'nothing delivered at all is still a failure');
+    // A message with files (the books package, PR 79) is not delivered by the gateway's text copy alone.
+    const files = { to, subject: 'November books', body: 'Ledger attached.', attachments: [{ filename: 'ledger.csv', content: 'YQ==' }], idempotencyKey: 'books-nov' };
+    await assert.rejects(createOwnerMailer({ env: mailerEnv, fetcher: fetcher(payload => !payload.to[0].endsWith('@vtext.com')) })(files), /Resend returned 422/, 'the mailboxes missing the files is a failure to retry');
+    assert.equal(await createOwnerMailer({ env: mailerEnv, fetcher: fetcher(payload => payload.to[0].endsWith('@vtext.com')) })(files), true, 'the gateway alone failing still counts as delivered');
   } finally { console.warn = quiet; }
   // End to end: the forced digest for a record with a mailbox and a gateway is sent.
   const mixed = await provisioned(t, company('mixed-co', 'Mixed Co', ['office@mixed.example.test', '5550100000@vtext.com']));
