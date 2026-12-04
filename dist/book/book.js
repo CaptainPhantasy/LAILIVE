@@ -137,15 +137,18 @@
     if (!review) return;
     const button = $('book');
     button.disabled = true; button.textContent = 'Booking';
-    let body = {}, status = 0;
+    // No answer, or one that is not ours (a dropped signal, a gateway page),
+    // means the booking may have gone through: it is retried as the same one.
+    let body = {}, status = 0, unknown = false;
     try {
       const response = await fetch('/api/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: review.requestId, slotStart: review.slotStart, name: review.name, email: review.email, phone: review.phone, need: review.need, confirmed: true }) });
-      status = response.status; body = await response.json().catch(() => ({}));
-    } catch { body = {}; }
+      status = response.status; body = await response.json().catch(() => null);
+      if (!body || typeof body !== 'object') { body = {}; unknown = true; }
+    } catch { body = {}; unknown = true; }
     button.disabled = false; button.textContent = 'Confirm booking';
     // A try that may have reached the calendar is retried with exactly the
     // same details: the summary stays up and Confirm sends it again.
-    if (body.retrySame && state.review === review) { confirmError(body.error); $('book').focus(); return; }
+    if ((body.retrySame || unknown) && state.review === review) { confirmError(body.error || "We didn't hear back about that booking. Please press Confirm booking again; if it already went through, you won't be booked twice."); $('book').focus(); return; }
     state.review = null; confirmError('');
     if (body.booked) {
       $('confirm').hidden = true; $('done').hidden = false; $('change').hidden = true;
