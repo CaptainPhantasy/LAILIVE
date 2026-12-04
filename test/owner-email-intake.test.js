@@ -1121,3 +1121,32 @@ test('strict gate through the intake: "Yes" with a correction typed below the qu
     assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
   } finally { await pg.close(); }
 });
+
+// Review 4796576033 at e8482bb: the two hold notices that say "Reply APPROVE" carry the draft's tag, so replying
+// APPROVE to either one approves that revision instead of starting a new request.
+test('APPROVE in reply to the below-quote or other-kind notice approves the draft', async () => {
+  for (const [held, outcome] of [['Yes\n\nOn Thu, Dec 3, 2026 at 5:45 PM Darla <darla@legacyai.space> wrote:\n> Reply APPROVE to email it to jane@doe.test\nThanks!', 'held-below-quote'], ['Send the quote', 'kind-mismatch']]) {
+    const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+    const mail = async value => { sent.push(value); };
+    const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+    const messages = [{ uid: 41, from: { address: OWNER }, subject: 'Invoice', messageId: '<t1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe $500 for website setup. Send it to jane@doe.test' }];
+    const box = mailbox(messages);
+    let reads = 0;
+    const reading = { kind: 'invoice', title: 'Website setup', content: 'Website setup.', recipient: 'jane@doe.test', items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Jane Doe' } } };
+    const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => { reads += 1; return reading; }, log: () => {} });
+    try {
+      assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+      const doc = (await pg.query('SELECT id,version FROM legacy_owner_documents')).rows[0];
+      messages.push({ uid: 42, from: { address: OWNER }, subject: `Re: Draft for approval: Website setup [Draft ${doc.id.slice(0, 8)} v${doc.version}]`, messageId: '<t2@g>', date: new Date().toISOString(), source: signed(OWNER), text: held });
+      assert.deepEqual((await (await intake(hook())).json()).outcomes, [outcome], outcome);
+      const notice = sent.at(-1);
+      assert.equal(notice.subject, `Not sent: Website setup [Draft ${doc.id.slice(0, 8)} v${doc.version}]`, outcome);
+      assert.match(notice.body, /Reply APPROVE to email it to jane@doe\.test/);
+      messages.push({ uid: 43, from: { address: OWNER }, subject: `Re: ${notice.subject}`, messageId: '<t3@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE' });
+      assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved'], `APPROVE to the ${outcome} notice approves`);
+      assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1, 'the customer got it once');
+      assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1, 'no second draft');
+      assert.equal(reads, 1, 'the reply was not read as a new request');
+    } finally { await pg.close(); }
+  }
+});
