@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Dispatch — Legacy AI</title>
+<link rel="stylesheet" href="/owner/dispatch/dispatch.css">
+</head>
+<body>
+<header class="top"><a href="/">LEGACY AI SOLUTIONS</a><span>DISPATCH</span><a href="/owner/">Back to your workspace</a></header>
+<main>
+  <div class="intro">
+    <p class="kicker">Who goes where</p>
+    <h1>Send the right truck.</h1>
+    <p class="lede">Each job is matched to the technician who is nearest, free in that window and carrying what the job needs. You choose; they are told.</p>
+  </div>
+
+  <section id="door" class="door" hidden>
+    <h2>Sign in to open dispatch</h2>
+    <form id="door-form"><label for="door-password">Owner password</label><input id="door-password" type="password" autocomplete="current-password" required><button type="submit">Open dispatch</button></form>
+    <p id="door-note" class="muted" role="status"></p>
+  </section>
+
+  <div id="board" hidden>
+    <div class="tabs" role="tablist" aria-label="Dispatch views">
+      <button role="tab" id="tab-jobs" aria-controls="jobs-pane" aria-selected="true">Jobs <span id="count-jobs" class="count"></span></button>
+      <button role="tab" id="tab-crew" aria-controls="crew-pane" aria-selected="false">Crew <span id="count-crew" class="count"></span></button>
+      <span class="tab-line" aria-hidden="true"></span>
+    </div>
+    <div class="grid">
+      <section id="jobs-pane" class="pane jobs" aria-labelledby="jobs-title">
+        <h2 id="jobs-title">Jobs</h2>
+        <p class="muted" id="jobs-note"></p>
+        <div id="jobs" class="job-list"></div>
+      </section>
+      <section id="detail-pane" class="pane detail" aria-labelledby="detail-title" aria-live="polite">
+        <button type="button" id="detail-close" class="back">Back to jobs</button>
+        <div id="detail"><h2 id="detail-title">Choose a job</h2><p class="muted">Pick a job on the left to see who should take it and why.</p></div>
+      </section>
+      <section id="crew-pane" class="pane crew" aria-labelledby="crew-title">
+        <h2 id="crew-title">Crew</h2>
+        <p class="muted">Where each person's day starts, what they can do and what is on their truck.</p>
+        <div id="crew" class="crew-list"></div>
+        <details id="tech-editor" class="editor">
+          <summary id="tech-editor-title">Add a technician</summary>
+          <form id="tech-form">
+            <input type="hidden" id="tech-id">
+            <label for="tech-name">Name</label><input id="tech-name" maxlength="80" required autocomplete="off">
+            <div class="pair"><div><label for="tech-zip">Home base ZIP</label><input id="tech-zip" inputmode="numeric" maxlength="10" autocomplete="off"></div><div><label for="tech-truck">Truck</label><input id="tech-truck" maxlength="120" autocomplete="off"></div></div>
+            <label for="tech-equipment">Equipment on the truck <span class="hint">separate with commas</span></label><input id="tech-equipment" maxlength="400" autocomplete="off">
+            <label for="tech-skills">Skills <span class="hint">separate with commas</span></label><input id="tech-skills" maxlength="400" autocomplete="off">
+            <div class="pair"><div><label for="tech-email">Email <span class="hint">new jobs are sent here</span></label><input id="tech-email" type="email" maxlength="254" autocomplete="off"></div><div><label for="tech-phone">Phone</label><input id="tech-phone" maxlength="40" autocomplete="off"></div></div>
+            <label class="check"><input id="tech-active" type="checkbox" checked> On the crew now</label>
+            <div class="row"><button type="submit" id="tech-save">Save technician</button><button type="button" id="tech-cancel" class="quiet">Cancel</button></div>
+          </form>
+        </details>
+      </section>
+    </div>
+    <p class="foot muted" id="distance-note"></p>
+  </div>
+</main>
+<p id="said" class="said" role="status" aria-live="polite"></p>
+<script type="module" src="/owner/dispatch/dispatch.js"></script>
+</body>
+</html>
