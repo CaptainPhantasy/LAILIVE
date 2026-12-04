@@ -941,6 +941,43 @@ test('a reply whose Gmail quote header wraps onto two lines is read without the 
   assert.deepEqual((await entries()).map(e => e.amount_cents), [61240], 'the 4 in "Dec 4" is not booked');
 });
 
+test('his own line that starts with On is kept above a quote header; only a mail client attribution is cut', async t => {
+  const N = ' '; // Gmail puts a narrow no-break space before AM/PM
+  const one = `On Fri, Dec 4, 2026 at 1:35${N}AM Darla Proving <darla@legacyai.space> wrote:`;
+  const twoAt = `On Wed, Nov 18, 2026 at 10:31${N}AM Darla at Legacy AI <darla@example.test>\nwrote:`;
+  const twoIn = `On Wed, Nov 18, 2026 at 1:22${N}PM Darla at Legacy AI Front Desk <\ndarla@example.test> wrote:`;
+  const mine = ['On the company card, 300', 'On my way to the Smith job, tell Priya Raman I will be there at 3', 'On the Visa, 300', 'On second thought, ask Priya Raman to move it to Monday'];
+  for (const line of mine) for (const header of [one, twoAt, twoIn]) for (const gap of ['\n', '\n\n']) {
+    assert.equal(cleanReplyBody(`${line}${gap}${header}\n\n> old`), line, JSON.stringify({ line, header, gap }));
+  }
+  // The Gmail wrapped forms (shapes from a real reply, names replaced) are cut, with \r\n as Gmail sends them.
+  for (const header of [one, twoAt, twoIn, `On Fri, Dec 4, 2026 at 1:35 AM\nDarla Proving <\ndarla@legacyai.space> wrote:`, `On Dec 4, 2026, at 9:15 AM, Darla <darla@example.test>\nwrote:`]) {
+    assert.equal(cleanReplyBody(`APPROVE, looks good\r\n\r\n${header.replace(/\n/g, '\r\n')}\r\n\r\n> Your quote Q-002 is ready.\r\n`), 'APPROVE, looks good', header);
+  }
+  // A line ending in "wrote:" that is not an attribution is his; nothing is cut across a blank line.
+  assert.equal(cleanReplyBody('On the Visa\n300\nthe note he wrote:'), 'On the Visa\n300\nthe note he wrote:');
+  assert.equal(cleanReplyBody(`On Fri, Dec 4 at 1:35 AM I paid it\n\nDarla <darla@legacyai.space>\nwrote:`), `On Fri, Dec 4 at 1:35 AM I paid it\n\nDarla <darla@legacyai.space>\nwrote:`);
+  // The same on the real intake route: a Books answer and an ordinary instruction are both read.
+  const { email, entries } = await world(t);
+  const asked = await email('expense 300 Lowe\'s 2 doors at $150 each', { subject: 'doors' });
+  const answered = await email(`On the company card, 300\n\n${one}\n> ${asked.mail[0].body.split('\n').join('\n> ')}`, { subject: `Re: ${asked.mail[0].subject}` });
+  assert.match(answered.mail[0].subject, /Recorded: 1 expense, \$300\.00$/);
+  assert.deepEqual((await entries()).map(e => e.amount_cents), [30000]);
+  const told = await email(`On my way to the Smith job, tell Priya Raman I will be there at 3\n\n${one}\n> earlier`, { subject: 'Smith' });
+  assert.doesNotMatch(told.mail.map(m => m.subject).join('\n'), /empty email/);
+});
+
+test('a day in his answer is not read as an amount', async t => {
+  const { email, entries } = await world(t);
+  for (const [reply, cents] of [['It was 80, paid Dec 3', 8000], ['80, paid on 12/3', 8000]]) {
+    const asked = await email('expense 80 lunch for the crew, tip was $12', { subject: 'lunch' });
+    const answered = await email(reply, { subject: `Re: ${asked.mail[0].subject}` });
+    assert.match(answered.mail[0].subject, /Recorded: 1 expense, \$80\.00$/, reply);
+    assert.doesNotMatch(answered.mail[0].body, /did not name|more than one/, reply);
+    assert.equal((await entries()).at(-1).amount_cents, cents, reply);
+  }
+});
+
 test('a second answer to the same question records nothing new and names the entry', async t => {
   const { email, entries, books } = await world(t);
   const asked = await email('expense 500 deposit to Miller Concrete on the $2,400 driveway pour', { subject: 'deposit' });
