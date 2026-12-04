@@ -897,3 +897,9 @@ test('a question, condition or "no" beside stated terms holds, and so does a sen
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
   assert.equal(sendRequested('Invoice Jane Doe $500 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true);
 });
+
+// Stage 2 review 6183824896 note: "Get a quote for Mac" is a request, not an app footer.
+test('"Get a quote for Mac" under a yes is not a footer', () => {
+  assert.equal(isApproval('Yes\nGet a quote for Mac'), false);
+  assert.equal(isApproval('Yes\nGet Outlook for iOS'), true);
+});
