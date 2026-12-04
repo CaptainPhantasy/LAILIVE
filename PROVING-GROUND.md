@@ -114,6 +114,15 @@ produced. The secret itself is never returned.
 
 ## Tests
 
-`test/proving-ground.test.js` (routing, headers, the outside-world stub) and
-`test/proving-ground-run.test.js` (one full boot: seed, sign in, read the captured
-quote and its PDF, run a scheduled job) run with `npm test`.
+`test/proving-ground.test.js` (routing, headers, the outside-world stub) runs with the
+main suite, in `npm test` and in the Vercel build (`npm run test:build`).
+
+`test/proving-ground/run.test.js` (one full boot: seed, sign in, read the captured
+quote and its PDF, run a scheduled job) runs on its own after the main suite in
+`npm test`, or alone with `npm run test:proving-ground`. The Vercel build does not run
+it: the proving ground is never deployed, and a whole-application boot with a listening
+server should not be able to hold up a production deploy.
+
+The server answers every request with `Connection: close` (changed 2026-12-03). Before
+that, a caller kept waiting more than five seconds between two requests could get
+`read ECONNRESET` on the second one.

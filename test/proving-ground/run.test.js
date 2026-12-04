@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { start } from '../scripts/proving-ground/server.mjs';
+import { start } from '../../scripts/proving-ground/server.mjs';
 
 // One real boot: the whole application behind the proving ground's router, the
 // in-memory database and the captured mail, exercised over HTTP like a browser.
@@ -16,6 +16,15 @@ test('the proving ground boots, seeds, signs the test owner in and captures cust
     assert.equal(page.status, 200);
     assert.match(await page.text(), /PROVING GROUND · TEST DATA/);
     assert.equal((await get('/owner/')).headers.get('x-robots-tag'), 'noindex, nofollow');
+    // Every answer closes its connection. The server would otherwise drop an unused
+    // connection after five seconds, and a caller that had been kept waiting longer than
+    // that (a busy machine, a long in-process step) sent its next request down the dropped
+    // connection and got "read ECONNRESET". Held here for longer than that window.
+    assert.equal(page.headers.get('connection'), 'close');
+    assert.equal((await get('/api/owner/inquiries')).headers.get('connection'), 'close');
+    assert.equal((await get('/__proving/mail')).headers.get('connection'), 'close');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6500);
+    assert.equal((await get('/api/owner/inquiries')).status, 401, 'the request after a long hold is answered, not reset');
     assert.equal((await get('/owner/app.js')).status, 200);
     assert.equal((await get('/design.css')).status, 404, 'left out of the deployment by build-vercel.mjs');
     assert.equal((await get('/api/owner/inquiries')).status, 401);

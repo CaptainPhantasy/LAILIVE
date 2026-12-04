@@ -201,6 +201,10 @@ export async function start({ port = 4390, log = console.log, seed = true } = {}
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).pipe(res);
   }
+  // One connection per request. Node's server drops an unused kept-alive connection after
+  // five seconds; a caller on the same busy machine (a test, a lane's script) that reused
+  // it just then got "read ECONNRESET". On loopback a fresh connection costs nothing.
+  server.on('request', (req, res) => res.setHeader('Connection', 'close'));
   server.on('request', (req, res) => respond(req, res).catch(error => { log(`[proving ground error] ${req.method} ${req.url}: ${error?.stack || error}`); if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Proving ground error. See the server terminal.'); }));
 
   const { pglite } = await import(shim);
