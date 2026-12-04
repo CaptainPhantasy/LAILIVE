@@ -839,3 +839,10 @@ test('"Good, send it", phone footers and a send request written in one sentence 
   for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test, right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test is that right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test as discussed', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test with the usual note', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test today', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test on my go', 'Send an invoice to jane@example.test for $600 for website setup.'])
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
 });
+
+// Readiness at 269c6f0: any "Get <app> for <platform>" footer is a sign-off.
+test('a "Get <app> for <platform>" footer under an approval still approves', () => {
+  for (const yes of ['Approve\nGet Outlook for Android', 'Yes\nGet Yahoo Mail for iPhone', 'Approve\nGet BlueMail for Android<https://bluemail.me>'])
+    assert.equal(isApproval(yes), true, yes);
+  assert.equal(isApproval('Approve\nGet the total fixed for iOS users first'), false);
+});
