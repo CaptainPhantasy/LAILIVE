@@ -816,3 +816,12 @@ test('a question about the amount or customer, or with no full stop before it, h
   for (const yes of ['Right, send it', 'Yes, correct. Send it.', 'Correct, send it', 'Send it right now', 'Ok right send it'])
     assert.equal(isApproval(yes), true, yes);
 });
+
+// Readiness final rule at 1b554eb: from the send verb to the end of its sentence, only a plain send.
+test('the send itself must be exactly a plain send instruction; anything else in it holds', () => {
+  const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test now please.', 'Invoice Jane Doe $500 for website setup. Email the invoice to Jane Doe at jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send this invoice to jane@example.test, thanks.', 'Invoice Jane Doe $500 for website setup. Her email is jane@example.test. Send it over to her.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test, right', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test as discussed', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test with the usual note', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test today', 'Invoice Jane Doe $500 for website setup. Send it right to jane@example.test if ok', 'Invoice Jane Doe $500 for website setup. Send her it to jane@example.test'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+});
