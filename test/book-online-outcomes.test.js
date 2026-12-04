@@ -259,7 +259,8 @@ test('the chat and the phone never correct in place: the same key and time with 
   assert.equal(first.booked, true);
   const second = await booking.reserve({ slotStart: slots[0].start, name: 'Tom Miller', email: 'tom@example.com', approved: true, requestId }, { company: 'Fixture Plumbing', need: 'Kitchen drain', schedule: { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 } });
   assert.equal(second.booked, false);
-  assert.equal(second.detailsChanged, true);
+  assert.equal(second.conflict, true, 'another person on the same hour is a taken time, not a correction');
+  assert.equal(second.detailsChanged, undefined);
   assert.equal(provider.patches.length, 0);
   const [event] = provider.events.values();
   assert.deepEqual(event.attendees.map(person => person.email), ['dana@example.com']);
