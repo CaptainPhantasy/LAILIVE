@@ -542,3 +542,43 @@ test('a further change after a correction whose answer and read-back were lost i
   assert.match(event.description, /Callback: \(812\) 555-0199/);
   assert.equal((await read(await check(requestId))).booked, true);
 }));
+
+// Round 6183896830 (on bfe798c)
+test('after a correction left unconfirmed, putting the first details back is checked against the event and applied', async () => setup(async ({ slots, post, check, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' });
+  later(SETTLED);
+  await check(requestId);
+  provider.state.blind = false;
+  const patch = provider.patch;
+  provider.patch = async (id, changes) => { await patch(id, changes); provider.state.blind = true; throw new Error('timeout after PATCH'); };
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start, email: 'dana.miller@work.example' }))).held, true);
+  provider.state.blind = false; provider.patch = patch;
+  later(120000);
+  const back = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+  assert.equal(back.booked, true);
+  const [event] = provider.events.values();
+  assert.deepEqual(event.attendees.map(person => person.email), ['dana@example.com'], 'the event is put back to the address she confirmed');
+  later(70000);
+  assert.equal((await read(await check(requestId))).booked, true);
+  assert.ok(bookings(sent).every(message => /dana@example\.com/.test(message.body)));
+}));
+
+test("the page's check does not say booked for the first details while the event holds an unconfirmed correction", async () => setup(async ({ slots, post, check, later, provider, pg }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' });
+  later(SETTLED);
+  await check(requestId);
+  provider.state.blind = false;
+  const patch = provider.patch;
+  provider.patch = async (id, changes) => { await patch(id, changes); provider.state.blind = true; throw new Error('timeout after PATCH'); };
+  await post({ requestId, slotStart: slots[0].start, email: 'dana.miller@work.example' });
+  provider.state.blind = false; provider.patch = patch;
+  // The page's record goes back to the first details without a press reaching the engine.
+  await pg.query("UPDATE legacy_book_requests SET email = 'dana@example.com'");
+  later(120000);
+  const asked = await read(await check(requestId));
+  assert.notEqual(asked.booked, true, 'the event holds dana.miller@work.example');
+}));
