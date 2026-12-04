@@ -122,6 +122,11 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     assert.match(sent.at(-1).body, /already emailed to pat@rivera\.test\. Nothing was changed or sent again\./);
     assert.doesNotMatch(sent.at(-1).body, /did not send/);
     assert.equal(sent.filter(m => m.to === 'pat@rivera.test').length, customerMails);
+    // A second APPROVE after it went out is told it was already sent, and sends nothing.
+    messages.push({ uid: 15, from: { address: OWNER }, subject: `Re: ${notices[0].subject}`, messageId: '<a7@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE' });
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['already-sent']);
+    assert.match(sent.at(-1).body, /already emailed to pat@rivera\.test\. Nothing was sent again\./);
+    assert.equal(sent.filter(m => m.to === 'pat@rivera.test').length, customerMails);
   } finally { await pg.close(); }
 });
 
@@ -748,4 +753,17 @@ test('"Do it over" or "Send the correct invoice" is not an approval, and "on my 
   for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test on my go.', 'Invoice Jane Doe $500 for website setup. Is it right to send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Its fine to send it to jane@example.test'])
     assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
   assert.equal(sendRequested('Invoice Jane Doe $500 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true);
+});
+
+// Readiness re-run at cbc8808: an approval is whole approval phrases plus courtesy only; a direct send is a plain instruction to send now.
+test('an approval is made of whole approval phrases, and a direct send must be a plain instruction to send now', () => {
+  for (const no of ['yes\nis it all correct', 'Do this over', 'Redo it', 'Send it to the right customer', 'Approve the new one', 'Yes go', 'ok go', 'Send it once', 'Approve, my word'])
+    assert.equal(isApproval(no), false, no);
+  for (const yes of ['Hi Darla, approved, thanks', 'Yes please send it to the customer', 'Go ahead and send it', 'OK send it now', 'Approve it'])
+    assert.equal(isApproval(yes), true, yes);
+  const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const no of ['Invoice Jane Doe $500 for website setup. I might send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Can you send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Maybe later send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test, go.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test when I say go.'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  for (const yes of ['Invoice Jane Doe $500 for website setup. Please send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Go ahead and send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup and email it to jane@example.test.', 'Hi Darla, invoice Jane Doe $500 for website setup. Send it to jane@example.test.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
 });
