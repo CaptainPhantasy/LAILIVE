@@ -44,6 +44,12 @@ const webhookRequest = (body, signature = sign(body)) => new Request('https://le
 async function approvedInvoice({ stripe, envOverride = {} } = {}) {
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   const handlers = createOwnerDocumentHandler({ getDb: () => db, env: { ...env, ...envOverride }, mail: async value => sent.push(value), stripeFetch: stripe.fetcher });
+  // Another company's deployment has its own record: it never borrows Legacy
+  // AI's owner phone or inboxes.
+  if (envOverride.TENANT_SLUG) {
+    await pg.query(`CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL, status text, updated_at timestamptz DEFAULT now(), platform jsonb)`);
+    await pg.query(`INSERT INTO legacy_tenants(slug,config,status,platform) VALUES ($1,'{}'::jsonb,'ready',$2::jsonb)`, [envOverride.TENANT_SLUG, JSON.stringify({ company: { name: 'Acme Cabinets', domain: 'acme.example', brandColor: '#123456' }, owner: { signInEmail: 'owner@acme.example', notificationEmails: ['owner@acme.example'], mobile: '+18123405761' } })]);
+  }
   const verified = await (await handlers.owner(req({ call: { call_id: 'call-pay', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
   const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
   const draft = { call_id: 'call-pay', arguments: { kind: 'invoice', title: 'Cabinet invoice', content: 'Work completed as discussed.', recipient: 'customer@example.test', items: [{ description: 'Cabinet install labor', qty: 4, unit_price: 85 }] } };

@@ -140,3 +140,36 @@ test('the owner can approve exactly one second ask, and an answered request gets
     assert.equal(sent.filter(message => message.to === 'answered@example.com').length, before);
   } finally { await pg.close(); }
 });
+
+test('stage 2 review: a client deployment with no record never mails Legacy AI, and makes no draft', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const handler = createReviewRequestHandler({ getDb: () => db, mail: async message => { sent.push(message); return true; }, env: { ...env, TENANT_SLUG: 'fixture-plumbing' } });
+  try {
+    const response = await handler(create({ customer_name: 'Test Customer', customer_email: 'customer@example.com', job_id: 'J-410' }));
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /No owner email address is set up/);
+    assert.equal(sent.length, 0);
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_review_requests')).rows[0].n, 0);
+  } finally { await pg.close(); }
+});
+
+test('stage 2 review: a draft whose approval email failed gets that email on the retry, once', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = []; let down = true;
+  const handler = createReviewRequestHandler({ getDb: () => db, mail: async message => { if (down) throw new Error('mail down'); sent.push(message); return true; }, env });
+  try {
+    const body = { customer_name: 'Test Customer', customer_email: 'customer@example.com', job_id: 'J-410' };
+    const first = await handler(create(body));
+    assert.equal(first.status, 503);
+    assert.equal(sent.length, 0);
+    down = false;
+    const retry = await (await handler(create(body))).json();
+    assert.equal(retry.existing, true);
+    assert.equal(retry.noticeResent, true);
+    assert.equal(sent.length, OWNER_ADDRESSES.length);
+    assert.ok(linkFrom(sent[0].body));
+    const third = await (await handler(create(body))).json();
+    assert.equal(third.noticeResent, undefined);
+    assert.equal(sent.length, OWNER_ADDRESSES.length);
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_review_requests')).rows[0].n, 1);
+  } finally { await pg.close(); }
+});
