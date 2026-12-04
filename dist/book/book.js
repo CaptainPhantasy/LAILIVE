@@ -19,12 +19,18 @@
   // The confirm step books exactly what its summary shows; any change of time
   // takes the visitor back to the form so the summary is never stale.
   const dropReview = () => { if (!state.review) return; state.review = null; $('confirm').hidden = true; $('form').hidden = false; };
+  // On a phone the details rise as a sheet over the bottom of the page; the
+  // chat launcher steps aside so it never covers Review or Confirm.
+  const phone = window.matchMedia('(max-width: 599px)');
+  const tuckChat = () => window.LegacyCloser?.tuck?.(phone.matches && Boolean(state.slot));
+  phone.addEventListener?.('change', tuckChat);
   const setChosen = () => {
     const chosen = $('chosen');
     chosen.textContent = state.slot ? state.slot.label : 'Choose a day and a time.';
     chosen.classList.toggle('set', Boolean(state.slot));
     $('review').disabled = !state.slot;
     document.body.classList.toggle('picked', Boolean(state.slot));
+    tuckChat();
   };
 
   const renderSlots = () => {

@@ -21,6 +21,9 @@
     transition: opacity 240ms cubic-bezier(.2,.8,.2,1), transform 240ms cubic-bezier(.2,.8,.2,1), visibility 0s linear 240ms; }
   .wrap.open .panel { opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0s; }
   .wrap.open .launch { opacity: 0; pointer-events: none; transform: scale(.9); }
+  /* Tucked: the page has its own controls in this corner (a booking sheet). */
+  .wrap.tucked:not(.open) { pointer-events: none; }
+  .wrap.tucked:not(.open) .launch { opacity: 0; pointer-events: none; visibility: hidden; transform: translateY(16px); transition: opacity 200ms ease, transform 200ms ease, visibility 0s 200ms; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 14px 20px; background: var(--brand); color: #fff; }
   header h2 { margin: 0; font: 600 16px/1.25 inherit; font-family: inherit; }
   header p { margin: 2px 0 0; font-size: 13px; opacity: .85; }

@@ -2,7 +2,8 @@
    <script src="https://<your deployment>/closer/widget.js" data-name="Your Company" defer></script>
    Optional: data-color="#1f4d3a" (your brand color), data-greeting="How can we help?",
    data-side="left" (launcher in the bottom-left corner). A page can open it with
-   window.LegacyCloser.open().
+   window.LegacyCloser.open(), and tuck the launcher away while something of its
+   own sits in that corner with window.LegacyCloser.tuck(true).
    It answers from the company's own facts and books onto the company's real calendar. */
 (() => {
   'use strict';
@@ -84,7 +85,7 @@
     if (open) { setTimeout(() => input.focus(), 60); log.scrollTop = log.scrollHeight; } else launch.focus();
   };
   launch.addEventListener('click', () => setOpen(true));
-  window.LegacyCloser = { open: () => setOpen(true) };
+  window.LegacyCloser = { open: () => setOpen(true), tuck: on => wrap.classList.toggle('tucked', Boolean(on)) };
   $('.close').addEventListener('click', () => setOpen(false));
   root.addEventListener('keydown', event => { if (event.key === 'Escape' && state.open) setOpen(false); });
 
