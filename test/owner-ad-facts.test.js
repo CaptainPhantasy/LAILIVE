@@ -55,7 +55,7 @@ test('what is unclear is asked about, and what is not about ads is left alone', 
   assert.match(asks('555-0199 is the google ads number'), /area code, ten digits/);
   assert.match(asks('spent 250 on chamber dues this month'), /did not recognise "Chamber Dues" as an ad\. If it is one, send: ad spend 250 on chamber dues this month/);
   // Not for this reader: these go on to Darla's usual reading untouched.
-  for (const text of ['invoice Tom Becker at Becker Roofing, gutter page 400, his email tom@example.org', 'What did I spend on ads last month?', 'make it 450 not 400', 'the gutter job was 400 this month', 'spent 3 hours on the Becker job this month', 'google ads was 300', 'call me at 812-555-0199', 'my number is 812-555-0199', '812-555-0199 is the number', 'write a letter to Carol thanking her for 5 years', 'spent 300 on google ads in november\nand send Tom his invoice']) assert.equal(facts(text), null, text);
+  for (const text of ['invoice Tom Becker at Becker Roofing, gutter page 400, his email tom@example.org', 'What did I spend on ads last month?', 'make it 450 not 400', 'the gutter job was 400 this month', 'spent 3 hours on the Becker job this month', 'google ads was 300', 'call me at 812-555-0199', 'my number is 812-555-0199', '812-555-0199 is the number', 'write a letter to Carol thanking her for 5 years']) assert.equal(facts(text), null, text);
   // A source the system already knows counts as an ad even without an ad word.
   assert.equal(readAdFacts('chamber dues were 250 this month', { ...DEC, knownSources: ['Chamber Dues'] }).facts[0].source, 'Chamber Dues');
 });
@@ -278,4 +278,52 @@ test('a paid invoice follows the job it is registered to before it follows the c
   const by = Object.fromEntries((await moneyBySource(db, { start: new Date(Date.now() - 30 * 86400000), end: new Date(Date.now() + 3600000) })).sources.map(row => [row.source, row]));
   assert.deepEqual({ jobs: by['Mailer (print)'].jobs, paid: by['Mailer (print)'].paidCents }, { jobs: 1, paid: 45000 }, 'the job and its $450 are on the same line');
   assert.equal(by['Google Ads'].paidCents, 10000);
+});
+
+// PR 77 final review: the ordinary shape of an email, and the ordinary ways of saying money was spent.
+test('a greeting or sign-off on its own line is skipped, and one unreadable line does not stop the clear ones', async t => {
+  const one = [{ kind: 'spend', source: 'Google Ads', month: '2026-10', amountCents: 15000 }];
+  for (const text of ['Hi Darla,\nspent 150 on google ads in october\nThanks', 'Darla,\nspent 150 on google ads in october\n- Doug', 'Good morning Darla!\n\nspent 150 on google ads in october\n\nThanks again,\nDouglas', 'Hello,\nHi Darla, spent 150 on google ads in october']) assert.deepEqual(facts(text), { facts: one, questions: [], unread: [] }, text);
+  assert.equal(facts('Hi Darla,\nThanks'), null, 'a greeting alone is not an ad email');
+  // One line that cannot be read is said back, and the clear line is still recorded.
+  assert.deepEqual(facts('Hi Darla,\nspent 150 on google ads in october\nhope the weekend was good'), { facts: one, questions: [], unread: ['hope the weekend was good'] });
+  assert.deepEqual(facts('spent 300 on google ads in november\nand send Tom his invoice').unread, ['and send Tom his invoice']);
+  // An email that is mostly something else still goes to the usual reading.
+  assert.equal(facts('Hi Darla,\nplease write a letter to Tom\nspent 150 on google ads in october\nand tell him thanks'), null);
+  const { pg, read, email } = await world(t);
+  const greeted = await email('Hi Darla,\nspent 150 on google ads in october\nThanks');
+  assert.equal(greeted.outcome, 'ad-facts');
+  assert.match(greeted.mail[0].body, /^Recorded: \$150\.00 spent on Google Ads in October 2026\./);
+  const mixed = await email('Hi Darla,\nyard signs cost me 80 in november\nand send Tom his invoice\nThanks');
+  assert.equal(mixed.outcome, 'ad-facts');
+  assert.match(mixed.mail[0].body, /^Recorded: \$80\.00 spent on Yard Signs in November 2026\./);
+  assert.match(mixed.mail[0].body, /Not read: "and send Tom his invoice"\. I did not act on that line\. If it is a separate request, send it in its own email\./);
+  assert.equal(read.length, 0, 'neither email went to the usual reading');
+  assert.deepEqual((await pg.query('SELECT source, month, amount_cents FROM legacy_ad_spend ORDER BY month')).rows, [{ source: 'Google Ads', month: '2026-10', amount_cents: 15000 }, { source: 'Yard Signs', month: '2026-11', amount_cents: 8000 }]);
+});
+
+test('the ordinary ways a person says money was spent are all read', async t => {
+  const spend = (text, source, month, cents) => assert.deepEqual(facts(text)?.facts, [{ kind: 'spend', source, month, amountCents: cents }], text);
+  spend('Google ads cost me $450 in November', 'Google Ads', '2026-11', 45000);
+  spend('google ads cost us 450 in november', 'Google Ads', '2026-11', 45000);
+  spend('yard signs ran me 80 last month', 'Yard Signs', '2026-11', 8000);
+  spend('google ads ran 300 in november', 'Google Ads', '2026-11', 30000);
+  spend('google ads set me back 300 in november', 'Google Ads', '2026-11', 30000);
+  spend('the facebook budget was 120 this month', 'Facebook or Instagram ads', '2026-12', 12000);
+  spend('google ads budget was $300 for november', 'Google Ads', '2026-11', 30000);
+  spend('I paid 80 for yard signs in november', 'Yard Signs', '2026-11', 8000);
+  spend('paid google 300 in november', 'Google Ads', '2026-11', 30000);
+  spend('we put 200 into the mailer in october', 'Mailer', '2026-10', 20000);
+  spend('put $200 toward facebook ads last month', 'Facebook or Instagram ads', '2026-11', 20000);
+  spend("I've spent 300 on google ads this month", 'Google Ads', '2026-12', 30000);
+  spend('we have spent 300 on google ads this month', 'Google Ads', '2026-12', 30000);
+  spend('dropped 60 on flyers last month', 'Flyers', '2026-11', 6000);
+  spend('$300 went to google ads in november', 'Google Ads', '2026-11', 30000);
+  // The same words about something that is not an ad are still left alone.
+  for (const text of ['paid Tom 300 last month', 'the gutter job cost me 400 this month', 'the truck set me back 900 in november', '300 went to the Becker job in november']) assert.equal(facts(text), null, text);
+  const { pg, email } = await world(t);
+  const told = await email('Google ads cost me $450 in November');
+  assert.equal(told.outcome, 'ad-facts');
+  assert.match(told.mail[0].body, /^Recorded: \$450\.00 spent on Google Ads in November 2026\./);
+  assert.deepEqual((await pg.query('SELECT source, month, amount_cents FROM legacy_ad_spend')).rows, [{ source: 'Google Ads', month: '2026-11', amount_cents: 45000 }]);
 });
