@@ -68,7 +68,7 @@ test('the visitor reads the page\'s own words, never the engine\'s agent instruc
     await provision(pg);
     const { slots, post } = await bookingPage(pg, calendar({ failWrites: true }), sent);
     const unsure = await (await post({ requestId: randomUUID(), slotStart: slots[0].start })).json();
-    assert.equal(unsure.error, 'We could not confirm that booking. Please try again, or call us at (812) 555-0100.');
+    assert.equal(unsure.error, 'We could not confirm that booking. Please press Confirm booking again, or call us at (812) 555-0100.');
     const past = await post({ requestId: randomUUID(), slotStart: '2026-12-01T15:00:00.000Z' });
     assert.equal(past.status, 409);
     assert.equal((await past.json()).error, 'That time is no longer available. Choose another one.');

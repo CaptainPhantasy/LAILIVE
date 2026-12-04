@@ -36,6 +36,7 @@
 
     <section class="times" aria-labelledby="times-title">
       <div class="section-head"><h2 id="times-title">Time</h2><p class="zone">Indiana time</p></div>
+      <p class="error times-error" id="times-error" role="alert" hidden></p>
       <div class="slot-grid" id="slots" role="listbox" aria-label="Open times"></div>
       <p class="empty" id="empty" hidden></p>
       <button type="button" class="ghost message" id="message" hidden>Leave a message</button>
@@ -56,6 +57,7 @@
         <div class="confirm" id="confirm" hidden>
           <p class="confirm-lead">Please check this before we book it.</p>
           <dl id="summary"></dl>
+          <p class="error" id="confirm-error" role="alert" hidden></p>
           <div class="row">
             <button type="button" class="ghost wide" id="back">Change</button>
             <button type="button" class="primary wide" id="book">Confirm booking</button>

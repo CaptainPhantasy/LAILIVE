@@ -18,7 +18,8 @@
   const showError = text => { const el = $('error'); el.textContent = text || ''; el.hidden = !text; };
   // The confirm step books exactly what its summary shows; any change of time
   // takes the visitor back to the form so the summary is never stale.
-  const dropReview = () => { if (!state.review) return; state.review = null; $('confirm').hidden = true; $('form').hidden = false; };
+  const confirmError = text => { const el = $('confirm-error'); el.textContent = text || ''; el.hidden = !text; };
+  const dropReview = () => { if (!state.review) return; state.review = null; confirmError(''); $('confirm').hidden = true; $('form').hidden = false; };
   // On a phone the details rise as a sheet over the bottom of the page; the
   // chat launcher steps aside so it never covers Review or Confirm.
   const phone = window.matchMedia('(max-width: 599px)');
@@ -47,7 +48,7 @@
       button.style.animationDelay = `${Math.min(index, 8) * 20}ms`;
       button.textContent = timeOf(slot.start);
       button.setAttribute('aria-selected', String(state.slot?.start === slot.start));
-      button.addEventListener('click', () => { dropReview(); state.slot = slot; state.requestId = uuid(); renderSlots(); setChosen(); showError(''); });
+      button.addEventListener('click', () => { dropReview(); state.slot = slot; state.requestId = uuid(); $('times-error').hidden = true; renderSlots(); setChosen(); showError(''); });
       grid.appendChild(button);
     });
   };
@@ -125,6 +126,7 @@
       const dd = document.createElement('dd'); dd.textContent = value;
       summary.append(dt, dd);
     }
+    confirmError('');
     $('form').hidden = true; $('confirm').hidden = false; $('book').focus();
   });
   $('change').addEventListener('click', () => { state.slot = null; state.review = null; $('confirm').hidden = true; $('form').hidden = false; renderSlots(); setChosen(); showError(''); });
@@ -141,7 +143,10 @@
       status = response.status; body = await response.json().catch(() => ({}));
     } catch { body = {}; }
     button.disabled = false; button.textContent = 'Confirm booking';
-    state.review = null;
+    // A try that may have reached the calendar is retried with exactly the
+    // same details: the summary stays up and Confirm sends it again.
+    if (body.retrySame && state.review === review) { confirmError(body.error); $('book').focus(); return; }
+    state.review = null; confirmError('');
     if (body.booked) {
       $('confirm').hidden = true; $('done').hidden = false; $('change').hidden = true;
       $('done-text').textContent = `${body.label}.${body.invitationRequested ? ' We asked our calendar to send an invitation to your email.' : ''}`;
@@ -149,7 +154,11 @@
     }
     $('confirm').hidden = true; $('form').hidden = false;
     showError(body.error || 'That time could not be booked. Please choose another time.');
-    if (status === 409) load();
+    // A real conflict reloads the times; a booking held for the owner to
+    // check does not invite another one.
+    // On a phone the details sheet closes with the reload, so the reason is
+    // shown above the times too.
+    if (status === 409 && !body.held) { const note = $('times-error'); note.textContent = body.error || ''; note.hidden = !body.error; load(); }
   });
 
   $('again').addEventListener('click', () => { $('done').hidden = true; $('form').hidden = false; $('change').hidden = false; $('form').reset(); state.requestId = uuid(); load(); });
