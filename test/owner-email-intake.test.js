@@ -903,3 +903,21 @@ test('"Get a quote for Mac" under a yes is not a footer', () => {
   assert.equal(isApproval('Yes\nGet a quote for Mac'), false);
   assert.equal(isApproval('Yes\nGet Outlook for iOS'), true);
 });
+
+// Stage 2 review at 6a24838: "to <name>" outside the send, another kind's word inside his own line, and approve + the draft's kind.
+test('"Invoice to Jane Doe" is one person, "sewer inspection report" is one invoice, and "Approve the invoice" approves', () => {
+  const facts = { kind: 'invoice', title: 'Website setup', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
+  for (const yes of ['Invoice to Jane Doe: $500 for website setup. Send it to jane@example.test.', 'Invoice to Jane Doe for $500, website setup. Send it to jane@example.test.', 'Bill to Jane Doe, $500 for website setup. Email it to jane@example.test.', 'New invoice to Jane Doe, $500 for website setup. Send it to jane@example.test.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', facts), true, yes);
+  const report = { kind: 'invoice', title: 'Sewer inspection report', fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Sewer inspection report', qty: 1, unit_price: 500 }] };
+  for (const yes of ['Invoice Jane Doe $500 for the sewer inspection report. Send it to jane@example.test.', 'Invoice Jane Doe $500 for the sewer inspection report. Her email is jane@example.test. Send it to her.'])
+    assert.equal(sendRequested(yes, 'jane@example.test', report), true, yes);
+  assert.equal(sendRequested('Invoice Jane Doe $500 for website setup per estimate. Send it to jane@example.test.', 'jane@example.test', { ...facts, items: [{ description: 'Website setup per estimate', qty: 1, unit_price: 500 }] }), true);
+  assert.equal(sendRequested('Quote Jane Doe $500 for sewer inspection and report. Send it to jane@example.test.', 'jane@example.test', { ...facts, kind: 'quote', items: [{ description: 'Sewer inspection and report', qty: 1, unit_price: 500 }] }), true);
+  for (const no of ['Invoice Jane Doe $500 for the sewer inspection report. Send it to jane@example.test and the report to him.', 'Invoice to Jane Doe $500 for website setup. Send it to her. Send it to jane@example.test.'])
+    assert.equal(sendRequested(no, 'jane@example.test', report), false, no);
+  for (const yes of ['Approve the invoice', 'Approve this invoice', 'Approve invoice', 'Approve the document', 'Yes, approve the invoice', 'Invoice approved', 'Send out the invoice'])
+    assert.equal(isApproval(yes, 'invoice'), true, yes);
+  assert.equal(isApproval('Approve the quote', 'quote'), true);
+  assert.equal(isApproval('Approve the quote', 'invoice'), false);
+});
