@@ -351,6 +351,16 @@ test('a send request sends only when everything but the facts is the send itself
   assert.equal(sendRequested('Invoice Jane Doe at Doe LLC for the receptionist setup, $640. Send this invoice to jane@doe.test.\n\nThanks\nDouglas Talley\nLegacy AI', 'jane@doe.test', { fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } }, items: [{ description: 'Receptionist setup' }] }), true, 'his signature is not part of the instruction');
 });
 
+// Final review of PR 56: numeric times and dates hold; only his exact mailboxes count as a signature line.
+test('a numeric time or date holds a send, and a company-domain address under Yes is not a signature', () => {
+  const facts = { fields: { client: { name: 'Jane' } }, items: [{ description: 'Website setup' }] };
+  for (const no of ['Invoice Jane $500 for website setup. Send it to jane@example.test at 14:30.', 'Invoice Jane $500 for website setup. Send it to jane@example.test on 12/15.', 'Invoice Jane $500 for website setup. Send it to jane@example.test on 2026-12-15.', 'Invoice Jane $500 for website setup. Send it to jane@example.test on the 3rd.', 'Invoice Jane $500 for website setup. Send it to jane@example.test in March.'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  assert.equal(sendRequested('Invoice Jane $512.50 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true, 'a price with cents is not a date');
+  assert.equal(isApproval('Yes\nbilling@legacyai.space'), false);
+  assert.equal(isApproval('Yes\ndouglas@legacyai.space\nlegacyai.space'), true);
+});
+
 // Readiness review of PR 56 (PR56-2): everyday approvals and signatures he actually writes.
 test('everyday approvals count, with a one-line signature or a lowercase first name', () => {
   for (const yes of ['go for it', 'yes send it today', 'sounds good, send it over', 'Approved\nDouglas Talley | Legacy AI | 812-412-3454', 'yes\ndoug'])
@@ -515,6 +525,47 @@ test('the same email read again with different wording keeps its first draft and
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1);
     assert.equal(sent.filter(m => m.subject.startsWith('Draft for approval')).length, 1, 'still one review email');
     assert.ok(!sent.some(m => m.to === 'kit@ames.test'));
+  } finally { await pg.close(); }
+});
+
+// Final review of PR 56: two deliveries of one email running side by side make one document.
+test('two deliveries of the same email handled at the same time make one document and one customer email', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const real = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  // Hold both deliveries at the point where a draft is saved, the way a slow
+  // run would, so each has already looked for an earlier document.
+  let saves = 0, release;
+  const both = new Promise(resolve => { release = resolve; });
+  const documents = { ...real, saveDraft: async (...args) => { saves += 1; if (saves === 2) release(); if (saves <= 2) await Promise.race([both, new Promise(resolve => setTimeout(resolve, 500))]); return real.saveDraft(...args); } };
+  const base = { from: { address: OWNER }, subject: 'Invoice for Jane Doe', messageId: '<same@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe at Doe LLC for website setup, $500. Send this invoice to jane@doe.test.' };
+  const box = mailbox([{ ...base, uid: 71 }, { ...base, uid: 72 }]);
+  let calls = 0;
+  const extract = async () => { calls += 1; return { kind: 'invoice', title: calls % 2 ? 'Website setup' : 'Website setup for Doe LLC', content: 'Website setup.', recipient: 'jane@doe.test', items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } }; };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract, log: () => {} });
+  try {
+    await Promise.all([intake(hook()), intake(hook())]);
+    assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1, 'the customer got one email');
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1, 'one document');
+  } finally { await pg.close(); }
+});
+
+// Final review of PR 56: a missing detail found on the first reading is still shown when its review email is recovered.
+test('a recovered review email still carries the missing details found the first time', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  let failReview = true;
+  const mail = async value => { if (failReview && value.subject.startsWith('Draft for approval')) { failReview = false; throw new Error('mail down'); } sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const box = mailbox([{ uid: 81, from: { address: OWNER }, subject: 'Invoice', messageId: '<g1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe at Doe LLC for website setup, $500, less the deposit.' }]);
+  const reading = { kind: 'invoice', title: 'Website setup', content: 'Website setup.', recipient: 'jane@doe.test', missing: ['the deposit amount'], items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  try {
+    await intake(hook());
+    await pg.query("UPDATE legacy_owner_email_receipts SET outcome='retry', claimed_at=now() - interval '1 hour'");
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal(sent.filter(m => m.subject.startsWith('Draft for approval')).length, 1);
+    const check = sent.find(m => m.subject.startsWith('Check your draft'));
+    assert.ok(check && /the deposit amount/.test(check.body), 'he is told what is missing before he approves');
   } finally { await pg.close(); }
 });
 
