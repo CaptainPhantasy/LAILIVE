@@ -1420,7 +1420,7 @@
   "type": "reply",
   "kind": "invoice",
   "text": "Send the invoice to her\nOn Thu, Dec 3, 2026 at 5:45 PM Darla <darla@legacyai.space> wrote:\n> Your invoice was saved.\n> Reply APPROVE to email it",
-  "approve": true
+  "approve": false
  },
  {
   "id": "RV6",
@@ -2690,7 +2690,7 @@
   "type": "reply",
   "kind": "invoice",
   "text": "Ok to send it to her\nOn Thu, Dec 3, 2026 at 5:45 PM Darla <darla@legacyai.space> wrote:\n> Your draft was saved.\n> Reply APPROVE to email it",
-  "approve": true
+  "approve": false
  },
  {
   "id": "VS1",
@@ -3845,5 +3845,324 @@
   "kind": "invoice",
   "text": "Yes\nFrom: Doug\nSubject: use 450 not 500",
   "approve": false
+ },
+ {
+  "id": "SJ1",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1] - change the total to 450 first",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Yes",
+  "approve": false
+ },
+ {
+  "id": "SJ1c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Yes",
+  "approve": true
+ },
+ {
+  "id": "SJ2",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "HOLD until Friday Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": false
+ },
+ {
+  "id": "SJ2c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": true
+ },
+ {
+  "id": "SJ3",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup at 450 [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": false
+ },
+ {
+  "id": "SJ3c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "RE:  Fwd: AW: re: Draft for approval:   Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": true
+ },
+ {
+  "id": "SJ4",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1] not yet",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": false
+ },
+ {
+  "id": "SJ4c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "[Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": true
+ },
+ {
+  "id": "SJ5",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Not sent: Website setup [Draft 1a2b3c4d v1] wait",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": false
+ },
+ {
+  "id": "SJ5c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Not sent: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": true
+ },
+ {
+  "id": "SJ6",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve",
+  "approve": true
+ },
+ {
+  "id": "OK1",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Ok thanks",
+  "approve": false
+ },
+ {
+  "id": "OK2",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Ok, thank you",
+  "approve": false
+ },
+ {
+  "id": "OK3",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Okay thanks Darla\n\nDoug",
+  "approve": false
+ },
+ {
+  "id": "OK4",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Ok thanks\n\nOn Thu, Dec 3, 2026 at 5:45 PM Darla <darla@legacyai.space> wrote:\n> Your invoice was saved.\n> Reply APPROVE to email it",
+  "approve": false
+ },
+ {
+  "id": "OK1c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Ok",
+  "approve": true
+ },
+ {
+  "id": "OK2c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Approve, thanks",
+  "approve": true
+ },
+ {
+  "id": "PN1",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Send it to him",
+  "approve": false
+ },
+ {
+  "id": "PN2",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Send it to her",
+  "approve": false
+ },
+ {
+  "id": "PN3",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Send it to them",
+  "approve": false
+ },
+ {
+  "id": "PN4",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Send the invoice to him",
+  "approve": false
+ },
+ {
+  "id": "PN1c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Send it to the customer",
+  "approve": true
+ },
+ {
+  "id": "PN2c",
+  "type": "reply",
+  "kind": "invoice",
+  "subject": "Re: Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+  "subjects": [
+   "Draft for approval: Website setup [Draft 1a2b3c4d v1]",
+   "Reply applied: Website setup [Draft 1a2b3c4d v1]",
+   "Not sent: Website setup [Draft 1a2b3c4d v1]"
+  ],
+  "text": "Send the invoice",
+  "approve": true
+ },
+ {
+  "id": "PN5",
+  "type": "new",
+  "kind": "invoice",
+  "recipient": "maria.pell@example.com",
+  "name": "Maria Pell",
+  "subject": "invoice maria.pell@example.com",
+  "text": "Send it to her",
+  "send": false
+ },
+ {
+  "id": "PN6",
+  "type": "new",
+  "kind": "invoice",
+  "recipient": "mona.pell@example.com",
+  "name": "Mona Pell",
+  "subject": "",
+  "text": "Send the invoice to him. mona.pell@example.com",
+  "send": false
  }
 ]

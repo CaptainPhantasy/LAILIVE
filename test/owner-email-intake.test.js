@@ -118,8 +118,9 @@ test('an owner email becomes a branded draft; APPROVE sends it; other senders ch
     messages.push({ uid: 12, from: { address: OWNER }, subject: `Re: Draft for approval: Receptionist setup [Draft ${row[0].id.slice(0, 8)} v7]`, messageId: '<a4@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE' });
     assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approve-failed']);
     assert.ok(!sent.some(m => m.to === 'pat@rivera.test'));
-    // Douglas replies APPROVE to the review notice; a long Re: Fwd: subject keeps its tag.
-    messages.push({ uid: 10, from: { address: OWNER }, subject: `Re: Fwd: Re: ${'x'.repeat(190)} ${notices[0].subject}`, messageId: '<a2@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE\n\nOn Tue, Dec 2 Douglas wrote:\n> Nothing has been sent to a customer.' });
+    // Douglas replies APPROVE to the review notice; a long Re: Fwd: subject keeps its tag (past 200
+    // characters). Words he adds to the subject are his (findings/pr56.md PR56-25), so only markers pad it.
+    messages.push({ uid: 10, from: { address: OWNER }, subject: `${'Re: Fwd: '.repeat(24)}${notices[0].subject}`, messageId: '<a2@mail.gmail.com>', date: new Date().toISOString(), source: signed(OWNER), text: 'APPROVE\n\nOn Tue, Dec 2 Douglas wrote:\n> Nothing has been sent to a customer.' });
     const second = await (await intake(hook())).json();
     assert.deepEqual(second.outcomes, ['approved']);
     const customer = sent.find(m => m.to === 'pat@rivera.test');
@@ -803,9 +804,9 @@ test('a question in approval words holds, "send it right now" and "Yes, correct"
 
 // Stage 2 review 6182959354 at 03cc10f: every split into phrases is tried, a question anywhere holds a send, and a plain send after his name, a dash or "Now" goes.
 test('ordinary approvals split into whole phrases, a question anywhere in a send request holds it, and a plain send after "Darla", a dash or "Now" goes', () => {
-  for (const yes of ['Go ahead and send it out', 'Go ahead and send it to the customer', 'Go ahead and send it now', 'Send the invoice to the customer', 'Send the invoice to her', 'It looks good', 'That looks good', 'Approve this', 'Send this out', 'Send that to the customer', 'Send to customer'])
+  for (const yes of ['Go ahead and send it out', 'Go ahead and send it to the customer', 'Go ahead and send it now', 'Send the invoice to the customer', 'It looks good', 'That looks good', 'Approve this', 'Send this out', 'Send that to the customer', 'Send to customer'])
     assert.equal(isApproval(yes), true, yes);
-  for (const no of ['Is it ok to send it', 'Do it over', 'Send the invoice to Pat', 'Send it out later', 'It looks good but'])
+  for (const no of ['Is it ok to send it', 'Do it over', 'Send the invoice to Pat', 'Send it out later', 'It looks good but', 'Send the invoice to her'])
     assert.equal(isApproval(no), false, no);
   const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup', qty: 1, unit_price: 500 }] };
   for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test. Is that right', 'Invoice Jane Doe $500 for website setup. Is the total right. Send it to jane@example.test.', 'Invoice Jane Doe $500 for website setup. Is this the right invoice for her. Send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Is that right, send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Is it right: send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. Its fine to send it to jane@example.test', 'Invoice Jane Doe $500 for website setup. I might send it to jane@example.test'])
@@ -888,9 +889,10 @@ test('"Send a quote" on an invoice draft is not an approval, and "asap", "just",
 
 // Stage 2 review at ba1f5fd: "Ok to send it" approves like "Ok to send".
 test('"Ok to send it" and its forms approve; a negated or questioned one does not', () => {
-  for (const yes of ['Ok to send it', 'Okay to send it', 'Fine to send it', 'Good to send it out', 'Ok to send it to her', 'Ok to send'])
+  for (const yes of ['Ok to send it', 'Okay to send it', 'Fine to send it', 'Good to send it out', 'Ok to send'])
     assert.equal(isApproval(yes, 'invoice'), true, yes);
-  for (const no of ['Not ok to send', 'Is it ok to send', 'Ok to send a quote'])
+  // A pronoun in place of the customer is not checked against the draft (orchestrator, 2026-12-04: QB9).
+  for (const no of ['Not ok to send', 'Is it ok to send', 'Ok to send a quote', 'Ok to send it to her'])
     assert.equal(isApproval(no, 'invoice'), false, no);
 });
 
@@ -1030,14 +1032,16 @@ test('a second person beside "send the invoice to ...", or a question opening wi
 // document's facts, so none is one plain send sentence).
 test('every email-lane case from the PR 56 rounds approves or holds exactly as the strict gate says', async () => {
   const cases = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./fixtures/owner-email-gate-cases.json', import.meta.url), 'utf8'));
-  assert.equal(cases.length, 422);
+  assert.equal(cases.length, 447);
   for (const item of cases) {
-    if (item.type === 'reply') assert.equal(isApproval(item.text, item.kind ?? undefined, item.sent === undefined ? darla : { sent: item.sent }), item.approve, `${item.id}: ${item.text}`);
+    // A case with subjects is checked against the subjects of Darla's emails about the draft too (PR56-25).
+    const subject = item.subjects ? { subject: item.subject, subjects: item.subjects } : {};
+    if (item.type === 'reply') assert.equal(isApproval(item.text, item.kind ?? undefined, { ...(item.sent === undefined ? darla : { sent: item.sent }), ...subject }), item.approve, `${item.id}: ${item.subject ?? ''} | ${item.text}`);
     else assert.equal(sendRequested(item.text, item.recipient, { kind: item.kind, fields: { client: { name: item.name ?? undefined } } }, { subject: item.subject }), item.send, `${item.id}: ${item.text}`);
   }
-  assert.equal(cases.filter(item => item.approve).length, 62);
+  assert.equal(cases.filter(item => item.approve).length, 70);
   assert.equal(cases.filter(item => item.send).length, 0);
-  for (const id of ['QA4', 'QA12', 'QA14', 'QA1', 'QA6', 'QA7', 'QA8', 'TA9', 'QB5', 'QB14', 'SG1', 'SG2', 'SG3'])
+  for (const id of ['QA4', 'QA12', 'QA14', 'QA1', 'QA6', 'QA7', 'QA8', 'TA9', 'QB5', 'QB14', 'SG1', 'SG2', 'SG3', 'SJ1', 'SJ2', 'OK1', 'PN1'])
     for (const item of cases.filter(entry => entry.id === id || entry.id === `${id}r`)) assert.ok(!item.approve && !item.send, `${item.id} is a recorded false send and must hold`);
 });
 
@@ -1243,4 +1247,62 @@ test('strict gate through the intake: APPROVE in reply to the kind-mismatch noti
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1);
     assert.equal(readings, 1);
   } finally { await pg.close(); }
+});
+
+// Orchestrator gate, 2026-12-04 (findings/pr56.md "Re-run at e8482bb", PR56-25 and QB8/QB9): words he
+// adds to the subject of Darla's email hold an approval and are quoted back; the untouched subject, an
+// emptied one or a reply to the hold notice approves; "Ok thanks" and "Send it to him" approve nothing.
+test('strict gate through the intake: words added to the subject hold an approval, the untouched subject approves', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const mail = async value => { sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 61, from: { address: OWNER }, subject: 'Invoice', messageId: '<e1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe $500 for website setup. Send it to jane@doe.test' }];
+  const box = mailbox(messages);
+  const reading = { kind: 'invoice', title: 'Website setup', content: 'Website setup.', recipient: 'jane@doe.test', items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Jane Doe' } } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  const push = (uid, subject, text) => messages.push({ uid, from: { address: OWNER }, subject, messageId: `<e${uid}@g>`, date: new Date().toISOString(), source: signed(OWNER), text });
+  const run = async () => (await (await intake(hook())).json()).outcomes;
+  const toJane = () => sent.filter(m => m.to === 'jane@doe.test').length;
+  try {
+    assert.deepEqual(await run(), ['drafted']);
+    const review = sent.find(m => m.subject.startsWith('Draft for approval:'));
+    const doc = (await pg.query('SELECT id,version FROM legacy_owner_documents')).rows[0];
+    const tag = `[Draft ${doc.id.slice(0, 8)} v${doc.version}]`;
+    push(62, `Re: ${review.subject} - change the total to 450 first`, 'Yes');
+    assert.deepEqual(await run(), ['held-subject']);
+    const held = sent.at(-1);
+    assert.equal(held.subject, `Not sent: Website setup ${tag}`);
+    assert.equal(held.body, 'I did not send or change it, because you added words to the subject of my email:\n\n"change the total to 450 first"\n\nReply APPROVE to email it to jane@doe.test without changing the subject, or write the change in the email.');
+    push(63, `HOLD until Friday Re: ${review.subject}`, 'Approve');
+    assert.deepEqual(await run(), ['held-subject']);
+    assert.match(sent.at(-1).body, /\n"HOLD until Friday"\n/);
+    for (const [uid, text] of [[64, 'Ok thanks'], [65, 'Send it to him']]) {
+      push(uid, `Re: ${review.subject}`, text);
+      assert.notDeepEqual(await run(), ['approved'], text);
+    }
+    assert.equal(toJane(), 0, 'nothing reached the customer');
+    // He replies APPROVE to the hold notice, subject untouched: the draft goes once.
+    push(66, `RE: ${held.subject}`, 'APPROVE');
+    assert.deepEqual(await run(), ['approved']);
+    assert.equal(toJane(), 1);
+  } finally { await pg.close(); }
+});
+
+test('strict gate through the intake: the review subject untouched, re-marked or emptied to its tag approves', async () => {
+  for (const make of [s => `Re: ${s}`, s => `RE: Fwd:  AW: ${s.replace(': ', ':   ')}`, s => s.slice(s.indexOf('[Draft'))]) {
+    const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+    const mail = async value => { sent.push(value); };
+    const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+    const messages = [{ uid: 71, from: { address: OWNER }, subject: 'Invoice', messageId: '<f1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe $500 for website setup. Send it to jane@doe.test' }];
+    const box = mailbox(messages);
+    const reading = { kind: 'invoice', title: 'Website setup', content: 'Website setup.', recipient: 'jane@doe.test', items: [{ description: 'Website setup', qty: 1, unit_price: 500 }], fields: { client: { name: 'Jane Doe' } } };
+    const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+    try {
+      assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+      const review = sent.find(m => m.subject.startsWith('Draft for approval:'));
+      messages.push({ uid: 72, from: { address: OWNER }, subject: make(review.subject), messageId: '<f2@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Approve' });
+      assert.deepEqual((await (await intake(hook())).json()).outcomes, ['approved'], make(review.subject));
+      assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
+    } finally { await pg.close(); }
+  }
 });
