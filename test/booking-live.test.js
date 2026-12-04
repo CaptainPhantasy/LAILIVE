@@ -263,6 +263,19 @@ test('calendar provider uses exact API calls and accepts observed Zapier resourc
   assert.equal(action.method, 'PATCH');
   assert.equal(action.url, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(LEGACY_BOOKING_CALENDAR_ID)}/events/abc123?sendUpdates=all`);
   assert.deepEqual(JSON.parse(action.body), { attendees: [{ email: 'dana@example.com' }] });
+  // A listing of one hour, cancelled events included, is a read (google_get)
+  // and counts only when complete.
+  responseResource = { kind: 'calendar#events', items: [{ id: 'abc123', status: 'confirmed' }] };
+  assert.deepEqual(await provider.list('2026-10-19T16:00:00.000Z', '2026-10-19T17:00:00.000Z'), [{ id: 'abc123', status: 'confirmed' }]);
+  action = calls.at(-1).params.arguments;
+  assert.equal(calls.at(-1).params.name, 'google_get');
+  const listed = new URL(action.url);
+  assert.equal(listed.origin + listed.pathname, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(LEGACY_BOOKING_CALENDAR_ID)}/events`);
+  assert.deepEqual(Object.fromEntries(listed.searchParams), { timeMin: '2026-10-19T16:00:00.000Z', timeMax: '2026-10-19T17:00:00.000Z', singleEvents: 'true', showDeleted: 'true', maxResults: '250' });
+  assert.match(action.output_hint, /calendar#events/);
+  assert.ok(!('body' in action));
+  responseResource = { kind: 'calendar#events', items: [], nextPageToken: 'more' };
+  await assert.rejects(provider.list('2026-10-19T16:00:00.000Z', '2026-10-19T17:00:00.000Z'), /not complete/);
   responseResource = { message: 'Success! Appointment booked!' };
   await assert.rejects(provider.get('abc123'), /verifiable resource/);
   const previousCalls = calls.length;
