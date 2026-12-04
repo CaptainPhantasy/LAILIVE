@@ -75,6 +75,7 @@ test('what a job needs can be read from its own wording, in the crew\'s own term
   const technicians = [{ skills: ['water heaters'], equipment: ['sewer camera', 'jetter'] }, { skills: ['drain cleaning'], equipment: ['sewer camera'] }];
   assert.deepEqual(needsFromWording({ service: 'Sewer camera inspection', notes: 'Bring the jetter in case.' }, technicians), ['sewer camera', 'jetter']);
   assert.deepEqual(needsFromWording({ service: 'Receptionist setup call', notes: '' }, technicians), []);
+  assert.deepEqual(needsFromWording({ service: 'Sewer camera inspection' }, [{ skills: [], equipment: ['camera'] }, { skills: [], equipment: ['sewer camera'] }]), ['sewer camera'], 'the general word is not repeated');
 });
 
 test('the owner keeps a crew list: home base, skills, equipment and truck', async () => {
@@ -97,10 +98,10 @@ test('a new job gets a suggestion with reasons, the owner is asked, and nothing 
     const before = w.sent.length;
     const created = await (await w.jobs(create({ job_id: 'JOB-21', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: '500 N Walnut St, Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z', source: 'Phone call' }))).json();
     assert.equal(created.ok, true);
-    const asked = w.sent.slice(before).find(message => message.subject.includes('[Dispatch JOB-21]'));
+    const asked = w.sent.slice(before).find(message => message.subject.includes('[Dispatch JOB-21'));
     assert.ok(asked, 'the owner is asked');
     assert.deepEqual([].concat(asked.to), OWNER_ADDRESSES);
-    assert.match(asked.subject, /^Send Alex Rivers to Dana Field\? \[Dispatch JOB-21\]$/);
+    assert.match(asked.subject, /^Send Alex Rivers to Dana Field\? \[Dispatch JOB-21 #[0-9a-f]{8}\]$/);
     assert.match(asked.body, /Needs: sewer camera \(read from the job's wording\)/);
     assert.match(asked.body, /Suggested: Alex Rivers \(Box truck 2\): [\d.]+ miles from home base \(47448\), straight line; free 2:00 PM to 4:00 PM; has sewer camera/);
     assert.match(asked.body, /- Sam Ortiz \(Van 1\): [\d.]+ miles from home base \(46220\)/);
@@ -112,19 +113,19 @@ test('a new job gets a suggestion with reasons, the owner is asked, and nothing 
     assert.equal(w.sent.filter(message => message.to === 'alex@crew.test').length, 0, 'the technician has not been told');
     // Listed needs and a ZIP given with the job are used as given.
     await w.jobs(create({ job_id: 'JOB-22', customer_name: 'Lee Stone', service: 'Tank swap', address: '9 Test Lane', zip: '46220', needs: ['water heaters'], duration_minutes: 180, scheduled_at: '2026-12-05T19:00:00Z' }));
-    const second = w.sent.find(message => message.subject.includes('[Dispatch JOB-22]'));
+    const second = w.sent.find(message => message.subject.includes('[Dispatch JOB-22'));
     assert.match(second.subject, /^Send Sam Ortiz to Lee Stone\?/);
     assert.match(second.body, /Needs: water heaters\n/);
     assert.match(second.body, /free 2:00 PM to 5:00 PM/);
     // Nobody fits: the owner is told that, with the reasons, and no confirm link is offered.
     await w.jobs(create({ job_id: 'JOB-23', customer_name: 'Max Ridge', service: 'Excavation', address: 'Nashville, IN 47448', needs: 'excavator' }));
-    const third = w.sent.find(message => message.subject.includes('[Dispatch JOB-23]'));
+    const third = w.sent.find(message => message.subject.includes('[Dispatch JOB-23'));
     assert.match(third.subject, /^No technician fits Max Ridge's job/);
     assert.match(third.body, /does not have excavator/);
     assert.equal(linkIn(third.body, 'confirm'), undefined);
     // A job the owner created with a technician already named is recorded as his choice, and not asked about.
     await w.jobs(create({ job_id: 'JOB-24', customer_name: 'Kit Vale', service: 'Drain', assigned_to: 'Sam Ortiz', address: 'Indianapolis, IN 46220' }));
-    assert.equal(w.sent.some(message => message.subject.includes('[Dispatch JOB-24]')), false);
+    assert.equal(w.sent.some(message => message.subject.includes('[Dispatch JOB-24')), false);
     assert.equal((await w.dispatcher.board()).jobs.find(job => job.jobId === 'JOB-24').assigned.name, 'Sam Ortiz');
   } finally { await w.close(); }
 });
@@ -148,7 +149,7 @@ test('the owner confirms from the email link; the technician is told and sees it
   const w = await world();
   try {
     await w.jobs(create({ job_id: 'JOB-31', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: '500 N Walnut St, Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z', notes: 'Gate code 4411' }));
-    const confirm = linkIn(w.sent.find(message => message.subject.includes('[Dispatch JOB-31]')).body, 'confirm');
+    const confirm = linkIn(w.sent.find(message => message.subject.includes('[Dispatch JOB-31')).body, 'confirm');
     // Opening the link changes nothing (mail scanners open links); it shows the choice and one button.
     const shown = await w.links(new Request(confirm));
     assert.equal(shown.status, 200);
@@ -189,7 +190,7 @@ test('a technician who is busy then is not double-booked unless the owner says s
     await w.jobs(create({ job_id: 'JOB-41', customer_name: 'First Job', service: 'Sewer camera inspection', address: 'Nashville, IN 47448', scheduled_at: '2026-12-05T19:00:00Z' }));
     assert.equal((await w.dispatcher.assign('JOB-41', 'Alex Rivers')).ok, true);
     await w.jobs(create({ job_id: 'JOB-42', customer_name: 'Second Job', service: 'Sewer camera inspection', address: 'Nashville, IN 47448', scheduled_at: '2026-12-05T20:00:00Z' }));
-    const asked = w.sent.find(message => message.subject.includes('[Dispatch JOB-42]'));
+    const asked = w.sent.find(message => message.subject.includes('[Dispatch JOB-42'));
     assert.match(asked.subject, /^Send Sam Ortiz to Second Job\?/, 'Alex is nearer but busy, so Sam is suggested');
     assert.match(asked.body, /Alex Rivers \(Box truck 2\): .*busy then: JOB-41, 2:00 PM to 4:00 PM/);
     const refused = await w.dispatcher.assign('JOB-42', 'Alex Rivers');
@@ -246,7 +247,7 @@ test('the owner decides by email to Darla: yes, a name, or a plain line', async 
     assert.equal(await read('hello', 'yes'), null, 'a bare yes with no dispatch subject is not a dispatch answer');
     assert.equal(await read('note', 'send Sam the invoice for JOB-61 when you can'), null);
     // A reply to Darla's question.
-    const yes = await read('Re: Send Alex Rivers to Dana Field? [Dispatch JOB-61]', 'Yes\n\nOn Thu, Darla wrote:\n> Suggested: Alex Rivers');
+    const yes = await read(`Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-61')).subject}`, 'Yes\n\nOn Thu, Darla wrote:\n> Suggested: Alex Rivers');
     assert.equal(yes.outcome, 'dispatched'); assert.match(yes.body, /^Alex Rivers has JOB-61\./);
     // Alex is now busy for JOB-62; naming him is refused with the reason and the way to insist.
     const busy = await read('Re: Send Sam Ortiz to Lee Stone? [Dispatch JOB-62]', 'send Alex');
@@ -269,15 +270,15 @@ test('a yes to a suggestion that has gone stale assigns nobody and offers who fi
     await w.jobs(create({ job_id: 'JOB-81', customer_name: 'First Job', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z' }));
     await w.jobs(create({ job_id: 'JOB-82', customer_name: 'Second Job', service: 'Sewer camera inspection', address: 'Nashville, IN 47448', scheduled_at: '2026-12-05T20:00:00Z' }));
     // Both questions suggested Alex. The owner gives him the first job, then says yes to the second.
-    assert.match(w.sent.find(message => message.subject.includes('[Dispatch JOB-82]')).subject, /^Send Alex Rivers/);
+    assert.match(w.sent.find(message => message.subject.includes('[Dispatch JOB-82')).subject, /^Send Alex Rivers/);
     assert.equal((await w.dispatcher.assign('JOB-81', 'Alex Rivers')).ok, true);
-    const stale = await w.dispatcher.fromOwnerEmail({ subject: 'Re: Send Alex Rivers to Second Job? [Dispatch JOB-82]', text: 'Yes' });
+    const stale = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-82')).subject}`, text: 'Yes' });
     assert.equal(stale.outcome, 'dispatch-question');
     assert.match(stale.body, /^Things changed since I asked: Alex Rivers is now busy then: JOB-81, 2:00 PM to 4:00 PM\. Nothing was changed\.\n\nNow suggested: Sam Ortiz \(Van 1\): .*\nReply yes to send Sam Ortiz, or reply: send Alex anyway\.$/);
     assert.equal((await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-82'`)).rows[0].assigned_to, '');
     // The next yes means the person now suggested.
     const again = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${stale.subject}`, text: 'yes' });
-    assert.match(stale.subject, /\[Dispatch JOB-82\]$/, 'her answer can be replied to');
+    assert.match(stale.subject, /\[Dispatch JOB-82 #[0-9a-f]{8}\]$/, 'her answer can be replied to, and names who it is about');
     assert.equal(again.outcome, 'dispatched'); assert.match(again.body, /^Sam Ortiz has JOB-82\./);
   } finally { await w.close(); }
 });
@@ -308,6 +309,163 @@ test('through the real intake: only the verified owner can dispatch by email, an
     const answer = w.sent.slice(before).find(message => message.subject === 'Assigned: JOB-71 [Dispatch JOB-71]');
     assert.ok(answer); assert.match(answer.body, /^Sam Ortiz has JOB-71\. Sam Ortiz was emailed the job/);
     assert.equal(w.sent.slice(before).filter(message => message.to === 'sam@crew.test').length, 1);
+  } finally { await w.close(); }
+});
+
+// ---- stage 2 review 6182730990 and the Codex bot's threads: one test each -------------------------
+
+test('a yes answers the question it replies to, never a different technician', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-91', customer_name: 'First Job', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z' }));
+    await w.jobs(create({ job_id: 'JOB-92', customer_name: 'Second Job', service: 'Sewer camera inspection', address: 'Nashville, IN 47448', scheduled_at: '2026-12-05T20:00:00Z' }));
+    const aboutAlex = w.sent.find(message => message.subject.includes('[Dispatch JOB-92'));
+    assert.match(aboutAlex.subject, /^Send Alex Rivers to Second Job\? \[Dispatch JOB-92 #[0-9a-f]{8}\]$/, 'the question names who it is about');
+    await w.dispatcher.assign('JOB-91', 'Alex Rivers');
+    // Yes to the Alex question: he is busy now, so Darla asks about Sam instead.
+    const offer = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${aboutAlex.subject}`, text: 'yes' });
+    assert.equal(offer.outcome, 'dispatch-question'); assert.match(offer.body, /Now suggested: Sam Ortiz/);
+    // A second yes to the ORIGINAL Alex email is still an answer about Alex. It must not send Sam.
+    const again = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${aboutAlex.subject}`, text: 'yes' });
+    assert.equal(again.outcome, 'dispatch-question');
+    assert.equal((await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-92'`)).rows[0].assigned_to, '', 'nobody was sent');
+    assert.equal(w.sent.filter(message => message.to === 'sam@crew.test').length, 0);
+    // Yes to the Sam question sends Sam.
+    assert.match((await w.dispatcher.fromOwnerEmail({ subject: `Re: ${offer.subject}`, text: 'Yes.' })).body, /^Sam Ortiz has JOB-92\./);
+    // The technician asked about has since left the crew: asked again, nobody substituted.
+    await w.jobs(create({ job_id: 'JOB-93', customer_name: 'Third Job', service: 'Tank swap', needs: ['water heaters'], address: 'Indianapolis, IN 46220' }));
+    const aboutSam = w.sent.find(message => message.subject.includes('[Dispatch JOB-93'));
+    assert.match(aboutSam.subject, /^Send Sam Ortiz/);
+    await w.dispatcher.saveTechnician({ id: w.crew.Sam.id, name: 'Sam Ortiz', home_zip: '46220', skills: 'water heaters', active: false });
+    const gone = await w.dispatcher.fromOwnerEmail({ subject: `Re: ${aboutSam.subject}`, text: 'yes' });
+    assert.equal(gone.outcome, 'dispatch-question'); assert.match(gone.body, /is no longer on your crew list/); assert.match(gone.body, /Now suggested: Pat Lowe/);
+    assert.equal((await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-93'`)).rows[0].assigned_to, '');
+    // An answer with no question to tie it to (an old email, a stripped subject) is asked again too.
+    assert.equal((await w.dispatcher.fromOwnerEmail({ subject: 'Re: [Dispatch JOB-93]', text: 'yes' })).outcome, 'dispatch-question');
+  } finally { await w.close(); }
+});
+
+test('a qualified yes is not a yes', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-94', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z' }));
+    const subject = `Re: ${w.sent.find(message => message.subject.includes('[Dispatch JOB-94')).subject}`;
+    for (const text of ['Okay, wait until I call the customer', 'Send him tomorrow instead', 'yes but not before noon', 'ok let me think']) {
+      const answer = await w.dispatcher.fromOwnerEmail({ subject, text });
+      assert.equal(answer.outcome, 'dispatch-question', text);
+      assert.equal((await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-94'`)).rows[0].assigned_to, '', text);
+    }
+    for (const text of ['Yes!', 'ok thanks', 'Go ahead.', 'yes please']) assert.match((await w.dispatcher.fromOwnerEmail({ subject, text })).outcome, /^dispatched$/, text);
+  } finally { await w.close(); }
+});
+
+test('an old confirmation cannot undo a newer assignment', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-95', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z' }));
+    const confirm = linkIn(w.sent.find(message => message.subject.includes('[Dispatch JOB-95')).body, 'confirm'), token = new URL(confirm).searchParams.get('confirm');
+    const post = () => w.links(new Request(confirm, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ confirm: token }) }));
+    assert.match(await (await post()).text(), /Alex Rivers has JOB-95\./);
+    assert.equal((await w.dispatcher.assign('JOB-95', 'Sam Ortiz')).ok, true);           // the owner changes his mind on the board
+    const stale = await post();
+    assert.match(await stale.text(), /This link is from an earlier question\. Sam Ortiz has JOB-95 now\. Nothing was changed\./);
+    assert.equal((await w.pg.query(`SELECT assigned_to FROM legacy_jobs WHERE job_id='JOB-95'`)).rows[0].assigned_to, 'Sam Ortiz');
+    assert.match(await (await w.links(new Request(confirm))).text(), /Sam Ortiz has JOB-95 now/, 'opening the old link says so and offers no button');
+  } finally { await w.close(); }
+});
+
+test('a technician given a job back is told again, and a retry of one assignment is told once', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const delivered = [], keys = new Set();
+  // A mail provider that drops a second message with a key it has already seen, as the real one does.
+  const mail = async message => { if (message.idempotencyKey) { if (keys.has(message.idempotencyKey)) return true; keys.add(message.idempotencyKey); } delivered.push(message); return true; };
+  const dispatcher = createDispatcher({ getDb: () => db, mail, env });
+  const jobs = withDispatch(createJobHandler({ getDb: () => db, mail, env }), dispatcher, { log: () => {} });
+  try {
+    for (const tech of [{ name: 'Alex Rivers', email: 'alex@crew.test', home_zip: '47448' }, { name: 'Sam Ortiz', email: 'sam@crew.test', home_zip: '46220' }]) await dispatcher.saveTechnician(tech);
+    await jobs(create({ job_id: 'JOB-96', customer_name: 'Dana Field', address: 'Bloomington, IN 47404' }));
+    const told = to => delivered.filter(message => message.to === to && message.subject.startsWith('New job')).length;
+    await dispatcher.assign('JOB-96', 'Alex Rivers'); await dispatcher.assign('JOB-96', 'Sam Ortiz'); await dispatcher.assign('JOB-96', 'Alex Rivers');
+    assert.equal(told('alex@crew.test'), 2, 'Alex is told both times the job becomes his');
+    assert.equal(told('sam@crew.test'), 1);
+    await dispatcher.assign('JOB-96', 'Alex Rivers');
+    assert.equal(told('alex@crew.test'), 2, 'the same assignment again tells nobody');
+  } finally { await pg.close(); }
+});
+
+test('two jobs whose ids differ only by capitals stay two jobs', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-CASE', customer_name: 'Upper Case', address: 'Bloomington, IN 47404' }));
+    await w.jobs(create({ job_id: 'job-case', customer_name: 'Lower Case', address: 'Bloomington, IN 47404' }));
+    const api = createOwnerDispatchHandler({ dispatcher: w.dispatcher, requireOwner: async () => ({ subject: 'owner' }) });
+    const post = body => api(new Request('https://legacyai.space/api/owner/dispatch', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://legacyai.space' }, body: JSON.stringify(body) }));
+    const board = await (await api(new Request('https://legacyai.space/api/owner/dispatch'))).json();
+    const lower = board.jobs.find(job => job.jobId === 'job-case'), upper = board.jobs.find(job => job.jobId === 'JOB-CASE');
+    assert.ok(/^[0-9a-f-]{36}$/.test(lower.id) && lower.id !== upper.id, 'the board carries each job\'s own key');
+    const after = await (await post({ action: 'assign', job: lower.id, technician_id: w.crew.Sam.id })).json();
+    assert.equal(after.board.jobs.find(job => job.jobId === 'job-case').assigned.name, 'Sam Ortiz');
+    assert.equal(after.board.jobs.find(job => job.jobId === 'JOB-CASE').assigned, null);
+    assert.equal((await (await post({ action: 'job', job: lower.id, minutes: 60 })).json()).board.jobs.find(job => job.jobId === 'job-case').minutes, 60);
+    // By name: the exact id is used; an id that matches two jobs only loosely is refused, not guessed.
+    assert.match((await w.dispatcher.fromOwnerEmail({ subject: 'x', text: 'send Alex to JOB-CASE' })).body, /^Alex Rivers has JOB-CASE\./);
+    assert.match((await w.dispatcher.assign('Job-Case', 'Alex Rivers')).error, /More than one job is called/);
+  } finally { await w.close(); }
+});
+
+test('a plain camera is not a sewer camera, but a sewer camera is a camera', () => {
+  const technicians = [
+    { id: 'n', name: 'Near', home_zip: '47404', skills: [], equipment: ['camera'], truck: '', active: true },
+    { id: 'f', name: 'Far', home_zip: '46220', skills: [], equipment: ['sewer camera'], truck: '', active: true },
+  ];
+  const specific = rankTechnicians({ job: { zip: '47404', needs: ['sewer camera'], start: null, minutes: 120 }, technicians });
+  assert.equal(specific[0].name, 'Far'); assert.equal(specific.find(entry => entry.name === 'Near').eligible, false);
+  assert.match(specific.find(entry => entry.name === 'Near').reasons.join(' | '), /does not have sewer camera/);
+  const generic = rankTechnicians({ job: { zip: '47404', needs: ['camera'], start: null, minutes: 120 }, technicians });
+  assert.deepEqual(generic.map(entry => entry.eligible), [true, true]);
+  // Whole words only: a "van" does not make someone a "vanity installer".
+  assert.equal(rankTechnicians({ job: { zip: '', needs: ['vanity install'], start: null, minutes: 60 }, technicians: [{ id: 'v', name: 'V', home_zip: '', skills: [], equipment: ['van'], truck: 'Van 1', active: true }] })[0].eligible, false);
+});
+
+test('an assignment made through the job route is known to dispatch', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-97', customer_name: 'Dana Field', service: 'Sewer camera inspection', address: 'Bloomington, IN 47404', scheduled_at: '2026-12-05T19:00:00Z' }));
+    assert.equal((await w.jobs(create({ action: 'assign', job_id: 'JOB-97', technician: 'Sam Ortiz' }))).status, 200);
+    const board = await w.dispatcher.board();
+    assert.equal(board.jobs.find(job => job.jobId === 'JOB-97').assigned.name, 'Sam Ortiz');
+    // Sam is now busy in that window for the next job.
+    await w.jobs(create({ job_id: 'JOB-98', customer_name: 'Lee Stone', service: 'Tank swap', needs: ['water heaters'], address: 'Indianapolis, IN 46220', scheduled_at: '2026-12-05T19:30:00Z' }));
+    assert.match(w.sent.find(message => message.subject.includes('[Dispatch JOB-98')).body, /Sam Ortiz \(Van 1\): .*busy then: JOB-97/);
+    // A name that is not on the crew list leaves dispatch with nobody recorded, not the previous person.
+    await w.jobs(create({ action: 'assign', job_id: 'JOB-97', technician: 'A Subcontractor' }));
+    const later = (await w.dispatcher.board()).jobs.find(job => job.jobId === 'JOB-97');
+    assert.equal(later.assigned, null); assert.equal(later.assignedAs, 'A Subcontractor');
+  } finally { await w.close(); }
+});
+
+test('two confirmations at once cannot double-book one technician', async () => {
+  const w = await world();
+  try {
+    await w.jobs(create({ job_id: 'JOB-A1', customer_name: 'One', service: 'Sewer camera inspection', address: 'Nashville, IN 47448', scheduled_at: '2026-12-05T19:00:00Z' }));
+    await w.jobs(create({ job_id: 'JOB-A2', customer_name: 'Two', service: 'Sewer camera inspection', address: 'Nashville, IN 47448', scheduled_at: '2026-12-05T19:30:00Z' }));
+    const results = await Promise.all([w.dispatcher.assign('JOB-A1', 'Alex Rivers'), w.dispatcher.assign('JOB-A2', 'Alex Rivers')]);
+    assert.deepEqual(results.map(result => result.ok).sort(), [false, true], 'exactly one of them gets Alex');
+    assert.equal(results.find(result => !result.ok).busy, true);
+    assert.equal((await w.pg.query(`SELECT count(*)::int AS n FROM legacy_jobs WHERE assigned_to='Alex Rivers' AND job_id IN ('JOB-A1','JOB-A2')`)).rows[0].n, 1);
+  } finally { await w.close(); }
+});
+
+test('a finished job still says where the technician is coming from', async () => {
+  const w = await world();
+  try {
+    // Sam finishes a morning job in Bloomington; the afternoon job is also in Bloomington.
+    await w.jobs(create({ job_id: 'JOB-B1', customer_name: 'Morning', service: 'Sewer camera inspection', address: 'Bloomington, IN 47401', scheduled_at: '2026-12-05T15:00:00Z' }));
+    await w.dispatcher.assign('JOB-B1', 'Sam Ortiz');
+    await w.pg.query(`UPDATE legacy_jobs SET status='done', done_at=now() WHERE job_id='JOB-B1'`);
+    await w.jobs(create({ job_id: 'JOB-B2', customer_name: 'Afternoon', service: 'Sewer camera inspection', address: 'Bloomington, IN 47401', scheduled_at: '2026-12-05T19:00:00Z' }));
+    const sam = (await w.dispatcher.board()).jobs.find(job => job.jobId === 'JOB-B2').ranked.find(entry => entry.name === 'Sam Ortiz');
+    assert.match(sam.reasons[0], /^0 miles from JOB-B1 \(47401\), the job before this one, straight line$/);
+    assert.equal(sam.free, true, 'a finished job does not make him busy');
   } finally { await w.close(); }
 });
 

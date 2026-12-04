@@ -43,16 +43,16 @@ function renderJobs() {
   // Jobs that still need someone come first; within each group, soonest first (the server's order).
   const waiting = job => !job.assigned && !job.assignedAs;
   for (const job of [...board.jobs.filter(waiting), ...board.jobs.filter(job => !waiting(job))]) {
-    const row = el('button', undefined, 'job'); row.type = 'button'; row.setAttribute('aria-current', String(job.jobId === chosen));
+    const row = el('button', undefined, 'job'); row.type = 'button'; row.setAttribute('aria-current', String(job.id === chosen));
     const badge = el('span', job.assigned ? job.assigned.name : job.assignedAs || 'Needs someone', `badge${job.assigned || job.assignedAs ? '' : ' open'}`);
     row.append(el('span', job.customer, 'who'), badge, el('span', [job.service, job.jobId].filter(Boolean).join(' · '), 'what'), el('span', job.when || 'No time set yet', 'time'));
-    row.addEventListener('click', () => { chosen = job.jobId; renderJobs(); renderDetail(true); });
+    row.addEventListener('click', () => { chosen = job.id; renderJobs(); renderDetail(true); });
     list.append(row);
   }
 }
 
 function renderDetail(open = false) {
-  const pane = $('detail'), job = board.jobs.find(item => item.jobId === chosen);
+  const pane = $('detail'), job = board.jobs.find(item => item.id === chosen);
   pane.replaceChildren();
   if (!job) { const title = el('h2', 'Choose a job'); title.id = 'detail-title'; pane.append(title, el('p', 'Pick a job to see who should take it and why.', 'muted')); $('detail-pane').classList.remove('open'); return; }
   const title = el('h2', job.customer); title.id = 'detail-title';
@@ -74,7 +74,7 @@ function renderDetail(open = false) {
   const save = el('button', 'Work it out again', 'quiet'); save.type = 'submit'; const row = el('div', undefined, 'row'); row.append(save); form.append(pair, row);
   form.addEventListener('submit', async event => {
     event.preventDefault(); save.disabled = true;
-    try { const result = await call({ action: 'job', job_id: job.jobId, needs: needsInput.value, zip: zipInput.value, minutes: Number(minutesInput.value) }); board = result.board; said(`${job.jobId} worked out again.`); render(); }
+    try { const result = await call({ action: 'job', job: job.id, needs: needsInput.value, zip: zipInput.value, minutes: Number(minutesInput.value) }); board = result.board; said(`${job.jobId} worked out again.`); render(); }
     catch (error) { if (!error.door) said(error.message, true); } finally { save.disabled = false; }
   });
   editor.append(summary, form); pane.append(editor);
@@ -93,7 +93,7 @@ function renderDetail(open = false) {
       const act = el('div', undefined, 'act'); const button = el('button', entry.free ? `Send ${entry.name}` : `Send ${entry.name} anyway`, isPick ? '' : 'quiet'); button.type = 'button';
       button.addEventListener('click', async () => {
         button.disabled = true;
-        try { const result = await call({ action: 'assign', job_id: job.jobId, technician_id: entry.id, anyway: !entry.free }); board = result.board; said(result.said); render(); }
+        try { const result = await call({ action: 'assign', job: job.id, technician_id: entry.id, anyway: !entry.free }); board = result.board; said(result.said); render(); }
         catch (error) { if (!error.door) said(error.message, true); } finally { button.disabled = false; }
       });
       act.append(button); card.append(act);
@@ -137,7 +137,7 @@ async function load() {
     board = await call();
     $('door').hidden = true; $('board').hidden = false;
     // On a wide screen the first job that needs someone is opened straight away.
-    if (!chosen && !phone.matches) chosen = (board.jobs.find(job => !job.assigned && !job.assignedAs) || board.jobs[0])?.jobId || '';
+    if (!chosen && !phone.matches) chosen = (board.jobs.find(job => !job.assigned && !job.assignedAs) || board.jobs[0])?.id || '';
     render();
   } catch (error) { if (!error.door) said(error.message, true); }
 }
