@@ -715,12 +715,15 @@ test('the workspace form saves the same draft the phone does, for the owner only
     assert.match(anonymous.headers.get('location'), /\/owner\/$/);
     signedIn = true;
     assert.match(await (await handlers.create(new Request(url))).text(), /Save draft and open review/);
+    // No dead end: the form and the review page both lead back to the workspace.
+    assert.match(await (await handlers.create(new Request(url))).text(), /<a href="\/owner\/">Back to your workspace<\/a>/);
     const form = new FormData();
     for (const [key, value] of Object.entries({ kind: 'invoice', title: 'Receptionist setup', recipient: 'Customer@Example.test', content: 'Setup and test calls as quoted.', f_client_name: 'Pat Rivera', f_client_company: 'Rivera Properties', f_paid: '250', f_payment: 'Check to Legacy AI LLC.' })) form.set(key, value);
     for (const [d, q, u, p] of [['Receptionist setup', '1', '', '640'], ['Test calls', '2', 'hr', '95'], ['', '', '', '']]) { form.append('item_description', d); form.append('item_detail', ''); form.append('item_qty', q); form.append('item_unit', u); form.append('item_unit_price', p); }
     const saved = await handlers.create(new Request(url, { method: 'POST', body: form, headers: { origin: 'https://legacyai.space' } }));
     assert.equal(saved.status, 303);
     assert.match(saved.headers.get('location'), /\/api\/frontdesk\/document\?token=/);
+    assert.match(await (await handlers.document(new Request(saved.headers.get('location')))).text(), /<a href="\/owner\/">Back to your workspace<\/a>/);
     const row = (await pg.query('SELECT kind,title,recipient,items,fields,status FROM legacy_owner_documents')).rows[0];
     assert.equal(row.kind, 'invoice'); assert.equal(row.status, 'draft'); assert.equal(row.recipient, 'customer@example.test');
     assert.equal(row.items.length, 2); assert.equal(row.items[1].unit, 'hr');
@@ -730,6 +733,31 @@ test('the workspace form saves the same draft the phone does, for the owner only
     assert.ok(sent.every(message => message.attachment?.url), 'with the draft PDF attached');
     const crossSite = await handlers.create(new Request(url, { method: 'POST', body: form, headers: { origin: 'https://evil.example' } }));
     assert.equal(crossSite.status, 403);
+  } finally { await pg.close(); }
+});
+
+// Found by dogfooding on 2026-12-03: the form page asked browsers for no referrer,
+// and a browser then posts that page's own form with "Origin: null", which the
+// cross-site check refused. The owner could not save any document from the form.
+test('the workspace form can be submitted by the browser that loaded it', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async () => true, requireOwner: async () => ({ subject: 'owner' }) });
+  const url = 'https://legacyai.space/api/owner/new-document';
+  const form = title => { const f = new FormData(); for (const [key, value] of Object.entries({ kind: 'letter', title, content: 'Thank you for meeting with us on Tuesday.' })) f.set(key, value); return f; };
+  try {
+    const page = await handlers.create(new Request(url));
+    // "no-referrer" is what makes a browser send "Origin: null" on this page's own form.
+    assert.equal(page.headers.get('referrer-policy'), 'same-origin');
+    // A page already open under the old policy still posts "Origin: null"; the browser's
+    // own Sec-Fetch-Site header, which page script cannot set, says it is the same site.
+    const sameSite = await handlers.create(new Request(url, { method: 'POST', body: form('Open tab'), headers: { origin: 'null', 'sec-fetch-site': 'same-origin' } }));
+    assert.equal(sameSite.status, 303);
+    assert.match(sameSite.headers.get('location'), /\/api\/frontdesk\/document\?token=/);
+    // An opaque origin from anywhere else is still refused, with or without the hint.
+    for (const headers of [{ origin: 'null' }, { origin: 'null', 'sec-fetch-site': 'cross-site' }, { origin: 'null', 'sec-fetch-site': 'same-site' }, { origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' }]) {
+      assert.equal((await handlers.create(new Request(url, { method: 'POST', body: form('Refused'), headers }))).status, 403, JSON.stringify(headers));
+    }
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1);
   } finally { await pg.close(); }
 });
 
