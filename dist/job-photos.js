@@ -17,20 +17,25 @@
   }
   for (const form of document.querySelectorAll('[data-photo-form]')) {
     const input = form.querySelector('input[type=file]'), ready = form.querySelector('[data-photo-ready]'), button = form.querySelector('button');
-    let working = null;
+    let working = null, busy = false;
     input.addEventListener('change', () => {
       const file = input.files && input.files[0];
       if (!file) { ready.textContent = ''; return; }
       ready.textContent = 'Getting the photo ready...';
+      busy = true;
       working = shrink(file).then(small => {
         // Only swap the picture in when shrinking made it smaller.
         if (small.size < file.size) { const swap = new DataTransfer(); swap.items.add(small); input.files = swap.files; }
         ready.textContent = 'Photo ready (' + size(input.files[0].size) + '). Press the button below to keep it with the job.';
-      }).catch(() => { ready.textContent = 'Photo chosen (' + size(file.size) + '). Press the button below to keep it with the job.'; });
+      }).catch(() => { ready.textContent = 'Photo chosen (' + size(file.size) + '). Press the button below to keep it with the job.'; })
+        .finally(() => { busy = false; });
     });
     form.addEventListener('submit', event => {
       if (form.dataset.sending) { event.preventDefault(); return; }
-      if (working && !form.dataset.prepared) { event.preventDefault(); working.finally(() => { form.dataset.prepared = '1'; form.requestSubmit(button); }); return; }
+      // Pressed while the photo is still being shrunk: wait for it, then send. The second
+      // send is asked for on a later turn, because a browser ignores a form that asks to be
+      // submitted while it is still handling its own submit.
+      if (busy) { event.preventDefault(); ready.textContent = 'Getting the photo ready, then sending...'; working.finally(() => setTimeout(() => form.requestSubmit(button), 0)); return; }
       form.dataset.sending = '1'; button.disabled = true; ready.textContent = 'Sending the photo...';
     });
   }

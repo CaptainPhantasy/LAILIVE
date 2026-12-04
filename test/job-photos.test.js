@@ -179,5 +179,8 @@ test('the job page lets the phone shrink a camera photo before sending it', asyn
   assert.match(policy, /script-src 'self'/); assert.match(policy, /img-src 'self'/); assert.match(policy, /default-src 'none'/);
   assert.match(await response.text(), /<script src="\/job-photos\.js" defer><\/script>/);
   const script = readFileSync(new URL('../dist/job-photos.js', import.meta.url), 'utf8');
+  // Found on the first dogfood run: re-submitting from inside the submit handler's own turn is ignored by the browser.
+  assert.match(script, /if \(busy\) \{ event\.preventDefault\(\);[^\n]*setTimeout\(\(\) => form\.requestSubmit\(button\), 0\)/);
+  assert.doesNotMatch(script, /finally\(\(\) => \{ form\.dataset\.prepared/);
   assert.match(script, /createImageBitmap/); assert.match(script, /toBlob\(resolve, 'image\/jpeg'/); assert.match(script, /data-photo-form/);
 });
