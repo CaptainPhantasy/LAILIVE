@@ -1,0 +1,232 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
+import { createLiveBooking } from '../lib/booking-live.js';
+import { createBookingPage } from '../lib/booking-page.js';
+
+// Book Online after a Confirm whose outcome is not known at once. One booking
+// key per chosen time; the server keeps one record per key, settles it against
+// the calendar before answering, and the page's retry only asks what happened.
+// Every case found in reviews 6182382965 (on 3a67a80), 6182578925 (on 7ff48b4)
+// and 6182735704 (on e0d4f2d) has a test here.
+const own = `${'d'.repeat(64)}@group.calendar.google.com`;
+const client = { TENANT_SLUG: 'fixture-plumbing', FRONTDESK_PUBLIC_ORIGIN: 'https://fixtureplumbing.example' };
+const record = { company: { name: 'Fixture Plumbing', domain: 'fixtureplumbing.example' }, owner: { signInEmail: 'owner@fixtureplumbing.example', notificationEmails: ['owner@fixtureplumbing.example'] } };
+const config = { business: { legal_name: 'Fixture Plumbing' }, pricing: { hours: 'Monday–Friday 8am–5pm' }, routing: { public_phone: '(812) 555-0100' } };
+const START = Date.parse('2026-12-03T19:00:00Z');
+const SETTLED = 21000; // past the 20-second settle wait after an attempt ended
+
+// A stand-in calendar. `blind`: reads (get and list) fail. `down`: free/busy
+// fails. `drop`: an insert fails without writing (true for every insert, a
+// number for that many). `lose`: an insert writes, then its answer is lost.
+function calendar() {
+  const events = new Map();
+  const state = { blind: false, down: false, drop: 0, lose: 0 };
+  const take = key => { if (state[key] === true) return true; if (state[key] > 0) { state[key]--; return true; } return false; };
+  const provider = { configured: true, calendarId: own, calls: [], patches: [], reads: 0, state, events,
+    busy: async () => { if (state.down) throw new Error('calendar unreachable'); return [...events.values()].filter(e => e.status === 'confirmed').map(e => ({ start: e.start.dateTime, end: e.end.dateTime })); },
+    insert: async event => {
+      provider.calls.push(event);
+      if (take('drop')) throw new Error('timeout before write');
+      if (events.has(event.id)) throw new Error('409 duplicate id');
+      const saved = { ...event, kind: 'calendar#event', status: 'confirmed' }; events.set(event.id, saved);
+      if (take('lose')) throw new Error('timeout after write');
+      return saved;
+    },
+    get: async id => { provider.reads++; if (state.blind) throw new Error('calendar unreachable'); if (!events.has(id)) throw new Error('Not found'); return events.get(id); },
+    list: async (min, max) => { provider.reads++; if (state.blind) throw new Error('calendar unreachable'); return [...events.values()].filter(e => Date.parse(e.start.dateTime) < Date.parse(max) && Date.parse(e.end.dateTime) > Date.parse(min)); },
+    patch: async (id, changes) => { provider.patches.push({ id, changes }); const saved = { ...events.get(id), ...changes }; events.set(id, saved); return saved; } };
+  return provider;
+}
+async function setup(fn, { mailOk = true } = {}) {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = []; const provider = calendar(); const clock = { now: START };
+  try {
+    await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
+    await pg.query('INSERT INTO legacy_tenants(slug, config, platform) VALUES ($1, $2::jsonb, $3::jsonb)', ['fixture-plumbing', JSON.stringify(config), JSON.stringify(record)]);
+    const booking = createLiveBooking({ getDb: () => db, env: client, provider, now: () => clock.now });
+    const page = createBookingPage({ getDb: () => db, env: client, now: () => clock.now, booking, mail: async message => { sent.push(message); return typeof mailOk === 'function' ? mailOk(message) : mailOk; }, log: () => {} });
+    const times = async () => (await (await page(new Request('https://fixtureplumbing.example/api/book?from=2026-12-04'))).json()).slots;
+    const slots = await times();
+    const post = body => page(new Request('https://fixtureplumbing.example/api/book', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://fixtureplumbing.example' }, body: JSON.stringify({ name: 'Dana Miller', email: 'dana@example.com', confirmed: true, ...body }) }));
+    const check = requestId => page(new Request(`https://fixtureplumbing.example/api/book?request=${encodeURIComponent(requestId)}`));
+    const later = ms => { clock.now += ms; };
+    await fn({ slots, times, post, check, later, provider, sent, pg });
+  } finally { await pg.close(); }
+}
+const read = async response => ({ status: response.status, ...await response.json() });
+const checks = sent => sent.filter(m => /^Online booking to check/.test(m.subject));
+const bookings = sent => sent.filter(m => /^Online booking( \(details corrected\))?:/.test(m.subject));
+
+// Round 6182382965 (on 3a67a80)
+test('a Confirm whose calendar answer was lost after the write is booked on that press, and the owner told once', async () => setup(async ({ slots, post, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1;
+  const first = await read(await post({ requestId, slotStart: slots[0].start }));
+  assert.equal(first.status, 200);
+  assert.equal(first.booked, true, 'settled against the calendar before answering');
+  assert.equal(provider.calls.length, 1);
+  assert.equal(bookings(sent).length, 1);
+  assert.equal(sent[0].to, 'owner@fixtureplumbing.example');
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start }))).booked, true, 'a second press replays');
+  assert.equal(provider.calls.length, 1);
+  assert.equal(sent.length, 1);
+}));
+
+test('the visitor reads the page\'s own words, never the engine\'s instructions for the phone agent', async () => setup(async ({ slots, post, check, later, provider }) => {
+  provider.state.drop = true; provider.state.blind = true;
+  const requestId = randomUUID();
+  const first = await read(await post({ requestId, slotStart: slots[0].start }));
+  later(SETTLED);
+  const settled = await read(await check(requestId));
+  const past = await read(await post({ requestId: randomUUID(), slotStart: '2026-12-01T15:00:00.000Z' }));
+  for (const answer of [first, settled, past]) assert.doesNotMatch(answer.error, /owner must check|Do not promise|Take a request/);
+  assert.equal(past.status, 409);
+  assert.equal(past.error, 'That time is no longer available. Choose another one.');
+}));
+
+// Round 6182578925 (on 7ff48b4)
+test('a calendar that cannot be reached is not told as a taken time', async () => setup(async ({ slots, post, provider }) => {
+  provider.state.down = true;
+  const answer = await read(await post({ requestId: randomUUID(), slotStart: slots[0].start }));
+  assert.equal(answer.status, 503);
+  assert.equal(answer.error, "Our calendar can't be reached right now. Please try again in a moment, or call us at (812) 555-0100.");
+  assert.equal(provider.calls.length, 0);
+  provider.state.down = false;
+  assert.equal((await read(await post({ requestId: randomUUID(), slotStart: slots[0].start }))).booked, true);
+}));
+
+test('a real conflict says the time is gone', async () => setup(async ({ slots, post }) => {
+  assert.equal((await read(await post({ requestId: randomUUID(), slotStart: slots[0].start }))).booked, true);
+  const second = await read(await post({ requestId: randomUUID(), slotStart: slots[0].start, name: 'Eve Park', email: 'eve@example.com' }));
+  assert.equal(second.status, 409);
+  assert.equal(second.error, 'That time is no longer available. Choose another one.');
+}));
+
+test('details corrected after an unsettled try correct the one event in place, never a second', async () => setup(async ({ slots, post, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  const first = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' }));
+  assert.equal(first.status, 202); assert.equal(first.pending, true);
+  provider.state.blind = false;
+  const corrected = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+  assert.equal(corrected.booked, true);
+  assert.equal(provider.calls.length, 1); assert.equal(provider.events.size, 1); assert.equal(provider.patches.length, 1);
+  assert.deepEqual([...provider.events.values()][0].attendees.map(person => person.email), ['dana@example.com']);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].subject, /^Online booking \(details corrected\): Dana Miller, Friday, December 4 at 8:00 AM$/);
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }))).booked, true);
+  assert.equal(provider.events.size, 1); assert.equal(sent.length, 1);
+}));
+
+test('a first try proven never to have landed is booked fresh with the corrected details', async () => setup(async ({ slots, post, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.drop = 1;
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' }))).status, 202);
+  assert.equal(provider.events.size, 0);
+  const early = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+  assert.equal(early.status, 202, 'while the first try could still land, nothing new is written');
+  assert.equal(provider.calls.length, 1);
+  later(SETTLED);
+  const fixed = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+  assert.equal(fixed.booked, true);
+  assert.equal(provider.events.size, 1);
+  assert.deepEqual([...provider.events.values()][0].attendees.map(person => person.email), ['dana@example.com']);
+  assert.equal(bookings(sent).length, 1);
+}));
+
+test('an event that no longer matches the first try is held for the owner, nothing new is booked', async () => setup(async ({ slots, post, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' });
+  provider.state.blind = false;
+  const [event] = provider.events.values();
+  provider.events.set(event.id, { ...event, start: { ...event.start, dateTime: slots[1].start } });
+  const changed = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+  assert.equal(changed.status, 409); assert.equal(changed.held, true);
+  assert.match(changed.error, /^Your first try may already have booked Friday, December 4 at 8:00 AM\. We've asked the owner/);
+  assert.equal(provider.events.size, 1); assert.equal(provider.patches.length, 0);
+  assert.equal(checks(sent).length, 1);
+}));
+
+// Round 6182735704 (on e0d4f2d)
+test('a write that never landed: the check reports it failed, the hour is free again, and Confirm books it once', async () => setup(async ({ slots, times, post, check, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.drop = 1;
+  const first = await read(await post({ requestId, slotStart: slots[0].start }));
+  assert.equal(first.status, 202);
+  assert.equal(first.pending, true);
+  assert.ok(!(await times()).some(slot => slot.start === slots[0].start), 'held while it could still land');
+  assert.equal((await read(await check(requestId))).pending, true);
+  later(SETTLED);
+  const settled = await read(await check(requestId));
+  assert.equal(settled.failed, true);
+  assert.equal(settled.error, "That booking didn't go through, and nothing was booked. Press Confirm booking to try again, or call us at (812) 555-0100.");
+  assert.ok((await times()).some(slot => slot.start === slots[0].start), 'the hour is offered again');
+  assert.equal(sent.length, 0, 'nothing was booked, so the owner has nothing to check');
+  const again = await read(await post({ requestId, slotStart: slots[0].start }));
+  assert.equal(again.booked, true);
+  assert.equal(provider.events.size, 1);
+  assert.equal(bookings(sent).length, 1);
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start }))).booked, true);
+  assert.equal((await read(await check(requestId))).booked, true);
+  assert.equal(provider.events.size, 1); assert.equal(sent.length, 1);
+}));
+
+test('a calendar that stays unreadable is held for the owner, who is emailed once, and nothing more is pressed', async () => setup(async ({ slots, post, check, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.drop = true; provider.state.blind = true;
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start }))).status, 202);
+  later(SETTLED);
+  const held = await read(await check(requestId));
+  assert.equal(held.status, 503); assert.equal(held.held, true);
+  assert.equal(held.error, "We could not complete that booking. We've asked the owner to check Friday, December 4 at 8:00 AM and confirm it with you, so please don't book another time. You can also call us at (812) 555-0100.");
+  assert.equal(checks(sent).length, 1);
+  assert.match(sent[0].subject, /^Online booking to check: Dana Miller, Friday, December 4 at 8:00 AM$/);
+  assert.equal((await read(await check(requestId))).held, true);
+  assert.equal((await read(await post({ requestId, slotStart: slots[0].start }))).held, true);
+  assert.equal(checks(sent).length, 1, 'the owner is asked once');
+  assert.equal(provider.calls.length, 1, 'a held request is never written again');
+}));
+
+test('when the owner email fails, the visitor is told to call, not that the owner was asked', async () => setup(async ({ slots, post, check, later, provider, sent }) => {
+  const requestId = randomUUID();
+  provider.state.lose = 1; provider.state.blind = true;
+  await post({ requestId, slotStart: slots[0].start, email: 'dana@exmaple.com' });
+  provider.state.blind = false;
+  const [event] = provider.events.values();
+  provider.events.set(event.id, { ...event, start: { ...event.start, dateTime: slots[1].start } });
+  const changed = await read(await post({ requestId, slotStart: slots[0].start, email: 'dana@example.com' }));
+  assert.equal(changed.error, "Your first try may already have booked Friday, December 4 at 8:00 AM. Please call us at (812) 555-0100 to confirm it, and don't book another time.");
+  const other = randomUUID();
+  provider.state.drop = true; provider.state.blind = true;
+  assert.equal((await post({ requestId: other, slotStart: slots.at(-1).start })).status, 202);
+  later(SETTLED);
+  const held = await read(await check(other));
+  assert.equal(held.error, "We could not complete that booking. Please call us at (812) 555-0100 to confirm it, and don't book another time.");
+  assert.ok(checks(sent).length >= 2, 'each notice was tried');
+}, { mailOk: false }));
+
+test('an answer lost on the way to the phone: the check reports the booking, with no second event or owner email', async () => setup(async ({ slots, post, check, provider, sent }) => {
+  const requestId = randomUUID();
+  const booked = await read(await post({ requestId, slotStart: slots[0].start })); // the phone never receives this
+  assert.equal(booked.booked, true);
+  const reads = provider.reads;
+  const asked = await read(await check(requestId));
+  assert.equal(asked.booked, true);
+  assert.equal(asked.label, 'Friday, December 4 at 8:00 AM');
+  assert.equal(provider.reads, reads, 'a recorded booking is answered from the record');
+  assert.equal(provider.calls.length, 1); assert.equal(sent.length, 1);
+}));
+
+// The check itself
+test('the check never writes an event and answers only what is recorded', async () => setup(async ({ slots, post, check, later, provider }) => {
+  assert.equal((await read(await check(randomUUID()))).failed, true, 'an unknown key booked nothing');
+  assert.equal((await check('not-a-key')).status, 400);
+  const requestId = randomUUID();
+  provider.state.drop = true;
+  await post({ requestId, slotStart: slots[0].start });
+  for (let i = 0; i < 4; i++) { await check(requestId); later(10000); }
+  assert.equal(provider.calls.length, 1, 'checks only read');
+}));

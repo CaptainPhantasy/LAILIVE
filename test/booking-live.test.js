@@ -91,9 +91,25 @@ test('manual Calendar moves and cancellations free the original confirmed slot',
   assert.equal((await booking.reserve({ ...details, requestId: 'after-cancellation' })).booked, true);
 }));
 
+// The calendar's read-back is unreachable for the next `count` reads.
+function blindReads(provider, count = 1) {
+  const read = provider.get;
+  provider.get = async id => { if (count > 0) { count--; throw new Error('Calendar unreachable'); } return read(id); };
+}
+
+test('a lost write answer is settled against the calendar before the first answer', async () => withBooking(async ({ booking, provider, pg }) => {
+  const original = provider.insert;
+  provider.insert = async event => { await original(event); throw new Error('Response lost'); };
+  const first = await booking.reserve(details);
+  assert.equal(first.booked, true, 'the event read back is the booking');
+  assert.equal((await pg.query('SELECT status FROM legacy_live_bookings')).rows[0].status, 'confirmed');
+  assert.equal(provider.calls.length, 1);
+}));
+
 test('unknown write outcome keeps its durable slot hold and reconciles instead of sending twice', async () => withBooking(async ({ booking, provider, pg }) => {
   const original = provider.insert;
   provider.insert = async event => { await original(event); throw new Error('Response lost'); };
+  blindReads(provider);
   const first = await booking.reserve(details);
   assert.equal(first.booked, false); assert.equal(first.uncertain, true);
   assert.equal((await pg.query('SELECT status FROM legacy_live_bookings')).rows[0].status, 'uncertain');
@@ -109,6 +125,7 @@ test('a Zapier freeBusy projection of an inserted event stays uncertain until a 
     // Observed runtime failure: a cached freeBusy projection removed the event receipt.
     return { kind: 'calendar#event', timeMin: null, timeMax: null, calendars: null };
   };
+  blindReads(provider);
   const result = await booking.reserve(details);
   assert.equal(result.booked, false); assert.equal(result.uncertain, true);
   assert.equal((await pg.query('SELECT status FROM legacy_live_bookings')).rows[0].status, 'uncertain');
@@ -120,6 +137,7 @@ test('a Zapier freeBusy projection of an inserted event stays uncertain until a 
 test('reconcile confirms a stored uncertain reservation from the calendar without inserting a second event', async () => withBooking(async ({ booking, provider, pg }) => {
   const original = provider.insert;
   provider.insert = async event => { await original(event); throw new Error('Response lost'); };
+  blindReads(provider);
   assert.equal((await booking.reserve(details)).booked, false);
   const row = (await pg.query('SELECT request_id, event_id FROM legacy_live_bookings')).rows[0];
   const result = await booking.reconcile({ requestId: row.request_id });
@@ -136,6 +154,7 @@ test('reconcile confirms a stored uncertain reservation from the calendar withou
 test('reconcile never confirms a cancelled, moved, missing or foreign reservation', async () => withBooking(async ({ booking, provider, pg }) => {
   const original = provider.insert;
   provider.insert = async event => { await original(event); throw new Error('Response lost'); };
+  blindReads(provider);
   await booking.reserve(details);
   const row = (await pg.query('SELECT request_id, event_id FROM legacy_live_bookings')).rows[0];
   const event = provider.events.get(row.event_id), status = async () => (await pg.query('SELECT status FROM legacy_live_bookings')).rows[0].status;

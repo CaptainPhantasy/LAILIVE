@@ -48,7 +48,7 @@
       button.style.animationDelay = `${Math.min(index, 8) * 20}ms`;
       button.textContent = timeOf(slot.start);
       button.setAttribute('aria-selected', String(state.slot?.start === slot.start));
-      button.addEventListener('click', () => { dropReview(); state.slot = slot; state.requestId = uuid(); $('times-error').hidden = true; renderSlots(); setChosen(); showError(''); });
+      button.addEventListener('click', () => { if (state.checking) return; dropReview(); state.slot = slot; state.requestId = uuid(); $('times-error').hidden = true; renderSlots(); setChosen(); showError(''); });
       grid.appendChild(button);
     });
   };
@@ -69,7 +69,7 @@
       const big = document.createElement('b'); big.textContent = String(date.getUTCDate());
       const month = document.createElement('small'); month.textContent = date.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short' });
       button.append(small, big, month);
-      button.addEventListener('click', () => { dropReview(); state.day = key; state.slot = null; renderDays(); renderSlots(); setChosen(); });
+      button.addEventListener('click', () => { if (state.checking) return; dropReview(); state.day = key; state.slot = null; renderDays(); renderSlots(); setChosen(); });
       list.appendChild(button);
     }
     $('prev').disabled = state.from <= today;
@@ -104,8 +104,8 @@
     main.setAttribute('aria-busy', 'false');
   };
 
-  $('prev').addEventListener('click', () => { if (state.from > today) { const back = addDays(state.from, -7); state.from = back < today ? today : back; load(); } });
-  $('next').addEventListener('click', () => { state.from = addDays(state.from, 7); load(); });
+  $('prev').addEventListener('click', () => { if (!state.checking && state.from > today) { const back = addDays(state.from, -7); state.from = back < today ? today : back; load(); } });
+  $('next').addEventListener('click', () => { if (state.checking) return; state.from = addDays(state.from, 7); load(); });
 
   const field = id => $(id).value.trim();
   // Details a Darla booking link carries in, for the owner to check and confirm.
@@ -129,26 +129,50 @@
     confirmError('');
     $('form').hidden = true; $('confirm').hidden = false; $('book').focus();
   });
-  $('change').addEventListener('click', () => { state.slot = null; state.review = null; $('confirm').hidden = true; $('form').hidden = false; renderSlots(); setChosen(); showError(''); });
+  $('change').addEventListener('click', () => { if (state.checking) return; state.slot = null; state.review = null; $('confirm').hidden = true; $('form').hidden = false; renderSlots(); setChosen(); showError(''); });
   $('back').addEventListener('click', () => { state.review = null; $('confirm').hidden = true; $('form').hidden = false; });
 
+  // One booking key per chosen time, kept across retries and corrections.
+  // A Confirm books it; after an answer that never arrived (or arrived
+  // unreadable) the page only asks the server what happened to that key, and
+  // tells the visitor what the server recorded.
+  const read = async request => {
+    try {
+      const response = await request;
+      const body = await response.json().catch(() => null);
+      return body && typeof body === 'object' ? { status: response.status, body } : { unknown: true };
+    } catch { return { unknown: true }; }
+  };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const unsettled = r => r.unknown || r.body.pending;
   $('book').addEventListener('click', async () => {
     const review = state.review;
     if (!review) return;
-    const button = $('book');
-    button.disabled = true; button.textContent = 'Booking';
-    // No answer, or one that is not ours (a dropped signal, a gateway page),
-    // means the booking may have gone through: it is retried as the same one.
-    let body = {}, status = 0, unknown = false;
-    try {
-      const response = await fetch('/api/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: review.requestId, slotStart: review.slotStart, name: review.name, email: review.email, phone: review.phone, need: review.need, confirmed: true }) });
-      status = response.status; body = await response.json().catch(() => null);
-      if (!body || typeof body !== 'object') { body = {}; unknown = true; }
-    } catch { body = {}; unknown = true; }
-    button.disabled = false; button.textContent = 'Confirm booking';
-    // A try that may have reached the calendar is retried with exactly the
-    // same details: the summary stays up and Confirm sends it again.
-    if ((body.retrySame || unknown) && state.review === review) { confirmError(body.error || "We didn't hear back about that booking. Please press Confirm booking again; if it already went through, you won't be booked twice."); $('book').focus(); return; }
+    const button = $('book'), back = $('back');
+    // While a booking's outcome is open, the time cannot be changed, so a
+    // second key is never started beside it.
+    state.checking = true;
+    button.disabled = true; back.disabled = true; button.textContent = 'Booking';
+    let result = await read(fetch('/api/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: review.requestId, slotStart: review.slotStart, name: review.name, email: review.email, phone: review.phone, need: review.need, confirmed: true }) }));
+    for (let tries = 0; unsettled(result) && state.review === review && tries < 24; tries++) {
+      button.textContent = 'Checking';
+      confirmError('Checking that booking with the calendar. This can take a minute; please keep this page open.');
+      await wait(tries < 3 ? 2000 : 4000);
+      result = await read(fetch(`/api/book?request=${encodeURIComponent(review.requestId)}`, { headers: { accept: 'application/json' } }));
+    }
+    state.checking = false;
+    button.disabled = false; back.disabled = false; button.textContent = 'Confirm booking';
+    if (state.review !== review) return;
+    if (unsettled(result)) {
+      // Still no word after the checks: nothing more is pressed or booked here.
+      state.review = null; confirmError('');
+      $('confirm').hidden = true; $('form').hidden = false;
+      showError(`We couldn't confirm that booking yet. ${state.phone ? `Please call us at ${state.phone}` : 'Please contact us'} before booking another time.`);
+      return;
+    }
+    const { status, body } = result;
+    // Recorded as not booked: the same summary and key may try again.
+    if (body.failed) { confirmError(body.error); button.focus(); return; }
     state.review = null; confirmError('');
     if (body.booked) {
       $('confirm').hidden = true; $('done').hidden = false; $('change').hidden = true;
