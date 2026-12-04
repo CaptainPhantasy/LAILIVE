@@ -707,3 +707,76 @@ test('an expense said in a sentence is recorded when the reading says it is one,
   assert.match(requestInstructions, /With no file: only when he states an expense he paid and its amount/);
   assert.match(requestInstructions, /Leave it false for everything else, including: money a customer paid him, or a receipt he wants written for a customer;/);
 });
+
+// PR 79 final review, round five.
+test('a correction keeps every letter of the vendor or category he writes', async t => {
+  const today = '2026-12-04';
+  const change = text => readCorrections(text, { subjectRef: 8, today }).map(c => c.change);
+  assert.deepEqual(change('vendor Isley Waste Services'), [{ party: 'Isley Waste Services' }]);
+  assert.deepEqual(change('vendor Wasson Nursery'), [{ party: 'Wasson Nursery' }]);
+  assert.deepEqual(change('from Islander Supply'), [{ party: 'Islander Supply' }]);
+  assert.deepEqual(readCorrections('L8 vendor Island Disposal', { today }), [{ ref: 8, change: { party: 'Island Disposal' } }]);
+  assert.deepEqual(change('category tools'), [{ category: 'tools' }]); assert.deepEqual(change('category Tools and equipment'), [{ category: 'Tools and equipment' }]);
+  assert.deepEqual(change('category today'), [{ category: 'today' }], 'not "day"');
+  // The linking words still work when they are words.
+  assert.deepEqual(change('vendor is Wasson Nursery'), [{ party: 'Wasson Nursery' }]); assert.deepEqual(change('category to office'), [{ category: 'office' }]);
+  assert.deepEqual(change('category: tools'), [{ category: 'tools' }]); assert.deepEqual(change('amount is 84.12'), [{ amount: 8412 }]); assert.deepEqual(change('date was 12/2'), [{ date: '2026-12-02' }]);
+  const { email, entries } = await world(t);
+  const first = await email('expense 180 trash pickup', { subject: 'x' });
+  const fixed = await email('vendor Isley Waste Services', { subject: `Re: ${first.mail[0].subject}` });
+  assert.match(fixed.mail[0].body, /^Changed\. L1: \$180\.00 paid to Isley Waste Services on /);
+  const sorted = await email('category tools', { subject: `Re: ${fixed.mail[0].subject}` });
+  assert.match(sorted.mail[0].body, /filed under Tools and equipment\./);
+  await email('L1 vendor Island Disposal', { subject: 'fix' });
+  assert.deepEqual((await entries()).map(e => [e.party, e.category]), [['Island Disposal', 'Tools and equipment']]);
+});
+
+test('the amount on an expense line is the number written as money, never a count', async t => {
+  const { expenseEntry } = await import('../lib/books.js');
+  const today = '2026-12-04';
+  assert.deepEqual(expenseEntry('expense 2 nights at the Holiday Inn in Fort Wayne 240.18', today), { cents: 24018, day: '', words: '2 nights at the Holiday Inn in Fort Wayne' });
+  assert.deepEqual(expenseEntry('expense 3 bags of concrete mix Menards $18.57', today), { cents: 1857, day: '', words: '3 bags of concrete mix Menards' });
+  assert.deepEqual(expenseEntry('expense 89.99 Harbor Freight 2 ton jack', today), { cents: 8999, day: '', words: 'Harbor Freight 2 ton jack' });
+  assert.deepEqual(expenseEntry('expense 60 Rural King 11/22', today), { cents: 6000, day: '2026-11-22', words: 'Rural King' }, 'a whole number is the amount when it is the only number');
+  // Two whole numbers, or two amounts: which is the money is not assumed.
+  for (const line of ['expense 40 parts 2 boxes', 'expense 5 gallons of paint 2 brushes', 'expense 18.57 Menards and 240.18 Holiday Inn']) assert.deepEqual(expenseEntry(line, today), { unsure: true }, line);
+  const { email, entries } = await world(t);
+  assert.match((await email('expense 2 nights at the Holiday Inn in Fort Wayne 240.18', { subject: 'a' })).mail[0].body, /^L1: \$240\.18 paid to Holiday Inn on December 4, 2026, filed under Travel\./);
+  assert.match((await email('expense 3 bags of concrete mix Menards $18.57', { subject: 'b' })).mail[0].body, /^L2: \$18\.57 paid to Menards on /);
+  const open = await email('expense 40 parts 2 boxes', { subject: 'c' });
+  assert.equal(open.outcome, 'books-question'); assert.equal(open.mail[0].subject, '[Books] Not recorded: which number is the amount?');
+  assert.match(open.mail[0].body, /^Not recorded: "expense 40 parts 2 boxes" has more than one number and I could not tell which is the amount\. Send it with the amount written as money, like this: expense 240\.18 Holiday Inn 2 nights/);
+  // A clear line beside an open one is still recorded.
+  const two = await email('expense 12.00 parking\nexpense 40 parts 2 boxes', { subject: 'd' });
+  assert.equal(two.outcome, 'books-expense'); assert.match(two.mail[0].body, /^L3: \$12\.00 paid to parking[\s\S]*Not recorded: "expense 40 parts 2 boxes"/);
+  assert.deepEqual((await entries()).map(e => e.amount_cents), [24018, 1857, 1200]);
+});
+
+test('a request written after an expense on the same line is never dropped unread', async t => {
+  const { expenseEntry, statements } = await import('../lib/books.js');
+  assert.equal(expenseEntry('expense 60 Shell, and send Tom Becker his invoice for the roof patch', '2026-12-04'), null, 'a comma that is not before a day means the line says more');
+  assert.deepEqual(statements('Hi Darla,\nexpense 45.10 Shell gas. Please send me the books for November\nThanks'), ['expense 45.10 Shell gas.', 'Please send me the books for November']);
+  const { email, entries, read } = await world(t);
+  // The reading says these are not just expenses: the whole email is Darla's, and nothing is booked.
+  assert.equal((await email('expense 60 Shell, and send Tom Becker his invoice for the roof patch', { subject: 'a' })).outcome, 'answered');
+  assert.equal((await email('expense 45.10 Shell gas. Please send me the books for November', { subject: 'b' })).outcome, 'answered');
+  assert.equal(read.length, 2); assert.deepEqual(await entries().catch(() => []), []);
+  // The reading says it is an expense: the expense is recorded and the request is named as not acted on.
+  const told = await email('expense 45.10 Shell gas. Please send me the books for November', { subject: 'c', receipt: true });
+  assert.equal(told.outcome, 'books-expense');
+  assert.match(told.mail[0].body, /L1: \$45\.10 paid to Shell on [\s\S]*Not read: "Please send me the books for November"\. I did not act on that line\./);
+  // A sentence with money in it, recorded on the reading's word, is flagged as a sentence.
+  const spoken = await email('Spent $60.00 at Shell, and send Tom Becker his invoice for the roof patch', { subject: 'd', receipt: true });
+  assert.match(spoken.mail[0].body, /L2 came from a sentence, not a plain expense line\. I recorded only the expense in it; if that sentence also asks for something, send that in its own email\./);
+  // The day after a comma is still part of the entry.
+  assert.equal((await email('expense 45.10 Shell gas, yesterday', { subject: 'e' })).outcome, 'books-expense');
+});
+
+test('a place after "at" keeps its whole name, and Sherwin Williams is Sherwin Williams', async t => {
+  const { vendorIn, categoryByRule } = await import('../lib/books.js');
+  assert.equal(vendorIn('parking at the permit office'), 'permit office'); assert.equal(vendorIn('Sherwin Williams paint'), 'Sherwin Williams'); assert.equal(vendorIn('sherwin-williams primer'), 'sherwin-williams');
+  assert.equal(categoryByRule('Sherwin Williams paint'), 'Materials and supplies'); assert.equal(vendorIn('Shell gas'), 'Shell'); assert.equal(vendorIn('shell gas'), 'shell');
+  const { email, entries } = await world(t);
+  await email('expense 14 parking at the permit office\nexpense 88.20 Sherwin Williams paint', { subject: 'x' });
+  assert.deepEqual((await entries()).map(e => [e.party, e.amount_cents]), [['permit office', 1400], ['Sherwin Williams', 8820]]);
+});
