@@ -135,7 +135,7 @@ The Full Menu
 
 ## Everything that's already built.
 
-Six categories. Every solution in production. Every solution named for what it does, not what it runs on.
+Five categories. Every solution in production. Every solution named for what it does, not what it runs on.
 
 I Fill The Calendar II Run The Business III Look Bigger Than You Are IV Be Everywhere Without Working More V Sleep At Night
 Fill The Calendar
