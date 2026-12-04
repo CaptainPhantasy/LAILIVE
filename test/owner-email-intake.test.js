@@ -348,7 +348,7 @@ test('a send request sends only when everything but the facts is the send itself
   const kai = { title: 'Deposit', fields: { client: { name: 'Kai Lee', company: 'Lee Co' } }, items: [{ description: 'Deposit' }] };
   for (const no of ['send invoice to kai@example.com once hes paid the deposit', 'Invoice Kai Lee $400. Send it to kai@example.com if he says yes on the call', 'Invoice Kai Lee $400. send invoice to kai@example.com in 2 days', 'send invoice to kai@example.com. actually no.', 'send invoice to kai@example.com, need your eyes on it', 'send invoice to kai@example.com after the job is done', 'send invoice to kai@example.com when the work is finished', 'send invoice to kai@example.com unless you see a problem', 'send invoice to kai@example.com in an hour', 'send invoice to kai@example.com on the 15th', 'send invoice to kai@example.com on dec 15', 'send invoice to kai@example.com after lunch', 'send invoice to kai@example.com eventually', 'maybe send invoice to kai@example.com', 'send invoice to kai@example.com?', 'should i send this invoice to kai@example.com', 'prepare an invoice to send to kai@example.com'])
     assert.equal(sendRequested(no, 'kai@example.com', kai), false, no);
-  assert.equal(sendRequested('send this invoice to dana@example.com: Dana Wu, Wu Bakery, menu page update 350', 'dana@example.com', { fields: { client: { name: 'Dana Wu', company: 'Wu Bakery' } }, items: [{ description: 'Menu page update' }] }), true);
+  assert.equal(sendRequested('send this invoice to dana@example.com: Dana Wu, Wu Bakery, menu page update 350', 'dana@example.com', { fields: { client: { name: 'Dana Wu', company: 'Wu Bakery' } }, items: [{ description: 'Menu page update', qty: 1, unit_price: 350 }] }), true);
   assert.equal(sendRequested('Invoice Jane Doe at Doe LLC for the receptionist setup, $640. Send this invoice to jane@doe.test.\n\nThanks\nDouglas Talley\nLegacy AI', 'jane@doe.test', { fields: { client: { name: 'Jane Doe', company: 'Doe LLC' } }, items: [{ description: 'Receptionist setup' }] }), true, 'his signature is not part of the instruction');
 });
 
@@ -682,4 +682,16 @@ test('a Board memo goes out only to a named person and only once its analysis is
   assert.equal(canSendDraft({ kind: 'board_request', recipient: 'sam@partner.test', content: 'Hire?' }), false);
   assert.equal(canSendDraft({ kind: 'letter', recipient: 'sam@partner.test', content: 'Hi' }), true);
   assert.equal(canSendDraft({ kind: 'letter', recipient: '', content: 'Hi' }), false);
+});
+
+// Stage 2 review 6182085291 at 7b62f4d: a second address, a time after the send, and a polite second line under an approval.
+test('a second address or a number after the send holds it, and a polite line under an approval still approves', () => {
+  const facts = { fields: { client: { name: 'Jane Doe' } }, items: [{ description: 'Website setup' }] };
+  for (const no of ['Invoice Jane Doe $500 for website setup. Send it to jane@example.test and bob@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test, bob@example.test.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test at 3.30.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test at 10.30.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test at 0900.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test at 1500.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test in 10.', 'Invoice Jane Doe $500 for website setup. Send it to jane@example.test: website setup 3.30'])
+    assert.equal(sendRequested(no, 'jane@example.test', facts), false, no);
+  assert.equal(sendRequested('Invoice Jane Doe $500.50 for website setup. Send it to jane@example.test.', 'jane@example.test', facts), true, 'a price before the send still sends');
+  for (const yes of ['Approve\nThanks Darla', 'Approve\nThanks, Darla', 'Approved.\nPlease send it.', 'Yes\nGo ahead and send it', 'Looks good\nThanks so much', 'Approve\nSent from my Galaxy'])
+    assert.equal(isApproval(yes), true, yes);
+  for (const no of ['Approve\nThanks Darla, make it 450', 'Approve\nSent from my phone change the total', 'Approve\nThanks Jane', 'Yes\nSend it Monday'])
+    assert.equal(isApproval(no), false, no);
 });
