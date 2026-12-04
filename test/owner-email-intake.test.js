@@ -1027,7 +1027,7 @@ test('every email-lane case from the PR 56 rounds approves or holds exactly as t
     if (item.type === 'reply') assert.equal(isApproval(item.text, item.kind ?? undefined), item.approve, `${item.id}: ${item.text}`);
     else assert.equal(sendRequested(item.text, item.recipient, { kind: item.kind, fields: { client: { name: item.name ?? undefined } } }, { subject: item.subject }), item.send, `${item.id}: ${item.text}`);
   }
-  assert.equal(cases.filter(item => item.approve).length, 56);
+  assert.equal(cases.filter(item => item.approve).length, 58);
   assert.equal(cases.filter(item => item.send).length, 0);
   for (const id of ['QA4', 'QA12', 'QA14', 'QA1', 'QA6', 'QA7', 'QA8', 'TA9'])
     for (const item of cases.filter(entry => entry.id === id || entry.id === `${id}r`)) assert.ok(!item.approve && !item.send, `${item.id} is a recorded false send and must hold`);

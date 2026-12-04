@@ -863,7 +863,7 @@
   "type": "reply",
   "kind": "invoice",
   "text": "Yep send it\nOn Thu, Dec 3, 2026 at 5:45 PM Darla <darla@legacyai.space> wrote:\n> Your invoice was saved.\n> Reply APPROVE to email it",
-  "approve": false
+  "approve": true
  },
  {
   "id": "XM2",
@@ -965,7 +965,7 @@
   "type": "reply",
   "kind": "invoice",
   "text": "Sounds good. Go ahead and send.\nOn Thu, Dec 3, 2026 at 5:45 PM Darla <darla@legacyai.space> wrote:\n> Your invoice was saved.\n> Reply APPROVE to email it",
-  "approve": false
+  "approve": true
  },
  {
   "id": "XM8",
