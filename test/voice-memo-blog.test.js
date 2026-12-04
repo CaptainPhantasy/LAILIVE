@@ -4,7 +4,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createOwnerEmailIntake, requestSchema, requestInstructions } from '../lib/owner-email-intake.js';
-import { createVoiceMemoBlog, createMemoTranscriber, createMemoWriter, audioAttachments, unsaidFigures, slugFor, memoPostSchema } from '../lib/voice-memo.js';
+import { createVoiceMemoBlog, createMemoTranscriber, createMemoWriter, audioAttachments, unsaidFigures, slugFor, memoPostSchema, isPublishApproval, isTakeDown, chooseRecording } from '../lib/voice-memo.js';
+import { createOwnerMailer } from '../lib/assistant.js';
 import { renderBody } from '../lib/blog-pages.js';
 import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
@@ -111,7 +112,7 @@ test('a memo shared from the phone becomes one draft and one review email; nothi
     assert.deepEqual([].concat(notice.to), OWNER_ADDRESSES);
     assert.match(notice.subject, /^Blog draft for approval: A leaking water heater on Maple Street \[Post [0-9a-f]{8} v1\]$/);
     assert.match(notice.body, /New Recording 12\.m4a/);
-    assert.match(notice.body, /reply APPROVE to publish it as it is at https:\/\/legacyai\.space\/blog\/a-leaking-water-heater-on-maple-street/);
+    assert.match(notice.body, /reply with the one word APPROVE to publish it as it is at https:\/\/legacyai\.space\/blog\/a-leaking-water-heater-on-maple-street/);
     assert.match(notice.body, /Nothing is published until you approve\./);
     assert.equal(notice.replyTo, 'darla@legacyai.space');
     const row = (await s.pg.query('SELECT status, version, transcript, social FROM legacy_blog_posts')).rows[0];
@@ -149,7 +150,7 @@ test('the review page shows the post, what he said, the email and five social po
 
     const post = await s.get('?slug=a-leaking-water-heater-on-maple-street');
     assert.equal(post.status, 200);
-    assert.match(post.headers.get('cache-control'), /public/);
+    assert.equal(post.headers.get('cache-control'), 'public, max-age=0, s-maxage=0, must-revalidate');
     const live = await post.text();
     assert.match(live, /<h1>A leaking water heater on Maple Street<\/h1>/);
     assert.match(live, /We &lt;b&gt;stand&lt;\/b&gt; behind the work\./);
@@ -168,7 +169,8 @@ test('the review page shows the post, what he said, the email and five social po
 
     // He gets the live link with the email and the five social posts to copy.
     assert.equal(s.sent.length, 2);
-    assert.equal(s.sent[1].subject, 'Published: A leaking water heater on Maple Street');
+    assert.match(s.sent[1].subject, /^Published: A leaking water heater on Maple Street \[Post [0-9a-f]{8} v\d+\]$/);
+    assert.match(s.sent[1].body, /To change the post or take it down, open its review page:\nhttps:\/\/legacyai\.space\/api\/frontdesk\/blog-post\?token=/);
     assert.match(s.sent[1].body, /Your post is live:\nhttps:\/\/legacyai\.space\/blog\/a-leaking-water-heater-on-maple-street/);
     assert.match(s.sent[1].body, /Subject: A water heater that rusted through/);
     assert.match(s.sent[1].body, /\n5\. Water heater over ten years old\?/);
@@ -243,7 +245,7 @@ test('replying APPROVE to the draft email publishes that revision; other replies
 
     s.box.messages.push(reply(34, 'Approve', subject.replace(' v1]', ' v2]')));
     assert.deepEqual((await (await s.intake(hook())).json()).outcomes, ['published']);
-    assert.equal(s.sent.at(-1).subject, 'Published: A leaking water heater on Maple Street');
+    assert.match(s.sent.at(-1).subject, /^Published: A leaking water heater on Maple Street \[Post/);
     assert.match(await (await s.get('?slug=a-leaking-water-heater-on-maple-street')).text(), /One more line\./);
     // Approving twice publishes nothing twice.
     const count = s.sent.length;
@@ -407,5 +409,220 @@ test('the default hearing and writing steps call the gateway with the audio and 
   assert.match(asked.write.instructions, /Never add a fact/);
   assert.match(asked.write.instructions, /An earlier post\./);
   assert.deepEqual(JSON.parse(asked.write.prompt), { transcript: TRANSCRIPT });
+  assert.doesNotMatch(asked.write.instructions, /directions/);
+  // What he wrote with the recording reaches the writer as directions.
+  await write({ transcript: TRANSCRIPT, company: { name: 'Simple Man Plumbing' }, note: 'Write this up for the blog, but leave out the street name.' });
+  assert.deepEqual(JSON.parse(asked.write.prompt), { transcript: TRANSCRIPT, directions: 'Write this up for the blog, but leave out the street name.' });
+  assert.match(asked.write.instructions, /The input also carries directions: what he wrote in the email with the recording\. Follow them where they say what to leave out/);
   await assert.rejects(createMemoWriter({ env: {}, gateway })({ transcript: TRANSCRIPT, company: { name: 'x' } }), error => error.notConnected === true);
+});
+
+// ---- Review 6182663938 and the automated review ------------------------------
+
+const replyTo = (s, uid, text, subject) => { s.box.messages.push({ uid, from: { address: OWNER }, subject, messageId: `<reply-${uid}@mail.test>`, date: new Date().toISOString(), source: raw(OWNER, subject, [textPart(text)]), text }); return s.intake(hook()).then(r => r.json()).then(j => j.outcomes); };
+
+test('only an instruction to publish publishes: "send it to the customer" and other approvals of a document do not', async () => {
+  for (const text of ['APPROVE', 'Approve', 'approved.', 'Publish it', 'Yes, publish it please', 'Approve and publish', 'APPROVE\n\nSent from my iPhone', 'OK, approve. Thanks Darla']) assert.equal(isPublishApproval(text), true, text);
+  for (const text of ['Please send it to the customer.', 'Send it', 'Yes, send it to Dana', 'Looks good', 'Go ahead', 'Yes', 'Approve, but change the title first', 'Approve it and email it to my customers', 'Do not publish', 'Publish it?', 'Unpublish it', '']) assert.equal(isPublishApproval(text), false, text);
+  const s = await setup({ messages: [memoMessage(91)] });
+  try {
+    await s.intake(hook());
+    const subject = `Re: ${s.sent[0].subject}`;
+    assert.deepEqual(await replyTo(s, 92, 'Please send it to the customer.', subject), ['post-reply-held']);
+    assert.deepEqual(await replyTo(s, 93, 'Looks good, go ahead', subject), ['post-reply-held']);
+    assert.equal((await s.get('?slug=a-leaking-water-heater-on-maple-street')).status, 404);
+    assert.equal((await s.pg.query('SELECT status FROM legacy_blog_posts')).rows[0].status, 'draft');
+    assert.match(s.sent.at(-1).body, /Nothing was changed, published or sent to anyone: by email I publish a post only on a reply of the one word APPROVE, and I do not send it to customers\./);
+    assert.deepEqual(await replyTo(s, 94, 'Approve', subject), ['published']);
+    assert.equal((await s.get('?slug=a-leaking-water-heater-on-maple-street')).status, 200);
+  } finally { await s.pg.close(); }
+});
+
+test('with several recordings the one he names is used; when none is named he is asked and nothing is heard', async () => {
+  const two = [{ filename: 'Customer voicemail.mp3' }, { filename: 'Job walk.m4a' }];
+  assert.equal(chooseRecording(two, 'Write up Job walk.m4a for the blog. The voicemail is background.').filename, 'Job walk.m4a');
+  assert.equal(chooseRecording(two, 'write up the job walk for the blog').filename, 'Job walk.m4a');
+  assert.equal(chooseRecording(two, 'Write this up for the blog'), null);
+  assert.equal(chooseRecording(two, 'Use Job walk.m4a and Customer voicemail.mp3'), null);
+  assert.equal(chooseRecording([two[0]], 'anything').filename, 'Customer voicemail.mp3');
+  const both = (uid, subject, text) => ({ uid, from: { address: OWNER }, subject, messageId: `<two-${uid}@mail.test>`, date: new Date().toISOString(), text, source: raw(OWNER, subject, [textPart(text), audioPart('Customer voicemail.mp3', 'audio/mpeg'), audioPart('Job walk.m4a', 'audio/x-m4a')]) });
+  const heard = [];
+  const s = await setup({
+    messages: [both(101, 'Blog post', 'Darla, write up Job walk.m4a for the blog. The customer voicemail is only background.'), both(102, 'Another one', 'Write the recording up for the blog.'), both(103, 'Job walk', '')],
+    transcribe: async ({ audio }) => { heard.push(audio.filename); return { text: TRANSCRIPT }; },
+    extract: async () => ({ kind: 'question', title: 'Blog post', content: 'Write the recording up for the blog.', from_memo: true }),
+  });
+  try {
+    assert.deepEqual((await (await s.intake(hook())).json()).outcomes, ['voice-memo-drafted', 'voice-memo-which', 'voice-memo-which']);
+    assert.deepEqual(heard, ['Job walk.m4a'], 'the customer voicemail was never sent to the transcriber');
+    assert.match(s.sent[0].body, /I wrote up your voice memo \(Job walk\.m4a\)/);
+    assert.match(s.sent[1].subject, /^Which recording\? Another one$/);
+    assert.match(s.sent[1].body, /has 2 recordings attached \(Customer voicemail\.mp3, Job walk\.m4a\), and I could not tell which one/);
+    assert.equal((await s.pg.query('SELECT count(*)::int AS n FROM legacy_blog_posts')).rows[0].n, 1);
+  } finally { await s.pg.close(); }
+});
+
+test('a notice whose send had an unknown result is retried under the same key, so the provider sends it once', async () => {
+  const requests = []; let lose = 1;
+  // The production mailer with a stand-in provider that accepts the first request and loses its response.
+  const provider = async (url, init) => { requests.push({ key: init.headers['Idempotency-Key'], subject: JSON.parse(init.body).subject }); if (lose-- > 0) throw new Error('socket hang up'); return Response.json({ id: 'sent' }); };
+  const mailEnv = { ...env, RESEND_API_KEY: 'test-key-not-real' };
+  const pg = new PGlite(); const db = drizzle(pg);
+  const memo = createVoiceMemoBlog({ getDb: () => db, env: mailEnv, log: () => {}, mail: createOwnerMailer({ env: mailEnv, fetcher: provider }), transcribe: async () => ({ text: TRANSCRIPT }), write: async () => POST });
+  const key = 'f'.repeat(64), other = '9'.repeat(64), audio = { filename: 'm.m4a', bytes: 5000, base64: 'AAAA' }, owner = { addresses: [OWNER] };
+  try {
+    await memo.transcript({ key, audio });
+    await assert.rejects(memo.draftFromMemo({ owner, key, subject: 'm' }), /notice was not delivered/);
+    assert.equal((await memo.draftFromMemo({ owner, key, subject: 'm' })).outcome, 'voice-memo-drafted');
+    assert.equal(requests.length, 2);
+    assert.match(requests[0].key, /^[0-9a-f]{48}$/);
+    assert.equal(requests[0].key, requests[1].key, 'the retry reuses the key');
+    // The refusal path carries its own stable key, different from another memo's.
+    lose = 1;
+    const refused = await memo.transcript({ key: other, audio: { ...audio, bytes: 30 * 1048576 } });
+    await assert.rejects(memo.tellRefusal({ owner, key: other, subject: 'big', filename: 'm.m4a', refusal: refused.refusal }), /was not delivered/);
+    assert.equal(await memo.tellRefusal({ owner, key: other, subject: 'big', filename: 'm.m4a', refusal: refused.refusal }), true);
+    assert.equal(requests[2].key, requests[3].key);
+    assert.notEqual(requests[2].key, requests[0].key);
+    assert.equal(requests.every(r => r.key), true);
+  } finally { await pg.close(); }
+});
+
+test('a published post stays manageable after its link runs out: a new link is emailed, and TAKE IT DOWN works by reply', async () => {
+  let clock = Date.now();
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const memo = createVoiceMemoBlog({ getDb: () => db, env, now: () => clock, log: () => {}, mail: async m => { sent.push(m); }, transcribe: async () => ({ text: TRANSCRIPT }), write: async () => POST });
+  const key = '7'.repeat(64), owner = { addresses: [OWNER] };
+  const linkIn = message => new URL(/https:\/\/\S+blog-post\?token=\S+/.exec(message.body)[0]);
+  try {
+    await memo.transcript({ key, audio: { filename: 'm.m4a', bytes: 5000, base64: 'AAAA' } });
+    await memo.draftFromMemo({ owner, key, subject: 'm' });
+    const first = linkIn(sent[0]);
+    const id = (await pg.query('SELECT id FROM legacy_blog_posts')).rows[0].id;
+    assert.equal((await memo.publish(id, 1, { owner })).ok, true);
+    assert.match(sent[1].subject, /^Published: .* \[Post [0-9a-f]{8} v2\]$/);
+    assert.match(sent[1].body, /reply to this email with the words TAKE IT DOWN/);
+    clock += 31 * 86400000;
+    // The old link: nothing is shown, a new link goes to his email only, once.
+    const expired = await memo.review(new Request(first));
+    assert.equal(expired.status, 401);
+    const page = await expired.text();
+    assert.match(page, /A new link has been sent to your email\. Nothing was changed\./);
+    assert.doesNotMatch(page, /token=/);
+    assert.equal(sent.length, 3);
+    assert.match(sent[2].subject, /^New link for your blog post: A leaking water heater on Maple Street \[Post/);
+    assert.deepEqual([].concat(sent[2].to), OWNER_ADDRESSES);
+    assert.equal((await memo.review(new Request(first))).status, 401);
+    assert.equal((await memo.review(new Request(first, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: first.searchParams.get('token'), version: '2', action: 'unpublish' }) }))).status, 401);
+    assert.equal(sent.length, 3, 'one new link an hour, and an old link changes nothing');
+    assert.equal((await memo.site(new Request('https://x/api/blog?slug=a-leaking-water-heater-on-maple-street'))).status, 200);
+    // A forged or foreign token gets no email.
+    assert.equal((await memo.review(new Request('https://legacyai.space/api/frontdesk/blog-post?token=forged.sig'))).status, 401);
+    assert.equal(sent.length, 3);
+    // The new link opens the editor and takes the post down.
+    const renewed = linkIn(sent[2]);
+    assert.equal((await memo.review(new Request(renewed))).status, 200);
+    const down = await memo.review(new Request(renewed, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: renewed.searchParams.get('token'), version: '2', action: 'unpublish' }) }));
+    assert.match(await down.text(), /Taken down\./);
+    assert.equal((await memo.site(new Request('https://x/api/blog?slug=a-leaking-water-heater-on-maple-street'))).status, 404);
+  } finally { await pg.close(); }
+  // By email: a reply to the Published email takes it down; any other reply brings a fresh link.
+  for (const text of ['TAKE IT DOWN', 'Unpublish', 'please take it down', 'Take this down, thanks']) assert.equal(isTakeDown(text), true, text);
+  for (const text of ['Do not take it down', 'Take it down a notch', 'APPROVE', '']) assert.equal(isTakeDown(text), false, text);
+  const s = await setup({ messages: [memoMessage(111)] });
+  try {
+    await s.intake(hook());
+    assert.deepEqual(await replyTo(s, 112, 'APPROVE', `Re: ${s.sent[0].subject}`), ['published']);
+    const published = s.sent.at(-1);
+    assert.equal(published.replyTo, 'darla@legacyai.space');
+    assert.deepEqual(await replyTo(s, 113, 'I lost the link', `Re: ${published.subject}`), ['post-reply-held']);
+    assert.match(s.sent.at(-1).body, /open its review page:\nhttps:\/\/legacyai\.space\/api\/frontdesk\/blog-post\?token=/);
+    assert.deepEqual(await replyTo(s, 114, 'Take it down', `Re: ${published.subject}`), ['taken-down']);
+    assert.match(s.sent.at(-1).subject, /^Taken down: A leaking water heater on Maple Street$/);
+    assert.equal((await s.get('?slug=a-leaking-water-heater-on-maple-street')).status, 404);
+    assert.deepEqual(await replyTo(s, 115, 'Take it down', `Re: ${published.subject}`), ['post-reply-held']);
+  } finally { await s.pg.close(); }
+});
+
+test('public pages are revalidated on every request, so a take-down is not outlived by a stored copy', async () => {
+  const s = await setup({ messages: [memoMessage(121)] });
+  try {
+    await s.intake(hook());
+    await s.act({ action: 'approve', title: POST.title, summary: POST.summary, body: POST.body });
+    const paths = ['?slug=a-leaking-water-heater-on-maple-street', '', '?slug=sitemap.xml', '?slug=feed.xml'];
+    const tags = {};
+    for (const path of paths) {
+      const response = await s.get(path);
+      assert.equal(response.headers.get('cache-control'), 'public, max-age=0, s-maxage=0, must-revalidate', path);
+      tags[path] = response.headers.get('etag');
+      assert.match(tags[path], /^"[\w-]{27}"$/);
+      // Unchanged: a conditional request costs a 304 with no body.
+      const again = await s.voiceMemo.site(new Request(`https://legacyai.space/api/blog${path}`, { headers: { 'If-None-Match': tags[path] } }));
+      assert.equal(again.status, 304); assert.equal(await again.text(), '');
+    }
+    await s.act({ action: 'unpublish' });
+    // The same conditional requests a cache would make now get the new truth.
+    const gone = await s.voiceMemo.site(new Request(`https://legacyai.space/api/blog${paths[0]}`, { headers: { 'If-None-Match': tags[paths[0]] } }));
+    assert.equal(gone.status, 404); assert.equal(gone.headers.get('cache-control'), 'no-store');
+    for (const path of paths.slice(1)) {
+      const now = await s.voiceMemo.site(new Request(`https://legacyai.space/api/blog${path}`, { headers: { 'If-None-Match': tags[path] } }));
+      assert.equal(now.status, 200, path);
+      assert.doesNotMatch(await now.text(), /maple-street/);
+    }
+  } finally { await s.pg.close(); }
+});
+
+test('every published post keeps its page and its sitemap line, however many there are', async () => {
+  const s = await setup();
+  try {
+    await s.voiceMemo.ensure();
+    await s.pg.query(`INSERT INTO legacy_blog_posts(id, slug, title, summary, body, status, published_at) SELECT gen_random_uuid(), 'post-' || n, 'Post ' || n, 'Summary of post ' || n, repeat('Body text. ', 30), 'published', now() - (n || ' minutes')::interval FROM generate_series(1, 230) AS n`);
+    const oldest = await s.get('?slug=post-230');
+    assert.equal(oldest.status, 200);
+    assert.match(await oldest.text(), /<h1>Post 230<\/h1>/);
+    const map = await (await s.get('?view=sitemap')).text();
+    assert.equal((map.match(/<loc>/g) || []).length, 231);
+    assert.match(map, /\/blog\/post-230<\/loc>/);
+    assert.equal(((await (await s.get('?view=feed')).text()).match(/<item>/g) || []).length, 30);
+  } finally { await s.pg.close(); }
+});
+
+test('a post published while mail is down is still announced: the reply is retried and the notice goes once', async () => {
+  let down = false; const sent = [];
+  const pg = new PGlite(); const db = drizzle(pg);
+  const mail = async m => { if (down) throw new Error('mail provider down'); sent.push(m); };
+  const memo = createVoiceMemoBlog({ getDb: () => db, env, log: () => {}, mail, transcribe: async () => ({ text: TRANSCRIPT }), write: async () => POST });
+  const key = '5'.repeat(64), owner = { addresses: [OWNER] };
+  try {
+    await memo.transcript({ key, audio: { filename: 'm.m4a', bytes: 5000, base64: 'AAAA' } });
+    await memo.draftFromMemo({ owner, key, subject: 'm' });
+    const id = (await pg.query('SELECT id FROM legacy_blog_posts')).rows[0].id;
+    down = true;
+    const first = await memo.publish(id, 1, { owner });
+    assert.deepEqual([first.ok, first.told], [true, false]);
+    assert.equal((await pg.query('SELECT status, published_told FROM legacy_blog_posts')).rows[0].published_told, false);
+    down = false;
+    // The same APPROVE processed again: nothing is published twice, the notice goes now.
+    const second = await memo.publish(id, 1, { owner });
+    assert.deepEqual([second.ok, second.told, second.already], [true, true, false]);
+    const third = await memo.publish(id, 1, { owner });
+    assert.deepEqual([third.ok, third.already], [true, true]);
+    assert.equal(sent.filter(m => /^Published:/.test(m.subject)).length, 1);
+    assert.match(sent.at(-1).idempotencyKey, /^blog-published-[0-9a-f-]{36}-v2$/);
+  } finally { await pg.close(); }
+  // Through the intake the receipt is left for a retry, not closed.
+  let fail = false;
+  const s = await setup({ messages: [memoMessage(131)] });
+  try {
+    await s.intake(hook());
+    const realPush = s.sent.push.bind(s.sent);
+    s.sent.push = m => { if (fail && /^Published:/.test(m.subject)) throw new Error('mail provider down'); return realPush(m); };
+    fail = true;
+    assert.deepEqual(await replyTo(s, 132, 'APPROVE', `Re: ${s.sent[0].subject}`), ['retry']);
+    assert.equal((await s.get('?slug=a-leaking-water-heater-on-maple-street')).status, 200);
+    fail = false;
+    await s.pg.query(`UPDATE legacy_owner_email_receipts SET claimed_at = now() - interval '10 minutes' WHERE outcome='retry'`);
+    assert.deepEqual((await (await s.intake(hook())).json()).outcomes, ['published']);
+    assert.equal(s.sent.filter(m => /^Published:/.test(m.subject)).length, 1);
+  } finally { await s.pg.close(); }
 });
