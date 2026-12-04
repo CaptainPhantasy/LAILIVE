@@ -318,7 +318,7 @@ test('a send request is aimed at an address in the same email and is held by any
   for (const yes of ['Invoice Jane Doe at Doe LLC for setup $500. Send this invoice to jane@doe.test.', 'Quote Jane, jane@doe.test, website $3,500, and send it to the customer.', 'Invoice jane@doe.test $40 and send it out'])
     assert.equal(sendRequested(yes, to, facts), true, yes);
   // A letter's own wording is not a fact the check can strip, so it waits for APPROVE.
-  assert.equal(sendRequested('Letter to Jane (jane@doe.test): thanks. Email it to Jane at jane@doe.test', to, facts), false);
+  assert.equal(sendRequested('Letter to Jane (jane@doe.test): we appreciate your business this year. Email it to Jane at jane@doe.test', to, facts), false);
   for (const no of ['Send me a quote for Jane at jane@doe.test, website $3,500.', 'Quote Jane at jane@doe.test $500.', 'Invoice jane@doe.test $40. Send it to jane@doe.test but let me see it first.', "Invoice jane@doe.test $40. Don't send it yet.", 'Send this to jane@doe.test for my review', 'Email it to me. Jane is jane@doe.test', 'Invoice $40, send it to xjane@doe.test'])
     assert.equal(sendRequested(no, to), false, no);
   assert.equal(sendRequested('Send it to jane@doe.test', ''), false, 'no recipient, no send');
@@ -483,6 +483,38 @@ test('a retried send request whose second reading has a gap makes no new approva
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1, 'no second draft');
     assert.ok(!sent.slice(sentBefore).some(m => /Draft for approval/.test(m.subject)), 'no new APPROVE notice');
     assert.equal(sent.filter(m => m.to === 'jane@doe.test').length, 1);
+  } finally { await pg.close(); }
+});
+
+// Readiness rerun of PR 56 (PR56-4): the same email read again keeps its first draft and its one review email.
+test('the same email read again with different wording keeps its first draft and sends no second review', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  let failReview = true;
+  const mail = async value => { if (failReview && value.subject.startsWith('Draft for approval')) { failReview = false; throw new Error('mail down'); } sent.push(value); };
+  const documents = createOwnerDocumentHandler({ getDb: () => db, env, mail });
+  const messages = [{ uid: 61, from: { address: OWNER }, subject: 'Quote for Kit', messageId: '<n1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Quote Kit Ames at Ames Spa for a booking page, $900.' }];
+  const box = mailbox(messages);
+  let reading = { kind: 'quote', title: 'Booking page', content: 'A booking page for Ames Spa.', recipient: 'kit@ames.test', items: [{ description: 'Booking page', qty: 1, unit_price: 900 }], fields: { client: { name: 'Kit Ames', company: 'Ames Spa' } } };
+  const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: box.fetchImpl, extract: async () => reading, log: () => {} });
+  try {
+    // The first review email fails, so the email is tried again later.
+    await intake(hook());
+    const first = (await pg.query('SELECT id FROM legacy_owner_documents')).rows;
+    assert.equal(first.length, 1);
+    await pg.query("UPDATE legacy_owner_email_receipts SET outcome='retry', claimed_at=now() - interval '1 hour'");
+    reading = { ...reading, title: 'Spa booking page', content: 'An online booking page for the spa.' };
+    assert.deepEqual((await (await intake(hook())).json()).outcomes, ['drafted']);
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1, 'no second draft');
+    const reviews = sent.filter(m => m.subject.startsWith('Draft for approval'));
+    assert.equal(reviews.length, 1, 'the missed review email went out once');
+    assert.ok(reviews[0].subject.includes(`[Draft ${first[0].id.slice(0, 8)}`), 'for the first draft');
+    // The same email delivered again (same Message-ID, new uid) changes nothing.
+    messages.push({ ...messages[0], uid: 62 });
+    reading = { ...reading, title: 'Booking page build' };
+    await intake(hook());
+    assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_owner_documents')).rows[0].n, 1);
+    assert.equal(sent.filter(m => m.subject.startsWith('Draft for approval')).length, 1, 'still one review email');
+    assert.ok(!sent.some(m => m.to === 'kit@ames.test'));
   } finally { await pg.close(); }
 });
 
