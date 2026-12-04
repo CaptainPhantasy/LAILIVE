@@ -105,7 +105,8 @@ test('a job photo emailed with "quote this" becomes one photo quote draft and on
     assert.match(w.links()[0].body, /No description was generated\.[\s\S]*Open the draft:\nhttps:\/\/legacyai\.space\/api\/frontdesk\/quote-photo\?token=[\s\S]*Nothing was sent to a customer\./);
     assert.equal(w.sent.length, 1, 'the tool itself sent nothing');
     assert.equal(w.readings.length, 1, 'the reading was made first, and it is what started the photo quote');
-    assert.deepEqual(w.contexts[0], { attachedPhotos: ['fence.jpg'] }, 'the reading is told which photos are attached');
+    // Only the photos field is this test's concern: PR 79's receipt rule reads attachedFiles from the same context.
+    assert.deepEqual(w.contexts[0].attachedPhotos, ['fence.jpg'], 'the reading is told which photos are attached');
     assert.equal((await w.pg.query("SELECT to_regclass('legacy_owner_documents') AS t")).rows[0].t, null, 'no ordinary draft was made beside it');
     // The link opens the tool's own pricing page for this photo.
     const tool = createQuotePhotoHandler({ getDb: () => drizzle(w.pg), mail: async () => {}, env: w.env });
@@ -324,11 +325,16 @@ test('the reading is asked about photos in its instructions and its answer has a
   assert.match(requestInstructions, /from_photo:[\s\S]*attachedPhotos[\s\S]*customer's job that a photo shows[\s\S]*supplier[\s\S]*signature/);
 });
 
-test('an email with a photo and only a subject line is read; with neither words nor a photo quote it is an empty email', async () => {
+test('an email with a photo and only a subject line is read; with neither words nor a photo quote nothing is drafted or recorded', async () => {
   const asked = await world([email(97, 'price this out for the Halls', '', [photoPart()])]);
   try { assert.deepEqual(await asked.run(), ['photo-quote-undescribed']); assert.equal((await asked.drafts())[0].note, 'price this out for the Halls'); } finally { await asked.pg.close(); }
   const empty = await world([email(98, 'photo', '', [photoPart()])], { extract: async () => QUESTION('photo') });
-  try { assert.deepEqual(await empty.run(), ['empty']); assert.equal((await empty.drafts()).length, 0); assert.ok(empty.sent.some(m => m.subject.startsWith('Darla received an empty email'))); } finally { await empty.pg.close(); }
+  // A subject that is only 'photo' is not words of his (PR 79): the file is looked at as a possible
+  // receipt first, and he is told nothing was recorded. Nothing is drafted or sent to anyone either way.
+  try {
+    assert.deepEqual(await empty.run(), ['books-question']); assert.equal((await empty.drafts()).length, 0);
+    assert.ok(empty.sent.some(m => /^\[Books\] Not recorded: photo$/.test(m.subject) && /no words[\s\S]*Nothing was recorded\.[\s\S]*Nothing was sent to anyone else\./.test(m.body)));
+  } finally { await empty.pg.close(); }
 });
 
 test('a reply to a review notice with a photo on it never starts a photo quote', async () => {
