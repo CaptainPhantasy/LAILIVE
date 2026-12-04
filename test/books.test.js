@@ -740,8 +740,8 @@ test('the amount on an expense line is the number written as money, never a coun
   assert.deepEqual(expenseEntry('expense 3 bags of concrete mix Menards $18.57', today).choices, ['3', '$18.57']);
   assert.deepEqual(expenseEntry('expense 89.99 Harbor Freight 2 ton jack', today), { cents: 8999, day: '', words: 'Harbor Freight 2 ton jack' });
   assert.deepEqual(expenseEntry('expense 60 Rural King 11/22', today), { cents: 6000, day: '2026-11-22', words: 'Rural King' }, 'a whole number is the amount when it is the only number');
-  // The number right after the word is the amount when no later number is written as money.
-  assert.equal(expenseEntry('expense 40 parts 2 boxes', today).cents, 4000); assert.equal(expenseEntry('expense 45 Phillips 66 gas', today).cents, 4500);
+  // Round 12 flipped: a whole number after a whole first number is asked about (it may be a count).
+  assert.deepEqual(expenseEntry('expense 40 parts 2 boxes', today).choices, ['40', '2']); assert.equal(expenseEntry('expense 45 Phillips 66 gas', today).cents, 4500);
   // A count followed by two amounts written as money: all three are named.
   assert.deepEqual(expenseEntry('expense 2 nights Holiday Inn 240.18 and 3 bags 18.57', today).choices, ['2', '240.18', '18.57']);
   const { email, entries } = await world(t);
@@ -833,8 +833,6 @@ test('a whole first number with a number written as money after it is asked abou
     ['expense 125 Dr. Patel DOT physical', 12500, 'Dr. Patel DOT'],
     ['expense 89.99 Harbor Freight 2 ton jack', 8999, 'Harbor Freight'],
     ['expense 60 Rural King 11/22', 6000, 'Rural King'],
-    ['expense 40 parts 2 boxes', 4000, 'parts boxes'],
-    ["expense 300 Lowe's 2 doors", 30000, "Lowe's"],
     ['expense 75 AT&T phone bill', 7500, 'AT&T'],
   ];
   for (const [line, cents, vendor] of cases) { const entry = expenseEntry(line, today); assert.equal(entry.cents, cents, line); assert.equal(vendorIn(entry.words), vendor, line); }
@@ -858,6 +856,9 @@ test('a whole first number with a number written as money after it is asked abou
     ['expense 18.57 Menards and 240.18 Holiday Inn', ['18.57', '240.18']],
     ['expense $40 Menards and $12 Shell', ['$40', '$12']],
     ['expense 240.18 Holiday Inn 2 nights at $120.09', ['240.18', '$120.09']],
+    // Round 12 flipped: these two were recorded as the first number; a later whole number is asked about now.
+    ['expense 40 parts 2 boxes', ['40', '2']],
+    ["expense 300 Lowe's 2 doors", ['300', '2']],
   ];
   for (const [line, choices] of open) { const entry = expenseEntry(line, today); assert.equal(entry.unsure, true, line); assert.deepEqual(entry.choices, choices, line); assert.equal(entry.cents, undefined, line); }
   assert.equal(expenseEntry('expense $40 Shell gas, $40 on the card', today).cents, 4000, 'the same figure twice is not a choice');
@@ -1070,4 +1071,46 @@ test('a wrapped quote header with no time is cut when it carries the sender addr
   assert.match(answered.mail[0].subject, /Recorded: 1 expense, \$45\.00$/);
   assert.doesNotMatch(answered.mail[0].body, /note/);
   assert.deepEqual((await entries()).map(e => e.amount_cents), [4500]);
+});
+
+// PR 79 final review, round eleven: a whole count first and a whole price later was recorded as the count.
+test('an expense line with two whole numbers is asked about; a day, phone, ZIP, # or name part is not a number to ask about', async t => {
+  const { expenseEntry } = await import('../lib/books.js');
+  const today = '2026-12-04';
+  const asked = [
+    ['expense 3 tarps at Marathon 45', ['3', '45']],
+    ['expense 2 sheets at Decker 64', ['2', '64']],
+    ['expense 5 gallons at Junebug Paint 150', ['5', '150']],
+    ['expense 6 bags of mulch at Rural King 38', ['6', '38']],
+    ['expense 30 sheets, Decker 2', ['30', '2']],
+  ];
+  for (const [line, choices] of asked) { const entry = expenseEntry(line, today); assert.equal(entry.unsure, true, line); assert.deepEqual(entry.choices, choices, line); assert.equal(entry.cents, undefined, line); }
+  // One number left once days, phones, ZIP codes, numbers after # and name parts are set aside: it is the amount.
+  const recorded = [
+    ['expense 45 Phillips 66 gas', 4500, '', 'Phillips 66 gas'],
+    ['expense 60 Rural King 11/22', 6000, '2026-11-22', 'Rural King'],
+    ["expense 350 dump fee, Ray's Trash", 35000, '', "dump fee, Ray's Trash"],
+    ['expense 30 Marchetti Lumber, Dec 2', 3000, '2026-12-02', 'Marchetti Lumber'],
+    ['expense 20 7-Eleven coffee', 2000, '', '7-Eleven coffee'],
+    ['expense 80 Joe Plumbing 317-555-0142', 8000, '', 'Joe Plumbing 317-555-0142'],
+    ['expense 80 Joe Plumbing, Indianapolis, IN 46201', 8000, '', 'Joe Plumbing, Indianapolis, IN 46201'],
+    ['expense 45 invoice #1234 Menards', 4500, '', 'invoice #1234 Menards'],
+    ['expense 40 Menards 12/1 deck screws', 4000, '', 'Menards 12/1 deck screws'],
+    // The first number written as money, no later one written as money: the first is the amount.
+    ['expense $45 Marathon 3 tarps', 4500, '', 'Marathon 3 tarps'],
+    ['expense 89.99 Harbor Freight 2 ton jack', 8999, '', 'Harbor Freight 2 ton jack'],
+  ];
+  for (const [line, cents, day, words] of recorded) assert.deepEqual(expenseEntry(line, today), { cents, day, words }, line);
+  // On the intake route: the four lines from the review are asked, nothing is booked, and his answer books the price.
+  const { email, entries } = await world(t);
+  for (const [n, [line, [count, price]]] of asked.slice(0, 4).entries()) {
+    const question = await email(line, { subject: `r${n}` });
+    assert.equal(question.outcome, 'books-question', line);
+    assert.match(question.mail[0].subject, new RegExp(`Which amount did you pay: ${count} or ${price}\\?$`), line);
+  }
+  assert.deepEqual(await entries(), [], 'no count is booked');
+  const tarps = await email('expense 3 tarps at Marathon 45', { subject: 'tarps' });
+  await email('45', { subject: `Re: ${tarps.mail[0].subject}` });
+  assert.equal((await email('expense 45 Phillips 66 gas', { subject: 'gas' })).outcome, 'books-expense');
+  assert.deepEqual((await entries()).map(e => [e.amount_cents, e.party]), [[4500, 'Marathon'], [4500, 'Phillips 66']]);
 });
