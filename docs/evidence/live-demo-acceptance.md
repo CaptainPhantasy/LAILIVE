@@ -74,7 +74,7 @@ selected demo line's original routing has been recorded for restoration.
    wording against the source, edit it and download the PDF.
 2. Measure actual DeepSeek charges and cache usage using the normal inquiry and
    Board flow. A branch-restricted model-only acceptance switch is documented in
-   board-cost-controls.md; it does not change the clock or repeat eligibility.
+   docs/reference/board-cost-controls.md; it does not change the clock or repeat eligibility.
 3. Configure Darla's calendar runtime actions. Book one owner-approved test slot,
    verify the actual Google event and invitation, then wire the reviewed tools
    into the intended Darla phone resource before advertising booking there.

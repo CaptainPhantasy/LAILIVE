@@ -57,6 +57,6 @@ The agent is the SignalWire SDK's `AgentBase` (3.18.0), not the deprecated Conci
 
 ## Rules that hold whatever you edit
 
-- The phone line answers from this folder only when `DARLA_LIVE_AGENT_ENABLED=true` in production and the number points at `/api/receptionist-agent` (see `docs/darla-live-agent.md`).
+- The phone line answers from this folder only when `DARLA_LIVE_AGENT_ENABLED=true` in production and the number points at `/api/receptionist-agent` (see `docs/reference/darla-live-agent.md`).
 - `{{name}}` placeholders must be known names, or the tests fail. `${global_data.x}` placeholders are SignalWire's and are filled during the call.
 - With every feature switched off and the word lists and call limit removed, the test suite proves she renders exactly what she did before this folder existed (`test/darla-nine.test.js`).

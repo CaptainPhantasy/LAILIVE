@@ -13,7 +13,7 @@
 //     "not connected in proving ground", nothing leaves the machine, whether the
 //     code used fetch or a native socket or DNS lookup;
 //   - secrets: random per run, so a cookie or link minted here works nowhere else.
-// See PROVING-GROUND.md.
+// See docs/reference/PROVING-GROUND.md.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';

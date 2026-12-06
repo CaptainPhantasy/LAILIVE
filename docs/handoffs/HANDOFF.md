@@ -25,7 +25,7 @@
 - `@signalwire/sdk` latest is 3.18.0 (npm, modified 2026-12-02T06:29Z); LAILIVE pins 3.6.0 and uses it only in `lib/receptionist-concierge.js` and `lib/missed-call-live.js`. The owner PIN path returns inline SWML with one tool. Probed 2026-12-02.
 
 ## Evidence pointers
-- EVIDENCE.md; PR https://github.com/CaptainPhantasy/LAILIVE/pull/30.
+- docs/evidence/EVIDENCE.md; PR https://github.com/CaptainPhantasy/LAILIVE/pull/30.
 
 ## Remaining work
 - Merge PR 30; confirm the production deployment is READY (R10).
