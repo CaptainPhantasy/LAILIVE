@@ -1,7 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npm run test:build && npm run build",
+  "buildCommand": "if [ \"$VERCEL_ENV\" = production ]; then npm run test:build; fi && npm run build",
+  "ignoreCommand": "sh scripts/vercel-ignore.sh",
   "outputDirectory": ".vercel-static",
   "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
   "functions": {
