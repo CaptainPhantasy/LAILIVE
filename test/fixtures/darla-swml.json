@@ -305,6 +305,7 @@
                 "doc_count": 147,
                 "backend": "memory"
               },
+              "platform_version": "<version>",
               "caller_number": "(317) 555-0100",
               "last_call_summary": "none"
             }
@@ -650,6 +651,7 @@
                 "doc_count": 147,
                 "backend": "memory"
               },
+              "platform_version": "<version>",
               "caller_number": "(812) 340-5761",
               "last_call_summary": "none"
             }
