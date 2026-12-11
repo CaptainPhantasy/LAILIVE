@@ -20,7 +20,7 @@ async function world() {
   const pg = new PGlite(); const db = drizzle(pg); const sent = [];
   const mail = async message => { sent.push(message); return true; };
   const dispatcher = createDispatcher({ getDb: () => db, mail, env, now: () => at('2026-12-04T15:00:00Z') });
-  const jobs = withDispatch(createJobHandler({ getDb: () => db, mail, env }), dispatcher, { log: () => {} });
+  const jobs = withDispatch(createJobHandler({ getDb: () => db, mail, env, now: () => at('2026-12-04T15:00:00Z') }), dispatcher, { log: () => {} });
   const links = createDispatchLinkHandler({ dispatcher, getDb: () => db, env, now: () => at('2026-12-04T15:00:00Z') });
   const crew = {};
   for (const tech of [
@@ -379,7 +379,7 @@ test('a technician given a job back is told again, and a retry of one assignment
   // A mail provider that drops a second message with a key it has already seen, as the real one does.
   const mail = async message => { if (message.idempotencyKey) { if (keys.has(message.idempotencyKey)) return true; keys.add(message.idempotencyKey); } delivered.push(message); return true; };
   const dispatcher = createDispatcher({ getDb: () => db, mail, env });
-  const jobs = withDispatch(createJobHandler({ getDb: () => db, mail, env }), dispatcher, { log: () => {} });
+  const jobs = withDispatch(createJobHandler({ getDb: () => db, mail, env, now: () => at('2026-12-04T15:00:00Z') }), dispatcher, { log: () => {} });
   try {
     for (const tech of [{ name: 'Alex Rivers', email: 'alex@crew.test', home_zip: '47448' }, { name: 'Sam Ortiz', email: 'sam@crew.test', home_zip: '46220' }]) await dispatcher.saveTechnician(tech);
     await jobs(create({ job_id: 'JOB-96', customer_name: 'Dana Field', address: 'Bloomington, IN 47404' }));
