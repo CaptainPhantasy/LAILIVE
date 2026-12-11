@@ -1,6 +1,7 @@
 {
   "name": "legacy-ai-solutions",
   "private": true,
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "build": "node build-areas.mjs && node build-testimonials.mjs && node build-seo.mjs && node build-knowledge.mjs && node build-vercel.mjs",

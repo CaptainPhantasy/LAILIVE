@@ -1,3 +1,4 @@
+import { PLATFORM_VERSION } from '../lib/version.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -44,7 +45,8 @@ const legacy = loadAgentProfile('legacy-ai');
 // the owner mobile. A change to what she is told or can do shows up as a diff
 // to that file in review. Regenerate it with: UPDATE_DARLA_SNAPSHOT=1 npm test
 test('Darla renders exactly the reviewed SWML snapshot', async () => {
-  const now = await render({ callerHistory: async () => '' });
+  // The version changes with every edit, so the snapshot holds a placeholder for it.
+  const now = JSON.parse(JSON.stringify(await render({ callerHistory: async () => '' })).replaceAll(`"platform_version":"${PLATFORM_VERSION}"`, '"platform_version":"<version>"'));
   if (process.env.UPDATE_DARLA_SNAPSHOT === '1') writeFileSync(new URL('./fixtures/darla-swml.json', import.meta.url), `${JSON.stringify(now, null, 2)}\n`);
   assert.deepEqual(now, JSON.parse(readFileSync(new URL('./fixtures/darla-swml.json', import.meta.url), 'utf8')));
 });

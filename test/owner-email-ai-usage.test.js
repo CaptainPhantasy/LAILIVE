@@ -1,3 +1,4 @@
+import { PLATFORM_VERSION } from '../lib/version.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
@@ -63,14 +64,14 @@ test('each AI call on an owner email writes one usage line naming the model, wit
     const usage = logged.filter(entry => entry.event === 'owner_email_ai_usage');
     assert.equal(usage.length, 2, 'one line per AI call');
     assert.deepEqual(usage[0], {
-      event: 'owner_email_ai_usage', at: '2026-12-04T15:00:00.000Z', feature: 'email-reading',
+      event: 'owner_email_ai_usage', at: '2026-12-04T15:00:00.000Z', version: PLATFORM_VERSION, feature: 'email-reading',
       requestedModel: 'anthropic/claude-sonnet-4.6', answeredModel: 'openai/gpt-5.4', backupModelAnswered: true, provider: 'openai',
       generationId: 'gen_reading_1', steps: null,
       inputTokens: 1200, outputTokens: 90, cacheReadTokens: 1000, reasoningTokens: 0, finishReason: 'stop',
       costUsd: 0.0042, costBasis: 'gateway-reported', cacheWriteTokens: 200,
     });
     assert.deepEqual(usage[1], {
-      event: 'owner_email_ai_usage', at: '2026-12-04T15:00:00.000Z', feature: 'email-answer',
+      event: 'owner_email_ai_usage', at: '2026-12-04T15:00:00.000Z', version: PLATFORM_VERSION, feature: 'email-answer',
       requestedModel: 'anthropic/claude-sonnet-4.6', answeredModel: null, backupModelAnswered: null, provider: null,
       generationId: 'gen_answer_1', steps: null,
       inputTokens: 300, outputTokens: 20, cacheReadTokens: null, reasoningTokens: null, finishReason: 'stop',
