@@ -39,14 +39,14 @@ test('repeat sessions require deliberate activation and the low-cost business wi
   assert.equal(boardPolicy(env, Date.parse('2026-10-19T21:00:00Z')).repeatSessions, false)
 })
 
-test('the Board always uses the DeepSeek 1017 model with no premium fallback', () => {
+test('the Board always uses the DeepSeek 1214 model with no premium fallback', () => {
   const saturday = Date.parse('2026-10-17T19:00:00Z')
   const preview = { ...env, VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feat/live-service-demos', BOARD_PREVIEW_DEEPSEEK: 'true' }
   for (const overrides of [null, { VERCEL_ENV: 'production' }, { VERCEL_ENV: 'development' }, { VERCEL_GIT_COMMIT_REF: 'preview' }, { VERCEL_GIT_COMMIT_REF: undefined }, { BOARD_PREVIEW_DEEPSEEK: undefined }, { BOARD_PREVIEW_DEEPSEEK: 'false' }]) {
     const policy = boardPolicy({ ...preview, ...overrides }, saturday)
     assert.equal(policy.businessHours, false)
     assert.equal(policy.repeatSessions, false)
-    assert.equal(policy.model, 'deepseek/deepseek-v4.1-flash-1017')
+    assert.equal(policy.model, 'deepseek/deepseek-v4.1-flash-1214')
     const options = boardGenerationOptions(policy)
     assert.deepEqual(options.providerOptions.gateway, { caching: 'auto', only: ['deepseek'] })
     assert.equal(options.reasoning, 'none')
@@ -54,7 +54,7 @@ test('the Board always uses the DeepSeek 1017 model with no premium fallback', (
   const record = boardUsageRecord({}, boardPolicy(preview, saturday), saturday)
   assert.equal(record.at, '2026-10-17T19:00:00.000Z')
   assert.equal(record.businessHours, false)
-  assert.equal(record.requestedModel, 'deepseek/deepseek-v4.1-flash-1017')
+  assert.equal(record.requestedModel, 'deepseek/deepseek-v4.1-flash-1214')
 })
 
 test('availability lookup does not consume model tokens or require customer contact', async () => {
@@ -81,7 +81,7 @@ test('business hours use DeepSeek with reusable prefix, output cap, no premium f
   } })
   for (const question of ['Should I hire a second technician?', 'Should I change my opening hours?']) {
     const response = await handler(post(question))
-    assert.equal(response.headers.get('x-board-primary-model'), 'deepseek/deepseek-v4.1-flash-1017')
+    assert.equal(response.headers.get('x-board-primary-model'), 'deepseek/deepseek-v4.1-flash-1214')
     assert.equal(response.headers.get('x-board-fallback-models'), '')
     assert.equal(response.headers.get('x-board-repeat-sessions'), 'true')
     assert.equal(await response.text(), 'Complete decision brief.')

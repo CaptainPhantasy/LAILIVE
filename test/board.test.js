@@ -45,7 +45,7 @@ test('uses a concise five-perspective prompt and DeepSeek after hours without a 
   assert.equal(await response.text(), 'First second.')
   assert.equal(options.instructions, BOARD_SYSTEM_PROMPT)
   for (const name of ['Elena Vasquez', 'Marcus Cole', 'Priya Sharma', 'Jordan Osei', 'Catherine Bishop']) assert.ok(options.instructions.includes(name))
-  assert.equal(options.model, 'deepseek/deepseek-v4.1-flash-1017')
+  assert.equal(options.model, 'deepseek/deepseek-v4.1-flash-1214')
   assert.deepEqual(options.providerOptions.gateway, { caching: 'auto', only: ['deepseek'] })
   assert.equal(options.reasoning, 'none')
   assert.equal(options.maxOutputTokens, 3000)
