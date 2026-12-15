@@ -113,5 +113,5 @@ test('the Board sends DeepSeek and automatic caching together', async () => {
   }));
   assert.equal(response.status, 200);
   assert.deepEqual(options.providerOptions, { gateway: { caching: 'auto', only: ['deepseek'] } });
-  assert.equal(options.model, 'deepseek/deepseek-v4.1-flash-1017');
+  assert.equal(options.model, 'deepseek/deepseek-v4.1-flash-1214');
 });

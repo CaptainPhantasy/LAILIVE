@@ -9,6 +9,12 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.0.1 - 2026-12-14
+
+- The Board, the concierge and the owner status default now pin DeepSeek V4.1 Flash 1214
+  (`deepseek/deepseek-v4.1-flash-1214` on the AI Gateway), DeepSeek's December 14 Flash
+  checkpoint, in place of the 1017 checkpoint.
+
 ## 1.0.0 - 2026-12-11
 
 - Versioning starts. One version source (`package.json`), shown at `/api/version`, in the
