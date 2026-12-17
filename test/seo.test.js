@@ -13,6 +13,7 @@ const pages = {
   '/voice-report/': 'dist/voice-report/index.html',
   '/booking/': 'dist/booking/index.html',
   '/missed-call/': 'dist/missed-call/index.html',
+  '/privacy/': 'dist/privacy/index.html',
   '/areas/': 'dist/areas/index.html',
 };
 const ld = html => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => JSON.parse(m[1]));
@@ -120,4 +121,20 @@ test('the AI-facing files exist and the social card is a real JPEG', () => {
   const jpg = readFileSync('dist/og-solutions.jpg');
   assert.equal(jpg[0], 0xff);
   assert.equal(jpg[1], 0xd8);
+});
+
+test('the privacy policy is linked from every public page and its quick answers match the page', () => {
+  for (const [route, file] of Object.entries(pages)) {
+    if (route === '/areas/') continue; // generated index without the shared footer
+    assert(read(file).includes('href="/privacy/"'), `${file} needs a link to the privacy policy`);
+  }
+  const html = read('dist/privacy/index.html');
+  const faq = ld(html).find(b => b['@type'] === 'FAQPage');
+  assert(faq && faq.mainEntity.length >= 3, 'the privacy policy needs FAQ structured data');
+  const visible = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&');
+  for (const entry of faq.mainEntity) {
+    assert(visible.includes(entry.name), `the question "${entry.name}" must be visible on the privacy page`);
+    assert(visible.includes(entry.acceptedAnswer.text), `the answer to "${entry.name}" must be visible on the privacy page`);
+  }
+  assert(read('dist/llms.txt').includes('https://legacyai.space/privacy/'), 'llms.txt should list the privacy policy');
 });

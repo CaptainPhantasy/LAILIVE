@@ -41,6 +41,10 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://legacyai.space/privacy/</loc>
+    <priority>0.3</priority>
+  </url>
+  <url>
     <loc>https://legacyai.space/blog/</loc>
     <priority>0.6</priority>
   </url>
