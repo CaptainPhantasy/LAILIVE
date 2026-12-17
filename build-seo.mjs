@@ -16,6 +16,7 @@ const pages = [
   { url: '/missed-call/', priority: '0.8' },
   { url: '/deal/', priority: '0.8' },
   { url: '/board/', priority: '0.7' },
+  { url: '/privacy/', priority: '0.3' },
   // Served by /api/blog (vercel.json rewrites); its posts are in /blog/sitemap.xml.
   { url: '/blog/', priority: '0.6' },
 ];
@@ -71,7 +72,8 @@ Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. E
 - [Darla, the Legacy AI receptionist](${site}/receptionist/): The receptionist who never calls in works here, too. Meet Darla: call Legacy AI at 812-412-3454 and hear her in action.
 - [Voice-to-report](${site}/voice-report/): Speak or type job notes, review and edit a polished report, and download the PDF.
 - [Booking without the back-and-forth](${site}/booking/): Talk to Darla about a booking flow built around your business, or explore the optional schedule planner.
-- [Missed-call recovery](${site}/missed-call/): Keep the next customer in the conversation. Talk to Darla about follow-up, or draft messages for your business.${reviewsPage ? `\n- [Customer notes](${site}/reviews/): Real customer words, shown only where the customer gave permission.` : ''}
+- [Missed-call recovery](${site}/missed-call/): Keep the next customer in the conversation. Talk to Darla about follow-up, or draft messages for your business.
+- [Privacy policy](${site}/privacy/): What Legacy AI collects through the site, its phone and text line and client work; who helps handle it; and how to see, correct or delete it. Legacy AI does not sell personal information and runs no advertising trackers.${reviewsPage ? `\n- [Customer notes](${site}/reviews/): Real customer words, shown only where the customer gave permission.` : ''}
 
 ## Live client sites
 - [Precision Sewer Inspections](https://precisionsewerinspections.com/): Sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
@@ -118,12 +120,20 @@ ${catalog.services.map(s => `- ${s.name} (${s.tag}): ${s.body}`).join('\n')}
 - Darla, the Legacy AI receptionist: ${site}/receptionist/
 - Voice-to-report: ${site}/voice-report/ — speak or type job notes, review and edit a polished report, and download the PDF.
 - Booking without the back-and-forth: ${site}/booking/
-- Missed-call recovery: ${site}/missed-call/${reviewsPage ? `\n- Customer notes: ${site}/reviews/ — real customer words, published only with permission.` : ''}
+- Missed-call recovery: ${site}/missed-call/
+- Privacy policy: ${site}/privacy/ — what is collected, why, which providers handle it, and how to ask for a copy, a correction or deletion.${reviewsPage ? `\n- Customer notes: ${site}/reviews/ — real customer words, published only with permission.` : ''}
 
 ## Live client sites
 - Precision Sewer Inspections: https://precisionsewerinspections.com/ — sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
 - Simple Man Plumbing: https://www.simplemanplumbing.tech/ — a residential plumbing practice serving Indianapolis and the Northside.
 - Restore & Renew Professionals: https://randrpros.com/ — water, fire and smoke, mold and storm restoration for homes and businesses across the Indianapolis metro.
+
+## Privacy in brief
+- Legacy AI does not sell personal information or share it for other companies' advertising, and the site runs no advertising cookies, analytics trackers or tracking pixels.
+- Calls to 812-412-3454 are answered by Darla, an AI receptionist; the caller's number, a transcript and a summary are kept and sent to Douglas for follow-up.
+- Contact details typed into public forms may be saved as they are typed, with a notice and a "Stop future detail saving" control; Global Privacy Control is honored.
+- The contact-list health check runs entirely in the browser; uploaded lists never reach Legacy AI.
+- Anyone can ask douglas@legacyai.space for a copy of their information, a correction or deletion. Full policy: ${site}/privacy/
 
 ## Contact
 - Email: douglas@legacyai.space

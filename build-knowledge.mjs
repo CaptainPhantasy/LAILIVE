@@ -6,7 +6,7 @@ import path from 'node:path';
 const root = path.resolve('dist');
 const pages = [
   ['Home', '/'], ['Solutions', '/solutions/'], ['Intake', '/intake/'], ['The Deal', '/deal/'], ['The Board', '/board/'],
-  ['Darla, the Legacy AI receptionist', '/receptionist/'], ['Booking calendar preview', '/booking/'], ['Missed-call text-back builder', '/missed-call/'], ['Contact-list health check', '/contact-health/'],
+  ['Darla, the Legacy AI receptionist', '/receptionist/'], ['Booking calendar preview', '/booking/'], ['Missed-call text-back builder', '/missed-call/'], ['Contact-list health check', '/contact-health/'], ['Privacy policy', '/privacy/'],
 ];
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ', rarr: '→', larr: '←', mdash: '—', ndash: '–', middot: '·', hellip: '…', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”' };
 const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : entities[e] ?? m);

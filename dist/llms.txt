@@ -15,6 +15,7 @@ Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. E
 - [Voice-to-report](https://legacyai.space/voice-report/): Speak or type job notes, review and edit a polished report, and download the PDF.
 - [Booking without the back-and-forth](https://legacyai.space/booking/): Talk to Darla about a booking flow built around your business, or explore the optional schedule planner.
 - [Missed-call recovery](https://legacyai.space/missed-call/): Keep the next customer in the conversation. Talk to Darla about follow-up, or draft messages for your business.
+- [Privacy policy](https://legacyai.space/privacy/): What Legacy AI collects through the site, its phone and text line and client work; who helps handle it; and how to see, correct or delete it. Legacy AI does not sell personal information and runs no advertising trackers.
 - [Customer notes](https://legacyai.space/reviews/): Real customer words, shown only where the customer gave permission.
 
 ## Live client sites

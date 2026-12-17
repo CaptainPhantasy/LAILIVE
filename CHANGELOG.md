@@ -9,6 +9,18 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.1.0 - 2026-12-17
+
+- New public page `/privacy/`: the privacy policy for legacyai.space, the 812-412-3454
+  phone and text line, and client services. It describes what the code actually collects
+  (inquiries, detail saving with its stop control and Global Privacy Control, first-touch
+  ad source, call transcripts and summaries, texts with STOP and START, voice-report notes,
+  Stripe payments), what stays in the browser, the providers involved, and how to ask for
+  a copy, a correction or deletion. Effective December 17, 2026.
+- Every public page footer links to the privacy policy. The page is in the sitemap and
+  the SEO checks. Its layout differs by device: a contents rail on desktop, a two-column
+  contents list on tablet, and a folding contents list on phones.
+
 ## 1.0.1 - 2026-12-14
 
 - The Board, the concierge and the owner status default now pin DeepSeek V4.1 Flash 1214
