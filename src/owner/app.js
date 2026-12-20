@@ -1,6 +1,7 @@
 import { mountPaymentsPanel } from '../shared/payments-panel.js';
 import { nextPath } from './next.js';
 import { loadedNotice, signedOutNotice, sectionCounts, markPaidNotice, closeLinkNotice } from './words.js';
+import { choicesFor, SNOOZES } from '../../lib/owner-choices.js';
 const NEXT=nextPath(location.search);
 const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
@@ -23,16 +24,78 @@ async function api(path,options={}){
   if(!r.ok){let data;try{data=await r.json();}catch{}throw Object.assign(Error(data?.error||'The request could not be completed.'),{data});}
   return r;
 }
+// A choice that moves money takes a second press: the first turns the button into its
+// confirmation for six seconds, and leaving it alone changes nothing.
+function confirmAction(label,ask,fn){const b=action(label,fn);const run=b.onclick;let armed=0;b.onclick=async()=>{if(Date.now()<armed){armed=0;b.textContent=label;b.classList.remove('armed');return run();}armed=Date.now()+6000;b.textContent=ask;b.classList.add('armed');setTimeout(()=>{if(armed&&Date.now()>=armed){armed=0;b.textContent=label;b.classList.remove('armed');}},6100);};return b;}
 function action(label,fn){const b=node('button',label);b.type='button';b.onclick=async()=>{b.disabled=true;try{const said=await fn();if(said&&typeof said==='object')status(said.text,said.error);else status(said||'');}catch(e){status(e.message,true);}finally{b.disabled=false;}};return b;}
+// What the owner has done with each item (an outcome such as Done or Cancelled, a pin, a
+// snooze, a note), from /api/owner/marks. The choices offered come from lib/owner-choices.js.
+let marks=new Map();
+const markOf=(kind,id)=>marks.get(`${kind}:${id}`);
+async function choose(kind,id,body){const said=await api('/api/owner/marks',{method:'POST',body:JSON.stringify({kind,id,...body})}).then(r=>r.json());await refresh();if(!$('detail').hidden&&$('detail').dataset.id===id)await detail(id,false).catch(()=>{});return said.text;}
+const fold=(label,className)=>{const f=document.createElement('details');f.className=className;f.append(node('summary',label));return f;};
+const row=()=>{const r=node('div','');r.className='choice-row';return r;};
+const indianaDay=offset=>{const d=new Date(Date.now()+offset*86400000);return d.toLocaleDateString('en-CA',{timeZone:'America/Indiana/Indianapolis'});};
+// Splits a list into what is open (pinned first), snoozed, closed and in Trash.
+function sortOut(kind,items,idOf=item=>item.id){
+  const open=[],snoozed=[],closed=[],trash=[];
+  for(const item of items){const m=markOf(kind,idOf(item));if(m?.trash)trash.push(item);else if(m?.mark)closed.push(item);else if(m?.snoozedUntil)snoozed.push(item);else open.push(item);}
+  open.sort((x,y)=>Number(Boolean(markOf(kind,idOf(y))?.pinned))-Number(Boolean(markOf(kind,idOf(x))?.pinned)));
+  return {open,snoozed,closed,trash};
+}
+// The choices for one open item: its outcomes behind "Mark as…", and pin, snooze and a
+// private note behind "More", so each item shows two buttons on a phone, not twelve.
+function controls(kind,item,id){
+  const m=markOf(kind,id), els=[];
+  const outcomes=choicesFor(kind,item);
+  if(outcomes.length){const f=fold('Mark as…','choices'),r=row();outcomes.forEach(choice=>{const go=()=>choose(kind,id,{action:'close',mark:choice.mark});r.append(choice.confirm?confirmAction(choice.label,choice.confirm,go):action(choice.label,go));});f.append(r);els.push(f);}
+  const more=fold('More','choices'),r=row();
+  r.append(action(m?.pinned?'Unpin':'Pin to top',()=>choose(kind,id,{action:m?.pinned?'unpin':'pin'})));
+  SNOOZES.forEach(s=>r.append(action(`Snooze ${s.label.charAt(0).toLowerCase()}${s.label.slice(1)}`,()=>choose(kind,id,{action:'snooze',until:s.until}))));
+  more.append(r);
+  const pickRow=row();const pickLabel=node('label','Or snooze until ');const pick=document.createElement('input');pick.type='date';pick.min=indianaDay(1);pickLabel.append(pick);
+  pickRow.append(pickLabel,action('Snooze until that day',()=>pick.value?choose(kind,id,{action:'snooze',until:pick.value}):{text:'Pick a day first, then press Snooze until that day.',error:true}));
+  more.append(pickRow);
+  const noteLabel=node('label','Private note (only you see it)');const note=document.createElement('textarea');note.rows=2;note.maxLength=1000;note.value=m?.note||'';noteLabel.append(note);
+  more.append(noteLabel,action(m?.note?'Save note':'Add note',()=>choose(kind,id,{action:'note',note:note.value})));
+  els.push(more);
+  return els;
+}
+// What the owner has added to an open item: its pin and its note.
+function marksLine(kind,id){const m=markOf(kind,id);if(!m||(!m.pinned&&!m.note))return null;const p=node('p',[m.pinned?'Pinned':'',m.note?`Your note: ${m.note}`:''].filter(Boolean).join(' · '));p.className='mark-line';return p;}
+// Snoozed, Closed and Trash under each section: each says what happened and when, and has one button to undo it.
+function folds(container,kind,sorted,describe){
+  const add=(label,items,line,button,body)=>{if(!items.length)return;const f=fold(`${label} (${items.length})`,'closed');items.forEach(item=>{const {id,title,extra}=describe(item);const a=node('article','');const said=node('p',[line(markOf(kind,id)),extra].filter(Boolean).join(' · '));said.className='muted';a.append(node('h3',title),said,action(button,()=>choose(kind,id,body)));f.append(a);});$(container).append(f);};
+  const at=value=>new Date(value).toLocaleString();
+  add('Snoozed',sorted.snoozed,m=>`Snoozed until ${at(m.snoozedUntil)}`,'Wake now',{action:'wake'});
+  add('Closed',sorted.closed,m=>`${m.said} · ${at(m.markedAt)}`,'Reopen',{action:'reopen'});
+  add('Trash',sorted.trash,m=>`Moved to Trash · ${at(m.markedAt)}`,'Restore',{action:'reopen'});
+}
+const emptyLine=(container,all,open,none,label)=>{if(!all.length)$(container).append(node('p',none));else if(!open.length)$(container).append(node('p',`No open ${label}. The rest are below.`));};
+// One box finds an item in every list by its name, company, words or note. It searches the
+// Snoozed, Closed and Trash folds too, and opens the ones that hold a match.
+const finder=(()=>{const wrap=node('div','');wrap.className='finder';const label=node('label','Find an item');const input=document.createElement('input');input.type='search';input.id='find';input.autocomplete='off';input.placeholder='Name, company, job, document or note';label.htmlFor='find';const said=node('p','');said.className='muted';said.setAttribute('role','status');wrap.append(label,input,said);return {wrap,input,said};})();
+$('jump').after(finder.wrap);
+function applyFind(){
+  const words=finder.input.value.trim(), q=words.toLowerCase();let shown=0;
+  for(const id of ['inquiries','quote-records','jobs','documents','invoices','activity','contacts']){
+    const list=$(id);if(!list)continue;
+    list.querySelectorAll('article').forEach(a=>{const text=[...a.querySelectorAll(':scope > h3, :scope > p')].map(el=>el.textContent).join(' ').toLowerCase();const hit=!q||text.includes(q);a.hidden=!hit;if(hit&&q)shown++;});
+    list.querySelectorAll('details.closed').forEach(f=>{if(q)f.open=[...f.querySelectorAll('article')].some(a=>!a.hidden);});
+  }
+  finder.said.textContent=!q?'':shown?`${shown} matching item${shown===1?'':'s'}. Clear the box to see everything.`:`Nothing matches "${words}". Snoozed, closed and Trash items were searched too.`;
+}
+finder.input.oninput=applyFind;
 async function refresh(){
   status('Loading your private records…');
-  const keys=['contacts','inquiries','jobs','documents','invoices','status','preferences','activity'];
-  const paths={contacts:'/api/owner/contacts',inquiries:'/api/owner/inquiries',jobs:'/api/owner/jobs',documents:'/api/owner/documents',invoices:'/api/owner/invoices',status:'/api/owner/status',preferences:'/api/owner/preferences',activity:'/api/owner/activity'};
+  const keys=['contacts','inquiries','jobs','documents','invoices','status','preferences','activity','marks'];
+  const paths={contacts:'/api/owner/contacts',inquiries:'/api/owner/inquiries',jobs:'/api/owner/jobs',documents:'/api/owner/documents',invoices:'/api/owner/invoices',status:'/api/owner/status',preferences:'/api/owner/preferences',activity:'/api/owner/activity',marks:'/api/owner/marks'};
   const results=await Promise.allSettled(keys.map(key=>api(paths[key]).then(r=>r.json())));
   const data={}, failed=[];
   results.forEach((result,index)=>{const key=keys[index];if(result.status==='fulfilled')data[key]=result.value;else failed.push(key);});
   const unauthorized=results.some(result=>result.status==='rejected'&&String(result.reason?.message||'').includes('owner password'));
   if(!unauthorized){$('login').hidden=true;$('workspace').hidden=false;if(!$('payments').dataset.mounted){$('payments').dataset.mounted='1';mountPaymentsPanel($('payments'),{endpoint:'/api/owner/payments'});}}
+  marks=new Map((data.marks?.marks||[]).map(mark=>[`${mark.kind}:${mark.id}`,mark]));
   const fail=(container,label)=>{$(container).replaceChildren();$(container).append(node('p',`${label} could not be loaded. Use Refresh records to retry.`));};
   if(data.contacts){
     $('contacts').replaceChildren();
@@ -51,19 +114,23 @@ async function refresh(){
   } else fail('contacts','Visitor contacts');
   if(data.inquiries){
     $('inquiries').replaceChildren();
-    if(!data.inquiries.inquiries.length)$('inquiries').append(node('p','No inquiries received yet.'));
-    data.inquiries.inquiries.forEach(inquiry=>{const a=node('article','');const from=node('p',`Came from: ${sourceLine(inquiry.source)}`);from.className='muted';a.append(node('h3',`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`),node('p',inquiry.message.slice(0,250)),from,action('Review inquiry',()=>detail(inquiry.id)));$('inquiries').append(a);});
+    const all=data.inquiries.inquiries, sorted=sortOut('inquiry',all), name=inquiry=>`${inquiry.name}${inquiry.company?' · '+inquiry.company:''}`;
+    emptyLine('inquiries',all,sorted.open,'No inquiries received yet.','inquiries');
+    sorted.open.forEach(inquiry=>{const a=node('article','');const from=node('p',`Came from: ${sourceLine(inquiry.source)}`);from.className='muted';const buttons=node('div','');buttons.className='item-actions';buttons.append(action('Review inquiry',()=>detail(inquiry.id)),...controls('inquiry',inquiry,inquiry.id));a.append(node('h3',name(inquiry)),node('p',inquiry.message.slice(0,250)),from);const line=marksLine('inquiry',inquiry.id);if(line)a.append(line);a.append(buttons);$('inquiries').append(a);});
+    folds('inquiries','inquiry',sorted,inquiry=>({id:inquiry.id,title:name(inquiry),extra:inquiry.message.slice(0,90)}));
     // Quotes the owner sent are kept apart from what visitors submitted, and each one
     // still opens the same view, where a follow-up draft is prepared and reopened.
-    const quotes=data.inquiries.quotes||[];
+    const quotes=data.inquiries.quotes||[], qs=sortOut('quote',quotes), qname=quote=>`${quote.name||quote.email}${quote.company?' · '+quote.company:''}`;
     $('quote-records').replaceChildren();
-    if(!quotes.length)$('quote-records').append(node('p','No quotes sent yet.'));
-    quotes.forEach(quote=>{const a=node('article','');a.append(node('h3',`${quote.name||quote.email}${quote.company?' · '+quote.company:''}`),node('p',quote.message.slice(0,250)),action('Open quote follow-up',()=>detail(quote.id)));$('quote-records').append(a);});
+    emptyLine('quote-records',quotes,qs.open,'No quotes sent yet.','quotes');
+    qs.open.forEach(quote=>{const a=node('article','');const buttons=node('div','');buttons.className='item-actions';buttons.append(action('Open quote follow-up',()=>detail(quote.id)),...controls('quote',quote,quote.id));a.append(node('h3',qname(quote)),node('p',quote.message.slice(0,250)));const line=marksLine('quote',quote.id);if(line)a.append(line);a.append(buttons);$('quote-records').append(a);});
+    folds('quote-records','quote',qs,quote=>({id:quote.id,title:qname(quote),extra:quote.message.slice(0,90)}));
   } else {fail('inquiries','Inquiries');fail('quote-records','Sent quotes');}
   if(data.jobs){
     $('jobs').replaceChildren();
-    if(!data.jobs.jobs.length)$('jobs').append(node('p','No jobs yet.'));
-    data.jobs.jobs.forEach(job=>{
+    const sorted=sortOut('job',data.jobs.jobs,job=>job.jobId);
+    emptyLine('jobs',data.jobs.jobs,sorted.open,'No jobs yet.','jobs');
+    sorted.open.forEach(job=>{
       const a=node('article','');
       a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));
       // When the job is, in Indiana time whatever device the owner is on.
@@ -71,41 +138,52 @@ async function refresh(){
       const time=opts=>when.toLocaleString('en-US',{timeZone:'America/Indiana/Indianapolis',...opts});
       a.append(node('p',when&&!Number.isNaN(when.getTime())?`${time({weekday:'long',month:'long',day:'numeric'})} at ${time({hour:'numeric',minute:'2-digit',timeZoneName:'short'})} (Indiana time)`:'Time not set'));
       if(job.notes){const notes=node('p',`Notes: ${job.notes}`);notes.className='muted';a.append(notes);}
+      const line=marksLine('job',job.jobId);if(line)a.append(line);
       // Opens the job page (the one the technician uses). The session is checked again when it is followed.
-      const links=node('p','');links.className='invoice-actions';
+      const links=node('div','');links.className='item-actions';
       const open=node('a','Open job');open.href=`/api/owner/jobs?open=${encodeURIComponent(job.jobId)}`;open.target='_blank';open.rel='noopener noreferrer';links.append(open);
+      // Reschedule and reassign live on the dispatch board, which checks the technician's day.
+      if(!['done','cancelled'].includes(job.status)){const board=node('a','Reschedule or reassign');board.href='/owner/dispatch/';links.append(board);}
+      links.append(...controls('job',job,job.jobId));
       a.append(links);
       // Before and after photos kept with the job (PR 74).
-      const kept=job.photos;if(kept&&(kept.required||kept.before||kept.after)){const line=node('p',kept.before||kept.after?`Photos kept with the job: ${kept.before} before, ${kept.after} after.`:'Photos: none yet. A before and an after photo are part of this job.');line.className='muted';a.append(line);}
+      const kept=job.photos;if(kept&&(kept.required||kept.before||kept.after)){const photos=node('p',kept.before||kept.after?`Photos kept with the job: ${kept.before} before, ${kept.after} after.`:'Photos: none yet. A before and an after photo are part of this job.');photos.className='muted';a.append(photos);}
       $('jobs').append(a);
     });
+    folds('jobs','job',sorted,job=>({id:job.jobId,title:`${job.customer} · ${job.jobId}`,extra:job.service||''}));
   } else fail('jobs','Jobs');
   if(data.documents){
     $('documents').replaceChildren();
-    if(!data.documents.documents.length)$('documents').append(node('p','No documents yet.'));
-    data.documents.documents.forEach(doc=>{
+    const sorted=sortOut('document',data.documents.documents), title=doc=>`${doc.title} · ${doc.kind.replaceAll('_',' ')}`;
+    emptyLine('documents',data.documents.documents,sorted.open,'No documents yet.','documents');
+    sorted.open.forEach(doc=>{
       const a=node('article','');
-      a.append(node('h3',`${doc.title} · ${doc.kind.replaceAll('_',' ')}`),node('p',`${doc.status}${doc.recipient?' · '+doc.recipient:''}${doc.reference?' · '+doc.reference:''}`));
-      const links=node('p','');links.className='invoice-actions';
+      a.append(node('h3',title(doc)),node('p',`${doc.status}${doc.recipient?' · '+doc.recipient:''}${doc.reference?' · '+doc.reference:''}`));
+      const line=marksLine('document',doc.id);if(line)a.append(line);
+      const links=node('div','');links.className='item-actions';
       for(const [label,url] of [['Open review',doc.reviewUrl],['Download PDF',doc.pdfUrl],['Sign-off page',doc.signoffUrl],['Signed PDF',doc.signedPdfUrl]]){
         if(!url)continue;const l=node('a',label);l.href=url;l.target='_blank';l.rel='noopener noreferrer';links.append(l);
       }
+      links.append(...controls('document',doc,doc.id));
       a.append(links);$('documents').append(a);
     });
+    folds('documents','document',sorted,doc=>({id:doc.id,title:title(doc),extra:doc.recipient||''}));
   } else fail('documents','Documents');
   if(data.invoices){
-    const openInvoices=data.invoices.invoices.filter(invoice=>invoice.status==='open');
-    const closedInvoices=data.invoices.invoices.filter(invoice=>invoice.status!=='open').slice(0,5);
+    const sorted=sortOut('invoice',data.invoices.invoices,invoice=>invoice.documentId);
+    const openInvoices=sorted.open.filter(invoice=>invoice.status==='open');
+    const closedInvoices=sorted.open.filter(invoice=>invoice.status!=='open').slice(0,5);
     $('invoices').replaceChildren();
     if(!openInvoices.length)$('invoices').append(node('p','No open invoices.'));
     openInvoices.forEach(invoice=>{
       const a=node('article','');
       const late=invoice.daysLate>0?` · ${invoice.daysLate} day${invoice.daysLate===1?'':'s'} late`:'';
       a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)} · due ${invoice.dueDate}${late}`));
-      const actions=node('p','');actions.className='invoice-actions';
+      const actions=node('div','');actions.className='item-actions';
       const link=node('a','Open customer reminder');link.href=invoice.reminderUrl;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);
       if(invoice.documentUrl){const pdf=node('a','Download invoice');pdf.href=invoice.documentUrl;pdf.target='_blank';pdf.rel='noopener noreferrer';actions.append(pdf);}
-      actions.append(action('Mark paid',async()=>{const result=await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})}).then(r=>r.json());await refresh();return markPaidNotice(invoice.title,result);}));
+      actions.append(confirmAction('Mark paid',`Press again: ${invoice.title} paid in full`,async()=>{const result=await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})}).then(r=>r.json());await refresh();return markPaidNotice(invoice.title,result);}),...controls('invoice',invoice,invoice.documentId));
+      const line=marksLine('invoice',invoice.documentId);if(line)a.append(line);
       a.append(actions);$('invoices').append(a);
     });
     if(closedInvoices.length){
@@ -113,21 +191,34 @@ async function refresh(){
       closedInvoices.forEach(invoice=>{
         const a=node('article','');
         a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)} · ${invoice.status}${invoice.paidAt?' · paid '+new Date(invoice.paidAt).toLocaleDateString():''} · due ${invoice.dueDate}`));
-        const links=node('p','');links.className='invoice-actions';
+        const links=node('div','');links.className='item-actions';
         if(invoice.documentUrl){const l=node('a','Download invoice');l.href=invoice.documentUrl;l.target='_blank';l.rel='noopener noreferrer';links.append(l);}
         // Paid by hand while Stripe was unreachable: the link the customer holds still works until it is closed.
         if(invoice.payLinkOpen){a.append(node('p','The Stripe pay link for this invoice is still open.'));links.append(action('Close the pay link',async()=>{let result;try{result=await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})}).then(r=>r.json());}catch(e){if(e.data?.warning)return closeLinkNotice(invoice.title,e.data);throw e;}await refresh();return closeLinkNotice(invoice.title,result);}));}
+        links.append(...controls('invoice',invoice,invoice.documentId));
         a.append(links);$('invoices').append(a);
       });
     }
+    folds('invoices','invoice',sorted,invoice=>({id:invoice.documentId,title:`${invoice.title} · ${invoice.recipient||'No customer email'}`,extra:`$${(invoice.amountCents/100).toFixed(2)}`}));
   } else fail('invoices','Invoices');
   if(data.activity){
     $('activity').replaceChildren();
-    const block=(title,items,render)=>{$('activity').append(node('h3',title));if(!items.length)$('activity').append(node('p',`No ${title.toLowerCase()}.`));items.forEach(item=>{const a=node('article','');a.append(node('p',render(item)));$('activity').append(a);});};
-    block('Calls & messages',data.activity.calls,c=>`${c.visitor_name||c.contact||'Caller'} · ${c.channel} · ${c.kind.replaceAll('_',' ')} · ${new Date(c.created_at).toLocaleString()}${c.summary?' — '+c.summary:''}`);
-    block('Bookings',data.activity.bookings,b=>`${new Date(b.starts_at).toLocaleString()} – ${new Date(b.ends_at).toLocaleTimeString()} · ${b.status}`);
-    block('Reviews',data.activity.reviews,r=>`${r.customer_name} · ${r.status}${r.rating?' · '+r.rating+'/5':''}${r.feedback?' — '+r.feedback:''}`);
-    block('Follow-ups',data.activity.followups,f=>`${f.name||f.email||'Inquiry'} · step ${f.step} · ${f.status} · due ${new Date(f.due_at).toLocaleString()} — ${f.subject}`);
+    // Calls, bookings and reviews each take the owner's own outcome (handled, spam, no-show,
+    // resolved, hidden), a pin, a snooze and a note. None of these contacts anyone.
+    const block=(title,kind,items,idOf,render)=>{$('activity').append(node('h3',title));const sorted=sortOut(kind,items,item=>String(idOf(item)));if(!items.length)$('activity').append(node('p',`No ${title.toLowerCase()}.`));else if(!sorted.open.length)$('activity').append(node('p',`No open ${title.toLowerCase()}. The rest are below.`));
+      sorted.open.forEach(item=>{const id=String(idOf(item));const a=node('article','');a.append(node('p',render(item)));const line=marksLine(kind,id);if(line)a.append(line);const box=node('div','');box.className='item-actions';box.append(...controls(kind,item,id));a.append(box);$('activity').append(a);});
+      folds('activity',kind,sorted,item=>({id:String(idOf(item)),title:render(item).slice(0,80)}));};
+    block('Calls & messages','call',data.activity.calls,c=>c.id,c=>`${c.visitor_name||c.contact||'Caller'} · ${c.channel} · ${c.kind.replaceAll('_',' ')} · ${new Date(c.created_at).toLocaleString()}${c.summary?' — '+c.summary:''}`);
+    block('Bookings','booking',data.activity.bookings,b=>b.request_id,b=>`${new Date(b.starts_at).toLocaleString()} – ${new Date(b.ends_at).toLocaleTimeString()} · ${b.status}`);
+    block('Reviews','review',data.activity.reviews,r=>r.id,r=>`${r.customer_name} · ${r.status}${r.rating?' · '+r.rating+'/5':''}${r.feedback?' — '+r.feedback:''}`);
+    // A planned follow-up email can be stopped before it is sent, and a stopped one reopened as a draft.
+    $('activity').append(node('h3','Follow-ups'));
+    if(!data.activity.followups.length)$('activity').append(node('p','No follow-ups.'));
+    data.activity.followups.forEach(f=>{const a=node('article','');a.append(node('p',`${f.name||f.email||'Inquiry'} · step ${f.step} · ${f.status==='cancelled'?'stopped':f.status} · due ${new Date(f.due_at).toLocaleString()} — ${f.subject}`));
+      const stop=choicesFor('followup',f)[0], held=markOf('followup',f.id);
+      if(stop)a.append(action(stop.label,()=>choose('followup',f.id,{action:'close',mark:stop.mark})));
+      else if(held?.mark==='stopped'&&f.status==='cancelled')a.append(action('Reopen as a draft',()=>choose('followup',f.id,{action:'reopen'})));
+      $('activity').append(a);});
   } else fail('activity','Activity');
   if(data.status){
     $('updates').replaceChildren();
@@ -145,17 +236,22 @@ async function refresh(){
   }
   // Every section answering "sign in" is the door being shut, not eight failures.
   if(unauthorized){summary('');status(signedOutNotice(doorConfigured));return;}
-  const notice=loadedNotice(data,failed);summary(notice.text,notice.error);status('');
-  for(const [key,count] of Object.entries(sectionCounts(data))){const badge=$('count-'+key);if(badge)badge.textContent=count?String(count):'';}
+  const closed=(kind,id)=>{const m=markOf(kind,id);return Boolean(m?.mark||m?.snoozedUntil);};
+  const notice=loadedNotice(data,failed,closed);summary(notice.text,notice.error);status('');
+  applyFind();
+  for(const [key,count] of Object.entries(sectionCounts(data,closed))){const badge=$('count-'+key);if(badge)badge.textContent=count?String(count):'';}
 }
-async function detail(id){
+async function detail(id,scroll=true){
   const {inquiry}=await api(`/api/owner/inquiries?id=${encodeURIComponent(id)}`).then(r=>r.json());
-  $('detail').hidden=false;$('detail').replaceChildren(node('h2',inquiry.name||'Quote you sent'),node('p',inquiry.email),node('p',`Came from: ${sourceLine(inquiry.source)}${inquiry.source?.referrer?` · linked from ${inquiry.source.referrer}`:''}`),node('pre',inquiry.message),node('h3','Recorded consent'));
+  $('detail').hidden=false;$('detail').dataset.id=id;$('detail').replaceChildren(node('h2',inquiry.name||'Quote you sent'),node('p',inquiry.email),node('p',`Came from: ${sourceLine(inquiry.source)}${inquiry.source?.referrer?` · linked from ${inquiry.source.referrer}`:''}`),node('pre',inquiry.message),node('h3','Recorded consent'));
   if(!inquiry.consent.length)$('detail').append(node('p','None. You sent this quote; the customer did not submit an inquiry, so no email or marketing choice is on record.'));
+  const kind=inquiry.consent.length?'inquiry':'quote', mark=markOf(kind,id);
+  if(mark?.mark){const said=node('p',`Closed: ${mark.said} · ${new Date(mark.markedAt).toLocaleString()}`);said.className='muted';$('detail').append(said,action(mark.trash?'Restore':'Reopen',()=>choose(kind,id,{action:'reopen'})));}
+  else{const box=node('div','');box.className='item-actions';box.append(...controls(kind,inquiry,id));$('detail').append(box);}
   inquiry.consent.forEach(c=>$('detail').append(node('p',`${c.purpose}: ${c.choice} · ${new Date(c.created_at).toLocaleString()} · ${c.notice_text}`)));
   $('detail').append(action('Prepare a reply draft',async()=>{status('Preparing a draft; no email will be sent.');const {draft}=await api('/api/owner/follow-up',{method:'POST',body:JSON.stringify({inquiryId:id,instructions:''})}).then(r=>r.json());const saved=node('p','Saved as a draft. Nothing has been sent.');$('detail').append(node('h3',draft.subject),node('pre',draft.body),saved);saved.scrollIntoView({behavior:'smooth',block:'nearest'});return `Reply draft saved for ${inquiry.name}: "${draft.subject}". Nothing has been sent.`;}));
   inquiry.drafts.forEach(d=>$('detail').append(node('h3',d.subject),node('pre',d.body)));
-  $('detail').scrollIntoView({behavior:'smooth'});
+  if(scroll)$('detail').scrollIntoView({behavior:'smooth'});
 }
 function paMessage(role,text){const el=node('div',text);el.className='pa-'+role;$('pa-answer').append(el);$('pa-answer').scrollIntoView({behavior:'smooth',block:'end'});}
 try{paHistory=JSON.parse(sessionStorage.getItem('ownerPaHistory')||'[]');}catch{paHistory=[];}
@@ -168,6 +264,7 @@ $('digest-now').onclick=async()=>{const button=$('digest-now');button.disabled=t
 $('refresh').onclick=()=>refresh().catch(e=>status(e.message,true));
 status('Checking sign-in…');
 $('export').onclick=async()=>{try{const r=await api('/api/owner/contacts?format=csv');const url=URL.createObjectURL(await r.blob());const a=node('a','');a.href=url;a.download='legacy-visitor-contacts.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);status('Contact sheet prepared: up to 10,000 recent visitor records and 10,000 submitted inquiries, with their separate sources and permissions.');}catch(e){status(e.message,true);}};
+async function showConsoleLink(){try{const a=await fetch('/api/admin/login',{credentials:'same-origin',cache:'no-store'}).then(x=>x.json());$('console-link').hidden=!a.admin;}catch{}}
 $('login-form').onsubmit=async event=>{
   event.preventDefault();
   const password=$('owner-password').value, confirm=$('owner-password-confirm')?.value||'', pin=$('owner-pin-setup').value;
@@ -180,9 +277,11 @@ $('login-form').onsubmit=async event=>{
     // Came from the platform console's door: go straight back there.
     if(NEXT){status('Signed in. Opening the platform console…');location.replace(NEXT);return;}
     await refresh();
+    // The console link is checked again here: the check on page load ran before sign-in.
+    await showConsoleLink();
   }catch(e){status(e.message,true);}finally{$('sign-in').disabled=false;}
 };
-$('sign-out').onclick=async()=>{try{await fetch('/api/owner/login',{method:'DELETE',credentials:'same-origin',cache:'no-store'});}catch{}showLogin();summary('');$('contacts').replaceChildren();$('inquiries').replaceChildren();$('detail').replaceChildren();$('pa-answer').replaceChildren();paHistory=[];try{sessionStorage.removeItem('ownerPaHistory');}catch{}status('Signed out.');};
+$('sign-out').onclick=async()=>{try{await fetch('/api/owner/login',{method:'DELETE',credentials:'same-origin',cache:'no-store'});}catch{}showLogin();$('console-link').hidden=true;summary('');$('contacts').replaceChildren();$('inquiries').replaceChildren();$('detail').replaceChildren();$('pa-answer').replaceChildren();paHistory=[];try{sessionStorage.removeItem('ownerPaHistory');}catch{}status('Signed out.');};
 try{
   const r=await fetch('/api/owner/login',{credentials:'same-origin',cache:'no-store'});
   if(!r.ok) throw Error('Owner sign-in is not connected on this deployment.');
@@ -195,7 +294,7 @@ try{
   if(!leaving){
     try{await refresh();}catch{status(signedOutNotice(doorConfigured));}
     // The platform owner gets a way back to the console from the workspace header.
-    try{const a=await fetch('/api/admin/login',{credentials:'same-origin',cache:'no-store'}).then(x=>x.json());$('console-link').hidden=!a.admin;}catch{}
+    await showConsoleLink();
   }
 }catch(e){status(e.message,true);}
 

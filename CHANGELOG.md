@@ -9,6 +9,51 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.2.0 - 2026-12-20
+
+- The Private workspace gives every item the actions a person expects, not one button
+  (Douglas, Dec 20: "add the ability to mark tasks cancelled and add other human expected
+  responses ... Users should be able to apply all common choices as expected"). Each open
+  item keeps its own buttons and gains two more:
+  - **Mark as…**, the outcomes that fit what it is and where it stands:
+    - Inquiries: Done, Won (became work), Lost, Not a fit, Cancelled by the customer,
+      Not a lead (test or spam), Move to Trash.
+    - Quotes you sent: Accepted, Declined, Expired, Withdrawn, Done, Move to Trash.
+    - Documents: a draft can be cancelled (it can then no longer be approved or sent);
+      a sent document can be archived, and a sent quote marked Accepted or Declined.
+    - Invoices: an open invoice can be voided or written off, which first closes its
+      Stripe pay link (if Stripe cannot be reached nothing changes, and the owner is
+      told); a paid or void invoice can be archived. Mark paid, Void and Write off each
+      take a second press to confirm.
+    - Jobs: Mark completed, Cancel this job or Customer no-show while open; Archive once
+      done. Open jobs also link to the dispatch board to reschedule or reassign.
+    - Activity: calls and messages (Handled, Spam), bookings (Customer no-show, Hide) and
+      reviews (Resolved, Hide) take the owner's own outcome; none of these contacts anyone
+      or changes the booking or review. Follow-up emails: Stop this email before it
+      sends; Reopen as a draft.
+  - **More**: Pin to top, Snooze until tomorrow, next Monday, for a month or a day you
+    pick (8:00 AM Indiana time), and a private note only the owner sees.
+- Nothing is deleted. Each section folds its items into Snoozed (Wake now), Closed
+  (Reopen) and Trash (Restore), each saying what was decided and when. The counts and
+  the loaded line count open items only.
+- Each outcome moves the item's own record where that changes what can still happen:
+  closing an inquiry or quote stops its unsent follow-up emails (and says how many); a
+  cancelled job shows as cancelled on the technician page, with no next step or photo
+  buttons, and the dispatcher no longer counts it against a technician's time. Reopen
+  moves each one back, and says what it cannot undo (stopped emails stay stopped; a void
+  invoice's old pay link stays closed).
+- Find an item: one box searches every list by name, company, words or note, including
+  the Snoozed, Closed and Trash folds.
+- Sign out is a quieter button, so it is not mistaken for an everyday action.
+- Every action is recorded in `legacy_owner_mark_events`.
+- Fix: the "Platform console" link in the workspace header now shows right after sign-in
+  (it was checked only on page load, before sign-in, so it needed a reload).
+- Fix: the PIN page without its setup link was a dead end ("Open your private setup link
+  to continue", no link). It now says what the link is and links to the PIN section of
+  the workspace, has a way back, and uses the workspace's look.
+- Test fix: the emailed payment-reminder test read its 14-day link by the real clock while
+  the link was signed on the test's fixed day, so it failed from Dec 17 on with no code change.
+
 ## 1.1.0 - 2026-12-17
 
 - New public page `/privacy/`: the privacy policy for legacyai.space, the 812-412-3454
