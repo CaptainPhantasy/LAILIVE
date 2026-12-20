@@ -6,6 +6,10 @@ import { createOwnerMarksHandler } from '../lib/owner-marks.js';
 import { choicesFor, snoozeUntil } from '../lib/owner-choices.js';
 import { createJobHandler } from '../lib/jobs.js';
 import { sectionCounts, loadedNotice } from '../src/owner/words.js';
+import { moneyBySource } from '../lib/lead-source.js';
+import { ensureReviewSchema } from '../lib/review-requests.js';
+import { createReviewLadder } from '../lib/review-ladder.js';
+import { markedIds, NOT_A_LEAD, SPAM_CALL } from '../lib/owner-mark-filters.js';
 
 const VISITOR = '11111111-1111-4111-8111-111111111111';
 const QUOTE = '22222222-2222-4222-8222-222222222222';
@@ -415,4 +419,35 @@ test('the PIN page without its setup link points to the workspace PIN section, a
   assert.match(page, /<a href="\/owner\/">Back to your Private workspace<\/a>/);
   const app = await readFile(new URL('../src/owner/app.js', import.meta.url), 'utf8');
   assert.match(app, /await refresh\(\);\n\s*\/\/ The console link is checked again here[^\n]*\n\s*await showConsoleLink\(\);/);
+});
+
+test('the owner\'s choices reach past the workspace: Not a lead leaves the lead counts, Spam leaves the daily update, a closed review gets no nudge', async () => {
+  const { pg, db, post } = await world();
+  const REVIEW = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  try {
+    const leads = async () => (await moneyBySource(db, { start: '2000-01-01', end: '2100-01-01' })).totals.leads;
+    assert.equal(await leads(), 1, 'before any choice the visitor inquiry is a lead');
+    assert.equal((await post({ kind: 'inquiry', id: VISITOR, action: 'close', mark: 'not_a_lead' })).status, 200);
+    assert.equal(await leads(), 0, 'Not a lead takes it out of the lead count');
+    assert.deepEqual([...await markedIds(db, 'inquiry', [VISITOR, QUOTE], NOT_A_LEAD)], [VISITOR]);
+    // Still out after it goes on to Trash, and back in once reopened.
+    await post({ kind: 'inquiry', id: VISITOR, action: 'close', mark: 'trashed' });
+    assert.equal(await leads(), 0);
+    await post({ kind: 'inquiry', id: VISITOR, action: 'reopen' }); await post({ kind: 'inquiry', id: VISITOR, action: 'reopen' });
+    assert.equal(await leads(), 1);
+
+    await pg.exec(`CREATE TABLE legacy_assistant_events (id bigserial PRIMARY KEY, visitor_name text, contact text, channel text NOT NULL DEFAULT 'phone');
+      INSERT INTO legacy_assistant_events(visitor_name,channel) VALUES ('Robocall','phone'),('Pat','phone');`);
+    await post({ kind: 'call', id: '1', action: 'close', mark: 'spam' });
+    assert.deepEqual([...await markedIds(db, 'call', ['1', '2'], SPAM_CALL)], ['1']);
+
+    await ensureReviewSchema(db);
+    await pg.exec(`INSERT INTO legacy_review_requests(id,job_id,customer_name,customer_email,status,updated_at) VALUES
+      ('${REVIEW}','JOB-1','Kim','kim@example.com','approved',now() - interval '30 days'),('${OTHER}','JOB-2','Lou','lou@example.com','approved',now() - interval '30 days')`);
+    await post({ kind: 'review', id: REVIEW, action: 'close', mark: 'resolved' });
+    const nudges = [];
+    const ladder = createReviewLadder({ getDb: () => db, mail: async message => { nudges.push(message); return true; }, env: { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', OWNER_EMAIL: 'owner@example.com' } });
+    const ran = await ladder();
+    assert.deepEqual(ran.pending.map(item => item.customer), ['Lou'], 'the review the owner resolved gets no nudge');
+  } finally { await pg.close(); }
 });

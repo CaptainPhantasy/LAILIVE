@@ -44,6 +44,16 @@ email and AI usage log lines.
   invoice's old pay link stays closed). A cancelled job reopened after its technician was
   given that time comes back without a technician, with a line naming the job that took
   the slot, so nobody is booked twice.
+- The choices reach past the workspace where they should:
+  - An inquiry marked Not a lead (test or spam) is left out of the lead counts in the
+    monthly client report and the lead-source lines, and out of the daily update.
+  - A call marked Spam is left out of the daily update. The update says how many it left
+    out and why.
+  - A review request marked Resolved, hidden or trashed gets no seven-day reminder nudge.
+  - Already in place and now driven by the choices: a closed inquiry or quote sends no
+    more follow-up emails; a cancelled draft drops out of the daily update's waiting
+    drafts and can no longer be approved; a void or written-off invoice leaves the open
+    invoice count and gets no payment reminders.
 - Trash keeps the outcome of anything closed before it went there: Restore puts it back
   under Closed with that outcome (a completed job stays completed, a void invoice stays
   void), and Reopen there undoes it.
