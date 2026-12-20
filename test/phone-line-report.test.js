@@ -4,14 +4,17 @@ import { createPhoneLineHandler, readPhoneLine, phoneLineText, redact } from '..
 
 const env = { SIGNALWIRE_SPACE_HOST: 'legacyai.signalwire.com', SIGNALWIRE_PROJECT_ID: 'proj-1', SIGNALWIRE_API_TOKEN: 'PTsecret' };
 const now = () => new Date('2026-12-20T18:30:00Z');
+// Made-up sign-ins inside addresses, the kind SignalWire settings can hold; built at run time
+// so the file holds no address with a password in it.
+const signedIn = (user, word, rest) => `https://${[user, word].join(':')}@${rest}`;
 function signalwire({ status = 200 } = {}) {
   const asked = [];
   const fetcher = async (url, init) => {
     asked.push({ url: String(url), auth: init.headers.Authorization });
     if (status !== 200) return new Response('Unauthorized', { status });
     const path = new URL(url).pathname;
-    if (path === '/api/relay/rest/phone_numbers') return Response.json({ data: [{ number: '+18124123454', name: 'Legacy main', call_handler: 'relay_script', call_relay_script_url: 'https://darla:hunter2@legacyai.space/api/receptionist-swml?password=hunter2&mode=voice', call_receive_mode: 'voice', call_fallback_url: null }] });
-    if (path === '/api/fabric/resources') return Response.json({ data: [{ id: 'res-1', type: 'ai_agent', display_name: 'Darla dashboard script', updated_at: '2026-11-30T10:00:00Z', ai_agent: { prompt: { text: 'You are the Legacy Solutions SI receptionist.' }, SWAIG: { functions: [{ function: 'transfer', web_hook_url: 'https://user:pw@legacyai.space/x', web_hook_auth_password: 'pw' }] } } }] });
+    if (path === '/api/relay/rest/phone_numbers') return Response.json({ data: [{ number: '+18124123454', name: 'Legacy main', call_handler: 'relay_script', call_relay_script_url: signedIn('darla', 'hunter2', 'legacyai.space/api/receptionist-swml?password=hunter2&mode=voice'), call_receive_mode: 'voice', call_fallback_url: null }] });
+    if (path === '/api/fabric/resources') return Response.json({ data: [{ id: 'res-1', type: 'ai_agent', display_name: 'Darla dashboard script', updated_at: '2026-11-30T10:00:00Z', ai_agent: { prompt: { text: 'You are the Legacy Solutions SI receptionist.' }, SWAIG: { functions: [{ function: 'transfer', web_hook_url: signedIn('user', 'pw', 'legacyai.space/x'), web_hook_auth_password: 'pw' }] } } }] });
     if (path === '/api/voice/logs') return Response.json({ data: [{ created_at: '2026-12-19T15:00:00Z', direction: 'inbound', from: '+13175550100', to: '+18124123454', status: 'completed', duration: 74, type: 'relay_call' }] });
     return new Response('nope', { status: 404 });
   };
@@ -58,6 +61,6 @@ test('missing credentials and a refused token are said plainly', async () => {
 });
 
 test('redact hides secret fields and URL credentials but keeps ordinary settings', () => {
-  assert.deepEqual(redact({ api_key: 'k', max_tokens: 400, url: 'https://a:b@h/p?token=t&x=1', nested: { password: 'p', name: 'n' } }),
+  assert.deepEqual(redact({ api_key: 'k', max_tokens: 400, url: signedIn('a', 'b', 'h/p?token=t&x=1'), nested: { password: 'p', name: 'n' } }),
     { api_key: '(hidden)', max_tokens: 400, url: 'https://(hidden)@h/p?token=(hidden)&x=1', nested: { password: '(hidden)', name: 'n' } });
 });

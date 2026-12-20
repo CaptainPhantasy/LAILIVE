@@ -41,16 +41,24 @@ email and AI usage log lines.
   cancelled job shows as cancelled on the technician page, with no next step or photo
   buttons, and the dispatcher no longer counts it against a technician's time. Reopen
   moves each one back, and says what it cannot undo (stopped emails stay stopped; a void
-  invoice's old pay link stays closed).
+  invoice's old pay link stays closed). A cancelled job reopened after its technician was
+  given that time comes back without a technician, with a line naming the job that took
+  the slot, so nobody is booked twice.
+- Trash keeps the outcome of anything closed before it went there: Restore puts it back
+  under Closed with that outcome (a completed job stays completed, a void invoice stays
+  void), and Reopen there undoes it.
 - Your phone line: a read-only look at the live SignalWire line from the workspace (what
   answers the business number, the agents and scripts on the project, the latest 20
   calls), read through the server's own SignalWire token so no SignalWire login is
   needed. "Email it to me" sends the same report to the owner's own address. Passwords
   and tokens in any URL or field are hidden. Nothing on SignalWire is changed.
 - Find an item: one box searches every list by name, company, words or note, including
-  the Snoozed, Closed and Trash folds.
+  the Snoozed, Closed and Trash folds (each folded item shows its note, so a note search
+  finds it there too).
 - Sign out is a quieter button, so it is not mistaken for an everyday action.
-- Every action is recorded in `legacy_owner_mark_events`.
+- Every action is recorded in `legacy_owner_mark_events`. Closing still works where
+  follow-up emails, job events or dispatch were never set up: those tables are looked up
+  before they are used, instead of a failed query aborting the whole save.
 - Fix: the "Platform console" link in the workspace header now shows right after sign-in
   (it was checked only on page load, before sign-in, so it needed a reload).
 - Fix: the PIN page without its setup link was a dead end ("Open your private setup link

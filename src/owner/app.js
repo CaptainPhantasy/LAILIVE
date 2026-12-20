@@ -65,7 +65,7 @@ function controls(kind,item,id){
 function marksLine(kind,id){const m=markOf(kind,id);if(!m||(!m.pinned&&!m.note))return null;const p=node('p',[m.pinned?'Pinned':'',m.note?`Your note: ${m.note}`:''].filter(Boolean).join(' · '));p.className='mark-line';return p;}
 // Snoozed, Closed and Trash under each section: each says what happened and when, and has one button to undo it.
 function folds(container,kind,sorted,describe){
-  const add=(label,items,line,button,body)=>{if(!items.length)return;const f=fold(`${label} (${items.length})`,'closed');items.forEach(item=>{const {id,title,extra}=describe(item);const a=node('article','');const said=node('p',[line(markOf(kind,id)),extra].filter(Boolean).join(' · '));said.className='muted';a.append(node('h3',title),said,action(button,()=>choose(kind,id,body)));f.append(a);});$(container).append(f);};
+  const add=(label,items,line,button,body)=>{if(!items.length)return;const f=fold(`${label} (${items.length})`,'closed');items.forEach(item=>{const {id,title,extra}=describe(item);const a=node('article','');const said=node('p',[line(markOf(kind,id)),extra].filter(Boolean).join(' · '));said.className='muted';a.append(node('h3',title),said);const m=markOf(kind,id);if(m?.note){const n=node('p',`Your note: ${m.note}`);n.className='mark-line';a.append(n);}a.append(action(button,()=>choose(kind,id,body)));f.append(a);});$(container).append(f);};
   const at=value=>new Date(value).toLocaleString();
   add('Snoozed',sorted.snoozed,m=>`Snoozed until ${at(m.snoozedUntil)}`,'Wake now',{action:'wake'});
   add('Closed',sorted.closed,m=>`${m.said} · ${at(m.markedAt)}`,'Reopen',{action:'reopen'});

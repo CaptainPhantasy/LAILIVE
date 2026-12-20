@@ -215,6 +215,74 @@ test('Trash keeps the record and Restore brings it back; a trashed draft cannot 
     await post({ kind: 'document', id: SENT_QUOTE, action: 'close', mark: 'archived' });
     assert.match((await post({ kind: 'document', id: SENT_QUOTE, action: 'close', mark: 'trashed' })).body.text, /Moved Floyd's Labs website refresh to Trash/);
     assert.equal((await post({ kind: 'document', id: SENT_QUOTE, action: 'close', mark: 'accepted' })).status, 409, 'from Trash, Restore comes first');
+    // Restore from Trash puts a closed item back under Closed with its outcome; Reopen undoes that.
+    const back = await post({ kind: 'document', id: SENT_QUOTE, action: 'reopen' });
+    assert.match(back.body.text, /^Restored Floyd's Labs website refresh to Closed, still marked Archived\. Reopen it there to undo that\./);
+    assert.equal((await marks()).find(m => m.id === SENT_QUOTE).mark, 'archived');
+    assert.match((await post({ kind: 'document', id: SENT_QUOTE, action: 'reopen' })).body.text, /^Reopened Floyd's Labs website refresh\./);
+    assert.equal((await marks()).find(m => m.id === SENT_QUOTE), undefined);
+  } finally { await pg.close(); }
+});
+
+test('a completed job or void invoice that goes to Trash keeps its outcome, so Restore and Reopen still undo it', async () => {
+  const { pg, db, post, one } = await world();
+  const INVOICE = '88888888-8888-4888-8888-888888888888';
+  const jobs = createJobHandler({ getDb: () => db, mail: async () => true, env: { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', JOBS_SECRET: 'jobs-secret' } });
+  try {
+    await jobs(new Request('https://legacyai.space/api/frontdesk/jobs', { method: 'POST', headers: { 'content-type': 'application/json', 'x-frontdesk-secret': 'jobs-secret' }, body: JSON.stringify({ job_id: 'JOB-8', customer_name: 'Kim Poe', photos: false }) }));
+    await post({ kind: 'job', id: 'JOB-8', action: 'close', mark: 'completed' });
+    await post({ kind: 'job', id: 'JOB-8', action: 'close', mark: 'trashed' });
+    assert.match((await post({ kind: 'job', id: 'JOB-8', action: 'reopen' })).body.text, /still marked Completed/);
+    assert.match((await post({ kind: 'job', id: 'JOB-8', action: 'reopen' })).body.text, /It is back to scheduled\./);
+    assert.equal((await one(`SELECT status FROM legacy_jobs WHERE job_id='JOB-8'`)).status, 'scheduled');
+
+    await pg.exec(`INSERT INTO legacy_owner_documents VALUES ('${INVOICE}','invoice','December support','sent');
+      CREATE TABLE legacy_invoices (document uuid PRIMARY KEY, amount_cents integer NOT NULL, due_date date NOT NULL, status text NOT NULL DEFAULT 'open', stripe_link_id text, stripe_link_url text);
+      INSERT INTO legacy_invoices(document,amount_cents,due_date) VALUES ('${INVOICE}',9000,'2026-12-30');`);
+    await post({ kind: 'invoice', id: INVOICE, action: 'close', mark: 'written_off' });
+    await post({ kind: 'invoice', id: INVOICE, action: 'close', mark: 'trashed' });
+    assert.match((await post({ kind: 'invoice', id: INVOICE, action: 'reopen' })).body.text, /still marked Written off/);
+    assert.match((await post({ kind: 'invoice', id: INVOICE, action: 'reopen' })).body.text, /open again and counts as unpaid/);
+    assert.equal((await one('SELECT status FROM legacy_invoices WHERE document=$1', [INVOICE])).status, 'open');
+  } finally { await pg.close(); }
+});
+
+test('closing and reopening an inquiry works on a deployment where follow-up emails were never set up', async () => {
+  const { pg, post, one } = await world();
+  try {
+    await pg.exec('DROP TABLE legacy_followup_steps');
+    const closed = await post({ kind: 'inquiry', id: VISITOR, action: 'close', mark: 'lost' });
+    assert.equal(closed.status, 200, JSON.stringify(closed.body));
+    assert.equal((await one('SELECT status FROM legacy_inquiries WHERE id=$1', [VISITOR])).status, 'closed');
+    assert.equal((await post({ kind: 'inquiry', id: VISITOR, action: 'close', mark: 'trashed' })).status, 200);
+    assert.equal((await post({ kind: 'inquiry', id: VISITOR, action: 'reopen' })).status, 200);
+    assert.equal((await post({ kind: 'inquiry', id: VISITOR, action: 'reopen' })).status, 200);
+    assert.equal((await one('SELECT status FROM legacy_inquiries WHERE id=$1', [VISITOR])).status, 'reviewed');
+  } finally { await pg.close(); }
+});
+
+test('a cancelled job reopened after its technician was given that time comes back without a technician', async () => {
+  const { pg, db, post, one } = await world();
+  const TECH = '99999999-9999-4999-8999-999999999999';
+  const jobs = createJobHandler({ getDb: () => db, mail: async () => true, env: { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', JOBS_SECRET: 'jobs-secret' } });
+  const make = job_id => jobs(new Request('https://legacyai.space/api/frontdesk/jobs', { method: 'POST', headers: { 'content-type': 'application/json', 'x-frontdesk-secret': 'jobs-secret' }, body: JSON.stringify({ job_id, customer_name: `Customer ${job_id}`, photos: false }) }));
+  try {
+    await make('JOB-21'); await make('JOB-22'); await make('JOB-23');
+    await pg.exec(`CREATE TABLE legacy_technicians (id uuid PRIMARY KEY, name text NOT NULL);
+      CREATE TABLE legacy_job_dispatch (job uuid PRIMARY KEY, technician uuid, minutes integer NOT NULL DEFAULT 120, decided_by text NOT NULL DEFAULT '', decided_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now());
+      INSERT INTO legacy_technicians VALUES ('${TECH}','Sam Ortiz');
+      UPDATE legacy_jobs SET scheduled_at='2026-12-22T15:00:00Z' WHERE job_id IN ('JOB-21','JOB-22');
+      UPDATE legacy_jobs SET scheduled_at='2026-12-23T15:00:00Z' WHERE job_id='JOB-23';
+      INSERT INTO legacy_job_dispatch(job,technician) SELECT id,'${TECH}' FROM legacy_jobs WHERE job_id IN ('JOB-21','JOB-23');`);
+    await post({ kind: 'job', id: 'JOB-21', action: 'close', mark: 'cancelled' });
+    await pg.exec(`INSERT INTO legacy_job_dispatch(job,technician) SELECT id,'${TECH}' FROM legacy_jobs WHERE job_id='JOB-22'`);
+    const reopened = await post({ kind: 'job', id: 'JOB-21', action: 'reopen' });
+    assert.match(reopened.body.text, /It is back to scheduled, without a technician: Sam Ortiz now has JOB-22 at that time\. Pick someone for it on the dispatch board\./);
+    assert.equal((await one(`SELECT d.technician FROM legacy_job_dispatch d JOIN legacy_jobs j ON j.id=d.job WHERE j.job_id='JOB-21'`)).technician, null);
+    // A job whose time is still free keeps its technician.
+    await post({ kind: 'job', id: 'JOB-23', action: 'close', mark: 'cancelled' });
+    assert.match((await post({ kind: 'job', id: 'JOB-23', action: 'reopen' })).body.text, /It is back to scheduled\.$/);
+    assert.equal((await one(`SELECT d.technician FROM legacy_job_dispatch d JOIN legacy_jobs j ON j.id=d.job WHERE j.job_id='JOB-23'`)).technician, TECH);
   } finally { await pg.close(); }
 });
 
