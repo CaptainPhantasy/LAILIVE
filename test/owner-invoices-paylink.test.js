@@ -39,3 +39,25 @@ test('a paid invoice whose pay link could not be closed says so until the retry 
     assert.equal((await list()).payLinkOpen, undefined, 'closed: nothing left to retry');
   } finally { await pg.close(); }
 });
+
+// PR 94 review: a voided invoice older than the 20 most recent closed ones must still be
+// listed, or it would vanish from Closed with no way to Reopen it.
+test('an invoice the owner closed stays listed however many newer invoices have closed', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  const env = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' };
+  try {
+    await setup(pg, { title: 'Old overdue invoice' });
+    await ensureInvoiceSchema(db);
+    await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status) VALUES ($1::uuid,5000,'2025-01-15','void')`, [docId]);
+    for (let n = 0; n < 25; n++) {
+      const id = `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+      await pg.query(`INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,status) VALUES ($1::uuid,'c','invoice',$2,'x','sent')`, [id, `Paid ${n}`]);
+      await pg.query(`INSERT INTO legacy_invoices(document,amount_cents,due_date,status,paid_at) VALUES ($1::uuid,100,'2026-12-01','paid',now())`, [id]);
+    }
+    const handler = createOwnerInvoicesHandler({ getDb: () => db, requireOwner: async () => ({ subject: 'owner' }), env });
+    const listed = async () => (await (await handler(new Request('https://legacyai.space/api/owner/invoices'))).json()).invoices.some(invoice => invoice.documentId === docId);
+    assert.equal(await listed(), false, 'without a mark, only the 20 most recent closed invoices are listed');
+    await pg.exec(`CREATE TABLE legacy_owner_marks (kind text NOT NULL, item_id text NOT NULL, mark text, trashed_from text, PRIMARY KEY (kind,item_id)); INSERT INTO legacy_owner_marks VALUES ('invoice','${docId}','void',NULL)`);
+    assert.equal(await listed(), true);
+  } finally { await pg.close(); }
+});

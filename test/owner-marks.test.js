@@ -282,7 +282,12 @@ test('a cancelled job reopened after its technician was given that time comes ba
     await pg.exec(`INSERT INTO legacy_job_dispatch(job,technician) SELECT id,'${TECH}' FROM legacy_jobs WHERE job_id='JOB-22'`);
     const reopened = await post({ kind: 'job', id: 'JOB-21', action: 'reopen' });
     assert.match(reopened.body.text, /It is back to scheduled, without a technician: Sam Ortiz now has JOB-22 at that time\. Pick someone for it on the dispatch board\./);
-    assert.equal((await one(`SELECT d.technician FROM legacy_job_dispatch d JOIN legacy_jobs j ON j.id=d.job WHERE j.job_id='JOB-21'`)).technician, null);
+    assert.deepEqual(await one(`SELECT d.technician, j.assigned_to FROM legacy_job_dispatch d JOIN legacy_jobs j ON j.id=d.job WHERE j.job_id='JOB-21'`), { technician: null, assigned_to: '' });
+    // A completed job freed its slot too: reopening it after the slot was given away also unassigns it.
+    await pg.exec(`UPDATE legacy_job_dispatch SET technician='${TECH}' WHERE job=(SELECT id FROM legacy_jobs WHERE job_id='JOB-21'); UPDATE legacy_jobs SET scheduled_at='2026-12-24T15:00:00Z' WHERE job_id='JOB-21'`);
+    await post({ kind: 'job', id: 'JOB-22', action: 'close', mark: 'completed' });
+    await pg.exec(`UPDATE legacy_jobs SET scheduled_at='2026-12-22T15:00:00Z' WHERE job_id='JOB-21'`);
+    assert.match((await post({ kind: 'job', id: 'JOB-22', action: 'reopen' })).body.text, /without a technician: Sam Ortiz now has JOB-21 at that time/);
     // A job whose time is still free keeps its technician.
     await post({ kind: 'job', id: 'JOB-23', action: 'close', mark: 'cancelled' });
     assert.match((await post({ kind: 'job', id: 'JOB-23', action: 'reopen' })).body.text, /It is back to scheduled\.$/);

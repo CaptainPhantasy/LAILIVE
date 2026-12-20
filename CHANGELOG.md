@@ -43,7 +43,11 @@ email and AI usage log lines.
   moves each one back, and says what it cannot undo (stopped emails stay stopped; a void
   invoice's old pay link stays closed). A cancelled job reopened after its technician was
   given that time comes back without a technician, with a line naming the job that took
-  the slot, so nobody is booked twice.
+  the slot, so nobody is booked twice. The same check runs when a completed job is
+  reopened, and the dispatch board shows such a job as needing someone. An older dispatch
+  confirmation link cannot assign anyone to a job the owner has cancelled.
+- A voided, written-off or archived invoice stays listed under Closed however many newer
+  invoices have closed since, so it can always be reopened.
 - The choices reach past the workspace where they should:
   - An inquiry marked Not a lead (test or spam) is left out of the lead counts in the
     monthly client report and the lead-source lines, and out of the daily update.
