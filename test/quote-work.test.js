@@ -4,7 +4,7 @@ import { scryptSync } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
-import { createQuoteWork, quoteMoney, quoteMoneyLine, parseBilling, billingSentence, selectLines, planInvoices, writeBilling, BILLING_DEFAULT } from '../lib/quote-work.js';
+import { createQuoteWork, quoteMoney, quoteMoneyLine, acceptedTaxCents, splitTax, parseBilling, billingSentence, selectLines, planInvoices, writeBilling, BILLING_DEFAULT } from '../lib/quote-work.js';
 
 const salt = '0123456789abcdef0123456789abcdef';
 const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}`, INVOICE_SECRET: 'invoice-secret' };
@@ -17,6 +17,95 @@ const SEWER = [
   { description: 'Full liner', qty: '1', unit_price: '4800', choice: 'Option B' },
   { description: 'Cleanout install', qty: '1', unit_price: '350', optional: true },
 ];
+
+test('a quote\'s tax carries into the acceptance and its invoices, in proportion to what was chosen', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-tax', { fields: { tax: '145.00' } });
+  // The PDF prices the included lines and Option A ($1,450), so the tax is 10% of what is accepted.
+  const doc = (await w.docs('quote'))[0];
+  assert.equal(acceptedTaxCents(doc, 145000), 14500); assert.equal(acceptedTaxCents(doc, 540000), 54000);
+  assert.deepEqual(splitTax(1001, [{ items: [{ qty: '1', unit_price: '1' }] }, { items: [{ qty: '1', unit_price: '1' }] }]), [500, 501], 'the parts add up');
+  const accepted = await w.work.accept(quote, { by: 'customer', via: 'link', signer: 'Pat Doe', selection: { choice: 'Option B', optional: [3] } });
+  assert.equal(Number(accepted.acceptance.total_cents), 594000);
+  const [invoice] = await w.docs('invoice');
+  assert.equal(invoice.fields.tax, '540.00');
+  assert.equal((await w.work.send(invoice.id)).ok, true);
+  assert.equal((await w.pg.query(`SELECT amount_cents FROM legacy_invoices WHERE document=$1`, [invoice.id])).rows[0].amount_cents, 594000);
+});
+
+test('several revisions after a sent invoice bill only what is still different, and extra work stays on a draft', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-revs', { items: [{ description: 'Panel upgrade', qty: '1', unit_price: '1000' }] });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const [invoice] = await w.docs('invoice');
+  assert.equal((await w.work.send(invoice.id)).ok, true);
+  const revise = async (from, price, by = 'owner') => {
+    const next = await w.work.changeOrder(from);
+    await w.pg.query(`UPDATE legacy_owner_documents SET items=$2::jsonb WHERE id=$1`, [next.id, JSON.stringify([{ description: 'Panel upgrade', qty: '1', unit_price: String(price) }])]);
+    assert.equal(await w.documents.deliverDraft(next.id, 1), null);
+    const result = await w.work.accept(next.id, { by, via: 'workspace' });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return { id: next.id, result };
+  };
+  const r2 = await revise(quote, 1400);
+  assert.match(r2.result.text, /a \$400\.00 invoice for the difference is drafted/);
+  // Revision 3 at $1,500 changes the same draft to $500 rather than adding another $500.
+  const r3 = await revise(r2.id, 1500);
+  assert.match(r3.result.text, /the draft invoice for the difference now asks for \$500\.00/);
+  const drafts = (await w.docs('invoice')).filter(doc => doc.status === 'draft');
+  assert.equal(drafts.length, 1); assert.equal(drafts[0].items[0].unit_price, '500.00');
+  assert.equal((await w.work.send(drafts[0].id)).ok, true);
+  // Revision 4 at $1,200, after $1,500 was billed: a $300 credit, and nothing more to bill.
+  const r4 = await revise(r3.id, 1200);
+  assert.match(r4.result.text, /already sent for \$300\.00 more than the revision; give the customer a \$300\.00 credit/);
+  assert.deepEqual((await w.work.list())[0].credits, [{ document: invoice.id, cents: 30000 }]);
+  await w.work.recordPayment({ document: invoice.id, cents: 30000, method: 'credit' });
+  assert.deepEqual((await w.work.list())[0].credits, []);
+  // Revision 5 back at $1,200 bills nothing and offers no new credit: the credit is counted.
+  const r5 = await revise(r4.id, 1200);
+  assert.doesNotMatch(r5.result.text, /credit|difference/);
+  assert.equal((await w.docs('invoice')).filter(doc => doc.status === 'draft').length, 0);
+});
+
+test('a revision keeps approved extra work already on the draft invoice', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-extra-rev', { items: [{ description: 'Water heater install', qty: '1', unit_price: '2000' }] });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const job = (await w.pg.query(`SELECT id FROM legacy_jobs`)).rows[0].id;
+  await w.work.schedule(job, { at: '2026-12-22T15:00:00Z' });
+  assert.equal((await w.work.addExtra(job, { description: 'Expansion tank', qty: '1', unitPrice: '120', by: 'owner' })).status, 'approved');
+  const next = await w.work.changeOrder(quote);
+  await w.pg.query(`UPDATE legacy_owner_documents SET items=$2::jsonb WHERE id=$1`, [next.id, JSON.stringify([{ description: 'Water heater install', qty: '1', unit_price: '2100' }])]);
+  assert.equal(await w.documents.deliverDraft(next.id, 1), null);
+  assert.equal((await w.work.accept(next.id, { by: 'owner', via: 'workspace' })).ok, true);
+  const [draft] = (await w.docs('invoice')).filter(doc => doc.status === 'draft');
+  assert.deepEqual(draft.items.map(item => [item.description, item.unit_price]), [['Water heater install', '2100'], ['Extra: Expansion tank', '120']]);
+});
+
+test('an updated price for an expired quote replaces the acceptance that was waiting to be honoured', async t => {
+  const w = await world(t, { nowMs: Date.parse('2027-01-10T17:00:00Z') });
+  const quote = await w.sendQuote('q-expired-2', { items: [{ description: 'Drain cleaning', qty: '1', unit_price: '300' }], fields: { until: '2026-12-31' } });
+  assert.equal((await w.work.accept(quote, { by: 'customer', via: 'link', signer: 'Pat Doe' })).status, 'awaiting_honour');
+  const updated = await w.work.changeOrder(quote);
+  await w.pg.query(`UPDATE legacy_owner_documents SET items=$2::jsonb WHERE id=$1`, [updated.id, JSON.stringify([{ description: 'Drain cleaning', qty: '1', unit_price: '350' }])]);
+  assert.equal(await w.documents.deliverDraft(updated.id, 1), null);
+  assert.equal((await w.work.accept(updated.id, { by: 'customer', via: 'link', signer: 'Pat Doe' })).ok, true);
+  assert.equal((await w.docs('invoice')).length, 1);
+  assert.equal((await w.work.honour(quote)).status, 409, 'the old price can no longer be honoured');
+  assert.equal((await w.docs('invoice')).length, 1);
+  assert.deepEqual((await w.work.list()).map(item => item.status), ['active']);
+});
+
+test('two payments at once cannot overpay an invoice', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-race', { items: [{ description: 'Panel upgrade', qty: '1', unit_price: '1000' }] });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const [invoice] = await w.docs('invoice');
+  assert.equal((await w.work.send(invoice.id)).ok, true);
+  const results = await Promise.all([w.work.recordPayment({ document: invoice.id, cents: 60000, method: 'check' }), w.work.recordPayment({ document: invoice.id, cents: 60000, method: 'check' })]);
+  assert.deepEqual(results.map(result => result.ok).sort(), [false, true]);
+  assert.equal((await w.pg.query(`SELECT paid_cents FROM legacy_invoices WHERE document=$1`, [invoice.id])).rows[0].paid_cents, 60000);
+});
 
 async function world(t, { nowMs = NOW } = {}) {
   const pg = new PGlite(); const db = drizzle(pg); t.after(() => pg.close());
@@ -47,6 +136,13 @@ test('the billing setting reads back as one sentence and changes in plain words'
   parsed = parseBilling('No deposit. Don\'t send anything automatically.', parsed.setting);
   assert.deepEqual(parsed.setting, { bill: 'acceptance', deposit: null, autoSend: { deposit: false, invoices: false } });
   assert.deepEqual(parseBilling('make it blue').understood, [], 'words it cannot place change nothing');
+  // A no is never read as a yes: negated sending phrases turn sending off, and a negated
+  // deposit amount means no deposit.
+  const on = { bill: 'completion', deposit: { percent: 10 }, autoSend: { deposit: true, invoices: true } };
+  assert.deepEqual(parseBilling('Do not send my invoices when a job is done', on).setting.autoSend, { deposit: true, invoices: false });
+  assert.deepEqual(parseBilling('Don\'t send the deposit with the accepted quote', on).setting.autoSend, { deposit: false, invoices: true });
+  assert.equal(parseBilling('Don\'t take a 50% deposit', on).setting.deposit, null);
+  assert.equal(parseBilling('do not take a $500 deposit', on).setting.deposit, null);
 });
 
 test('an option must be named when there are several, and only what was chosen carries forward', () => {
@@ -103,6 +199,9 @@ test('a deposit is drafted with the acceptance, holds the final invoice while op
   assert.equal(await w.work.send(deposit.id).then(result => result.ok), true);
   const held = await w.work.send(final.id);
   assert.equal(held.status, 409); assert.match(held.error, /The deposit invoice INV-001 is still open \(\$500\.00 owed\)\. Record its payment, or void it/);
+  // The review page's Approve goes through the same delivery, so it is held too.
+  const viaReview = await w.documents.deliverDraft(final.id, final.version);
+  assert.equal(viaReview.status, 409); assert.match((await viaReview.json()).error, /deposit invoice INV-001 is still open/);
   // A part payment first, then the rest: the deposit is paid.
   const part = await w.work.recordPayment({ document: deposit.id, cents: 20000, method: 'check' });
   assert.match(part.text, /Recorded \$200\.00 on INV-001 .*\$300\.00 is still owed\./);

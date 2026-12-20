@@ -43,6 +43,13 @@ email and AI usage log lines.
     fixed: refreshing the job page after adding extra work no longer adds it twice; the
     invoice email shows what was already paid above the amount due, as the PDF does; the
     customer's sign-off page names each option and optional extra in its line list.
+  - Review fixes: "do not send my invoices..." and "don't take a 50% deposit" now turn
+    those off; the deposit check and deduction run for every way an invoice is sent,
+    the review page's Approve included; a quote's tax carries into its acceptance and
+    invoices; later revisions bill or credit only what is still different and keep
+    extra work already on a draft; an updated price replaces an expired acceptance
+    still waiting to be honoured; two payments at once cannot overpay an invoice; and
+    the Books ledger counts money received, not credits given.
   - **More than one visit**, billed per visit, per stage or once at the end.
   - **The owner's billing sentence**, shown in the workspace and changed in his own words
     ("Take a 25% deposit", "Send my invoices when a job is done", "Don't send anything
