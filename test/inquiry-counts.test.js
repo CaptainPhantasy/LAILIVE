@@ -112,7 +112,8 @@ test('a quote the owner sent can still be opened from the workspace for a follow
   const app = await readFile(new URL('../src/owner/app.js', import.meta.url), 'utf8');
   assert.match(html, /<h2>Quotes you sent<\/h2>.*<div id="quote-records"><\/div>/);
   assert.match(app, /data\.inquiries\.quotes/);
-  assert.match(app, /action\('Open quote follow-up',\(\)=>detail\(quote\.id\)\)\);\$\('quote-records'\)\.append/);
+  // Each open quote is listed with its follow-up button and its choices (test/owner-marks.test.js).
+  assert.match(app, /buttons\.append\(action\('Open quote follow-up',\(\)=>detail\(quote\.id\)\),\.\.\.controls\('quote',quote,quote\.id\)\);[^\n]*\$\('quote-records'\)\.append\(a\)/);
 });
 
 // Review of PR #66: a photo quote sent during the digest window used to appear
