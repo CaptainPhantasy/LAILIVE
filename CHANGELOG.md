@@ -42,6 +42,11 @@ email and AI usage log lines.
   buttons, and the dispatcher no longer counts it against a technician's time. Reopen
   moves each one back, and says what it cannot undo (stopped emails stay stopped; a void
   invoice's old pay link stays closed).
+- Your phone line: a read-only look at the live SignalWire line from the workspace (what
+  answers the business number, the agents and scripts on the project, the latest 20
+  calls), read through the server's own SignalWire token so no SignalWire login is
+  needed. "Email it to me" sends the same report to the owner's own address. Passwords
+  and tokens in any URL or field are hidden. Nothing on SignalWire is changed.
 - Find an item: one box searches every list by name, company, words or note, including
   the Snoozed, Closed and Trash folds.
 - Sign out is a quieter button, so it is not mistaken for an everyday action.
