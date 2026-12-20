@@ -4,16 +4,23 @@ const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one :
 
 // What the line under the title says once the records have been asked for.
 // `data` holds each section that loaded; `failed` names the ones that did not.
-export function loadedNotice(data, failed = []) {
+// `closed(kind, id)` says whether an item is out of its open list (closed with an outcome, in
+// Trash, or snoozed); those are kept and listed apart, so the counts here are of the open ones.
+export function loadedNotice(data, failed = [], closed = () => false) {
   if (failed.length) return { text: `Some sections could not be loaded: ${failed.join(', ')}. Use Refresh records to retry.`, error: true };
   const parts = [];
-  if (data.inquiries) parts.push(plural(data.inquiries.inquiries.length, 'inquiry', 'inquiries'));
-  if (data.documents) parts.push(plural(data.documents.documents.length, 'document'));
-  if (data.invoices) parts.push(plural(data.invoices.invoices.filter(invoice => invoice.status === 'open').length, 'open invoice'));
-  if (data.jobs) parts.push(plural(data.jobs.jobs.length, 'job'));
+  const open = (kind, items, id = item => item.id) => items.filter(item => !closed(kind, id(item)));
+  if (data.inquiries) parts.push(plural(open('inquiry', data.inquiries.inquiries).length, 'inquiry', 'inquiries'));
+  if (data.documents) parts.push(plural(open('document', data.documents.documents).length, 'document'));
+  if (data.invoices) parts.push(plural(data.invoices.invoices.filter(invoice => invoice.status === 'open' && !closed('invoice', invoice.documentId)).length, 'open invoice'));
+  if (data.jobs) parts.push(plural(open('job', data.jobs.jobs, job => job.jobId).length, 'job'));
   if (data.activity) parts.push(plural(data.activity.calls.length + data.activity.bookings.length + data.activity.reviews.length + data.activity.followups.length, 'activity item'));
   if (data.contacts) parts.push(plural(data.contacts.contacts.length, 'visitor contact'));
-  return { text: `Loaded ${parts.join(', ')}.`, error: false };
+  const shut = (data.inquiries ? data.inquiries.inquiries.filter(item => closed('inquiry', item.id)).length + (data.inquiries.quotes || []).filter(item => closed('quote', item.id)).length : 0)
+    + (data.documents ? data.documents.documents.filter(item => closed('document', item.id)).length : 0)
+    + (data.jobs ? data.jobs.jobs.filter(item => closed('job', item.jobId)).length : 0)
+    + (data.invoices ? data.invoices.invoices.filter(item => closed('invoice', item.documentId)).length : 0);
+  return { text: `Loaded ${parts.join(', ')}${shut ? `, plus ${shut} snoozed, closed or in Trash (listed under each section)` : ''}.`, error: false };
 }
 
 // Signed out is not a failure: nothing was refused but the door. The owner is told
@@ -23,13 +30,13 @@ export const signedOutNotice = configured => configured === false
   : 'Enter your owner password to open your workspace.';
 
 // The count shown beside each section in the jump links; null leaves it blank.
-export function sectionCounts(data) {
+export function sectionCounts(data, closed = () => false) {
   return {
-    inquiries: data.inquiries ? data.inquiries.inquiries.length : null,
-    documents: data.documents ? data.documents.documents.filter(doc => doc.status === 'draft').length : null,
-    invoices: data.invoices ? data.invoices.invoices.filter(invoice => invoice.status === 'open').length : null,
-    // A finished job is stored as 'done' (JOB_STATUSES in lib/jobs.js).
-    jobs: data.jobs ? data.jobs.jobs.filter(job => job.status !== 'done').length : null,
+    inquiries: data.inquiries ? data.inquiries.inquiries.filter(inquiry => !closed('inquiry', inquiry.id)).length : null,
+    documents: data.documents ? data.documents.documents.filter(doc => doc.status === 'draft' && !closed('document', doc.id)).length : null,
+    invoices: data.invoices ? data.invoices.invoices.filter(invoice => invoice.status === 'open' && !closed('invoice', invoice.documentId)).length : null,
+    // A finished job is stored as 'done' (JOB_STATUSES in lib/jobs.js); a cancelled one as 'cancelled'.
+    jobs: data.jobs ? data.jobs.jobs.filter(job => !['done', 'cancelled'].includes(job.status) && !closed('job', job.jobId)).length : null,
   };
 }
 

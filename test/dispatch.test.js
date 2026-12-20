@@ -201,6 +201,10 @@ test('a technician who is busy then is not double-booked unless the owner says s
     assert.match((await w.dispatcher.assign('JOB-41', 'Sam Ortiz')).error, /already complete/);
     assert.match((await w.dispatcher.assign('JOB-42', 'Nobody Here')).error, /Nobody active on your crew is called "Nobody Here"/);
     assert.equal((await w.dispatcher.assign('JOB-99', 'Sam Ortiz')).status, 404);
+    // A cancelled job cannot be assigned either, so an old confirmation link sends nobody.
+    await w.pg.query(`UPDATE legacy_jobs SET status='cancelled' WHERE job_id='JOB-42'`);
+    const toCancelled = await w.dispatcher.assign('JOB-42', 'Sam Ortiz');
+    assert.equal(toCancelled.status, 409); assert.match(toCancelled.error, /was cancelled by the owner, so nobody was assigned/);
   } finally { await w.close(); }
 });
 
