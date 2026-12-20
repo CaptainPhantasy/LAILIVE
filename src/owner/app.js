@@ -2,6 +2,7 @@ import { mountPaymentsPanel } from '../shared/payments-panel.js';
 import { nextPath } from './next.js';
 import { loadedNotice, signedOutNotice, sectionCounts, markPaidNotice, closeLinkNotice } from './words.js';
 import { choicesFor, SNOOZES } from '../../lib/owner-choices.js';
+import { renderWork, renderBilling, acceptForm, paymentForm } from './work.js';
 const NEXT=nextPath(location.search);
 const $=id=>document.getElementById(id);
 const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
@@ -31,6 +32,8 @@ function action(label,fn){const b=node('button',label);b.type='button';b.onclick
 // What the owner has done with each item (an outcome such as Done or Cancelled, a pin, a
 // snooze, a note), from /api/owner/marks. The choices offered come from lib/owner-choices.js.
 let marks=new Map();
+// The page's own helpers, for the accepted-quotes part of the page (work.js).
+const ctx={api:(...args)=>api(...args),refresh:()=>refresh(),node,action:(...args)=>action(...args),confirmAction:(...args)=>confirmAction(...args),fold:(...args)=>fold(...args),row:()=>row()};
 const markOf=(kind,id)=>marks.get(`${kind}:${id}`);
 async function choose(kind,id,body){const said=await api('/api/owner/marks',{method:'POST',body:JSON.stringify({kind,id,...body})}).then(r=>r.json());await refresh();if(!$('detail').hidden&&$('detail').dataset.id===id)await detail(id,false).catch(()=>{});return said.text;}
 const fold=(label,className)=>{const f=document.createElement('details');f.className=className;f.append(node('summary',label));return f;};
@@ -78,7 +81,7 @@ const finder=(()=>{const wrap=node('div','');wrap.className='finder';const label
 $('jump').after(finder.wrap);
 function applyFind(){
   const words=finder.input.value.trim(), q=words.toLowerCase();let shown=0;
-  for(const id of ['inquiries','quote-records','jobs','documents','invoices','activity','contacts']){
+  for(const id of ['inquiries','quote-records','quote-work','jobs','documents','invoices','activity','contacts']){
     const list=$(id);if(!list)continue;
     list.querySelectorAll('article').forEach(a=>{const text=[...a.querySelectorAll(':scope > h3, :scope > p')].map(el=>el.textContent).join(' ').toLowerCase();const hit=!q||text.includes(q);a.hidden=!hit;if(hit&&q)shown++;});
     list.querySelectorAll('details.closed').forEach(f=>{if(q)f.open=[...f.querySelectorAll('article')].some(a=>!a.hidden);});
@@ -88,8 +91,8 @@ function applyFind(){
 finder.input.oninput=applyFind;
 async function refresh(){
   status('Loading your private records…');
-  const keys=['contacts','inquiries','jobs','documents','invoices','status','preferences','activity','marks'];
-  const paths={contacts:'/api/owner/contacts',inquiries:'/api/owner/inquiries',jobs:'/api/owner/jobs',documents:'/api/owner/documents',invoices:'/api/owner/invoices',status:'/api/owner/status',preferences:'/api/owner/preferences',activity:'/api/owner/activity',marks:'/api/owner/marks'};
+  const keys=['contacts','inquiries','jobs','documents','invoices','status','preferences','activity','marks','work'];
+  const paths={contacts:'/api/owner/contacts',inquiries:'/api/owner/inquiries',jobs:'/api/owner/jobs',documents:'/api/owner/documents',invoices:'/api/owner/invoices',status:'/api/owner/status',preferences:'/api/owner/preferences',activity:'/api/owner/activity',marks:'/api/owner/marks',work:'/api/owner/quote-work'};
   const results=await Promise.allSettled(keys.map(key=>api(paths[key]).then(r=>r.json())));
   const data={}, failed=[];
   results.forEach((result,index)=>{const key=keys[index];if(result.status==='fulfilled')data[key]=result.value;else failed.push(key);});
@@ -132,7 +135,7 @@ async function refresh(){
     emptyLine('jobs',data.jobs.jobs,sorted.open,'No jobs yet.','jobs');
     sorted.open.forEach(job=>{
       const a=node('article','');
-      a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));
+      a.append(node('h3',`${job.customer} · ${job.jobId}`),node('p',`${job.status==='draft'?'draft from an accepted quote: schedule it under Accepted quotes':job.status.replace('_',' ')}${job.service?' · '+job.service:''}${job.technician?' · '+job.technician:''}${job.source?' · '+job.source:''}`));
       // When the job is, in Indiana time whatever device the owner is on.
       const when=job.scheduledAt?new Date(job.scheduledAt):null;
       const time=opts=>when.toLocaleString('en-US',{timeZone:'America/Indiana/Indianapolis',...opts});
@@ -152,6 +155,10 @@ async function refresh(){
     });
     folds('jobs','job',sorted,job=>({id:job.jobId,title:`${job.customer} · ${job.jobId}`,extra:job.service||''}));
   } else fail('jobs','Jobs');
+  // Accepted quotes: the billing sentence, then each quote's drafted job and invoices.
+  const acceptedQuotes=new Set((data.work?.accepted||[]).map(quote=>quote.quote));
+  if(data.work){renderBilling(ctx,$('billing'),data.work);const n=renderWork(ctx,$('quote-work'),data.work,data.documents?.documents||[]);$('count-quote-work').textContent=n?String(n):'';}
+  else fail('quote-work','Accepted quotes');
   if(data.documents){
     $('documents').replaceChildren();
     const sorted=sortOut('document',data.documents.documents), title=doc=>`${doc.title} · ${doc.kind.replaceAll('_',' ')}`;
@@ -165,7 +172,10 @@ async function refresh(){
         if(!url)continue;const l=node('a',label);l.href=url;l.target='_blank';l.rel='noopener noreferrer';links.append(l);
       }
       links.append(...controls('document',doc,doc.id));
-      a.append(links);$('documents').append(a);
+      a.append(links);
+      // A sent quote the customer said yes to some other way: accept it here to draft the work.
+      if(doc.kind==='quote'&&['sent','signed'].includes(doc.status)&&data.work&&!acceptedQuotes.has(doc.id))a.append(acceptForm(ctx,doc));
+      $('documents').append(a);
     });
     folds('documents','document',sorted,doc=>({id:doc.id,title:title(doc),extra:doc.recipient||''}));
   } else fail('documents','Documents');
@@ -178,13 +188,14 @@ async function refresh(){
     openInvoices.forEach(invoice=>{
       const a=node('article','');
       const late=invoice.daysLate>0?` · ${invoice.daysLate} day${invoice.daysLate===1?'':'s'} late`:'';
-      a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)} · due ${invoice.dueDate}${late}`));
+      const part=invoice.paidCents>0?` · $${(invoice.paidCents/100).toFixed(2)} paid so far, $${(invoice.owedCents/100).toFixed(2)} owed`:'';
+      a.append(node('h3',`${invoice.title} · ${invoice.recipient||'No customer email'}`),node('p',`$${(invoice.amountCents/100).toFixed(2)}${part} · due ${invoice.dueDate}${late}`));
       const actions=node('div','');actions.className='item-actions';
       const link=node('a','Open customer reminder');link.href=invoice.reminderUrl;link.target='_blank';link.rel='noopener noreferrer';actions.append(link);
       if(invoice.documentUrl){const pdf=node('a','Download invoice');pdf.href=invoice.documentUrl;pdf.target='_blank';pdf.rel='noopener noreferrer';actions.append(pdf);}
       actions.append(confirmAction('Mark paid',`Press again: ${invoice.title} paid in full`,async()=>{const result=await api('/api/owner/invoices',{method:'POST',body:JSON.stringify({document_id:invoice.documentId})}).then(r=>r.json());await refresh();return markPaidNotice(invoice.title,result);}),...controls('invoice',invoice,invoice.documentId));
       const line=marksLine('invoice',invoice.documentId);if(line)a.append(line);
-      a.append(actions);$('invoices').append(a);
+      a.append(actions,paymentForm(ctx,invoice));$('invoices').append(a);
     });
     if(closedInvoices.length){
       $('invoices').append(node('h3','Recently closed'));

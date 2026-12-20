@@ -108,8 +108,10 @@ test('a cancelled draft can no longer be approved, a draft already sending canno
     assert.equal((await one('SELECT status FROM legacy_owner_documents WHERE id=$1', [SENDING])).status, 'sending');
 
     assert.equal((await post({ kind: 'document', id: SENT_QUOTE, mark: 'cancelled' })).status, 409, 'a document that has left cannot be cancelled');
-    const accepted = await post({ kind: 'document', id: SENT_QUOTE, mark: 'accepted' });
-    assert.equal(accepted.status, 200);
+    // Accepting a sent quote drafts its work (lib/quote-work.js), so it is not a mark here.
+    assert.equal((await post({ kind: 'document', id: SENT_QUOTE, mark: 'accepted' })).status, 400);
+    const declined = await post({ kind: 'document', id: SENT_QUOTE, mark: 'declined' });
+    assert.equal(declined.status, 200);
     assert.equal((await one('SELECT status FROM legacy_owner_documents WHERE id=$1', [SENT_QUOTE])).status, 'sent', 'the record of what was sent is kept as it is');
   } finally { await pg.close(); }
 });
@@ -148,7 +150,8 @@ test('each kind of item offers the choices a person expects for where it stands'
   assert.deepEqual(labels('inquiry', {}), ['Done', 'Won, became work', 'Lost', 'Not a fit', 'Cancelled by the customer', 'Not a lead (test or spam)', 'Move to Trash']);
   assert.deepEqual(labels('quote', {}), ['Accepted', 'Declined', 'Expired', 'Withdrawn', 'Done', 'Move to Trash']);
   assert.deepEqual(labels('document', { kind: 'board_request', status: 'draft' }), ['Cancel this draft', 'Move to Trash']);
-  assert.deepEqual(labels('document', { kind: 'quote', status: 'sent' }), ['Accepted', 'Declined', 'Archive', 'Move to Trash']);
+  assert.deepEqual(labels('document', { kind: 'quote', status: 'sent' }), ['Declined', 'Archive', 'Move to Trash'], 'accepting a quote drafts its work, so it is not a mark');
+  assert.deepEqual(labels('job', { status: 'draft' }), ['Discard this draft job', 'Move to Trash']);
   assert.deepEqual(labels('document', { kind: 'letter', status: 'sent' }), ['Archive', 'Move to Trash']);
   assert.deepEqual(labels('document', { kind: 'letter', status: 'sending' }), [], 'nothing is offered while a document is on its way out');
   assert.deepEqual(labels('invoice', { status: 'open' }), ['Void this invoice', 'Write off (will not be paid)'], 'an open invoice is paid, voided or written off, never trashed');
@@ -218,7 +221,7 @@ test('Trash keeps the record and Restore brings it back; a trashed draft cannot 
     // Something already closed can go on to Trash, and Restore then returns it to open.
     await post({ kind: 'document', id: SENT_QUOTE, action: 'close', mark: 'archived' });
     assert.match((await post({ kind: 'document', id: SENT_QUOTE, action: 'close', mark: 'trashed' })).body.text, /Moved Floyd's Labs website refresh to Trash/);
-    assert.equal((await post({ kind: 'document', id: SENT_QUOTE, action: 'close', mark: 'accepted' })).status, 409, 'from Trash, Restore comes first');
+    assert.equal((await post({ kind: 'document', id: SENT_QUOTE, action: 'close', mark: 'declined' })).status, 409, 'from Trash, Restore comes first');
     // Restore from Trash puts a closed item back under Closed with its outcome; Reopen undoes that.
     const back = await post({ kind: 'document', id: SENT_QUOTE, action: 'reopen' });
     assert.match(back.body.text, /^Restored Floyd's Labs website refresh to Closed, still marked Archived\. Reopen it there to undo that\./);
