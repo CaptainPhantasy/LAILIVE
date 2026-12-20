@@ -9,6 +9,20 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.1 - 2026-12-20
+- Darla's code-built agent now does what the live dashboard script does: every receptionist call is
+  recorded with a beep (up to the 20-minute call limit), and an existing client with an outage, an urgent
+  deliverable or a website down can be put through to the owner's mobile, coming back to Darla for an
+  urgent message if he doesn't pick up.
+- The rest of the live script's instructions, read in the SignalWire dashboard on 2026-12-20, now
+  reach the code-built Darla too: she never hangs up on a caller (except at the call limit), uses the
+  legal name Legacy AI LLC, asks for a business name and only asks for a street address when a site
+  visit is involved, never issues invoices, charges or promises warranties, takes private owner
+  requests as a message, and gets an urgent caller's details before offering the transfer.
+- SignalWire SDK 3.18.0 to 3.18.2 (chat-gateway fixes only).
+- A prompt section added after the receptionist text now lands in the prompt; the POM call it used was
+  dropped by the raw prompt text.
+
 ## 1.3.0 - 2026-12-20
 
 - From an accepted quote to the job and the invoice (Douglas, Dec 20: "Build it", on the
