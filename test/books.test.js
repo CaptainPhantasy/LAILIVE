@@ -286,6 +286,16 @@ test('an invoice marked paid by hand lands in the ledger the next time it is rea
   void db;
 });
 
+test('a credit the owner gave on an invoice is not counted as money received', async t => {
+  const { pg, entries, books } = await approvedInvoice(t);
+  const document = (await pg.query('SELECT document FROM legacy_invoices')).rows[0].document;
+  await pg.query(`CREATE TABLE IF NOT EXISTS legacy_invoice_payments (id bigserial PRIMARY KEY, document uuid NOT NULL, amount_cents integer NOT NULL, method text NOT NULL, reference text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '', recorded_by text NOT NULL DEFAULT 'owner', paid_at timestamptz NOT NULL DEFAULT now())`);
+  await pg.query(`INSERT INTO legacy_invoice_payments(document,amount_cents,method) VALUES ($1,4000,'credit'),($1,30000,'check')`, [document]);
+  await pg.query(`UPDATE legacy_invoices SET status='paid', paid_at='2026-11-20T18:00:00Z'`);
+  assert.equal(await books.syncPayments(), 1);
+  assert.deepEqual((await entries()).map(e => [e.direction, e.amount_cents]), [['in', 30000]], '$340 invoice, $40 credited: $300 received');
+});
+
 test('at month end the owner, and only the owner, gets the accountant\'s package: ledger, totals and receipt files', async t => {
   const { email, cron, sent, pg, setNow } = await world(t, { nowMs: Date.parse('2026-11-18T15:00:00Z'), readReceipt: async file => ({ readable: true, vendor: file.filename === 'hd.jpg' ? 'Home Depot' : '=HYPERLINK("http://evil.example","Shell")', date: file.filename === 'hd.jpg' ? '2026-11-03' : '2026-11-10', total: file.filename === 'hd.jpg' ? '84.12' : '45.10' }) });
   await email('', { files: [{ name: 'hd.jpg', bytes: fakeFile(1) }] });

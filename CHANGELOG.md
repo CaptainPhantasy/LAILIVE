@@ -9,6 +9,63 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.0 - 2026-12-20
+
+- From an accepted quote to the job and the invoice (Douglas, Dec 20: "Build it", on the
+  14-point design). Built on 1.2.0's workspace choices.
+  - **Two ways to accept.** The customer accepts on the quote's sign-off link, picking the
+    option and ticking the extras they want there; or the owner accepts for them under
+    Documents ("Accept for the customer…"), by phone or by email to Darla ("Pat accepted
+    Q-012, option B with the cleanout"). Each records who, when, which version and what
+    was chosen.
+  - **Options and optional extras on quotes.** A quote line can be one of several options
+    or an optional extra, and can name a stage. The PDF prices the included lines and the
+    first option and lists the rest under "Your choices". Only what was accepted carries
+    forward.
+  - **Accepted once.** Pressing again, or the customer and the owner both accepting,
+    returns the same acceptance and the same drafts.
+  - **Drafts, not sends.** Accepting drafts a job for each visit (off the dispatch board
+    until the owner schedules it), the invoices and, when the owner takes deposits, a
+    deposit request. The owner gets one email, and the new Accepted quotes part of the
+    workspace has Schedule job, Review or edit, Send, Discard and Record a payment.
+  - **Deposits and part payments.** The final invoice waits while a deposit is still open,
+    then takes off what was paid on it and shows it. Part payments are recorded with how
+    they were paid; reminders, the owner's lists and a new online pay link ask for what is
+    still owed. Stripe payments are recorded the same way.
+  - **Changes after acceptance.** "Change the price" drafts a revision of the quote for the
+    owner to edit and send. Once the customer accepts it, draft invoices follow it; an
+    invoice already sent is never edited, and the difference is drafted as a new invoice,
+    or offered as a credit when the price went down.
+  - **Fixed price or time and materials**, set on each quote. The technician can add extra
+    work found on site from the job page; on a fixed price it waits for the owner's
+    approval before it is billed.
+  - Found by walking it end to end as owner, customer and technician on test data, and
+    fixed: refreshing the job page after adding extra work no longer adds it twice; the
+    invoice email shows what was already paid above the amount due, as the PDF does; the
+    customer's sign-off page names each option and optional extra in its line list.
+  - Review fixes: "do not send my invoices..." and "don't take a 50% deposit" now turn
+    those off; the deposit check and deduction run for every way an invoice is sent,
+    the review page's Approve included; a quote's tax carries into its acceptance and
+    invoices; later revisions bill or credit only what is still different and keep
+    extra work already on a draft; an updated price replaces an expired acceptance
+    still waiting to be honoured; two payments at once cannot overpay an invoice; and
+    the Books ledger counts money received, not credits given; the signed copy of a quote says which
+    option and extras the customer chose and the total they accepted.
+  - **More than one visit**, billed per visit, per stage or once at the end.
+  - **The owner's billing sentence**, shown in the workspace and changed in his own words
+    ("Take a 25% deposit", "Send my invoices when a job is done", "Don't send anything
+    automatically"). It starts at: bill when the job is done, no deposit, nothing sent by
+    itself.
+  - **Undo.** Reopen discards drafts nobody touched, asks before cancelling a scheduled
+    job, and keeps and names an invoice already sent.
+  - **Expired quotes.** A quote accepted after its valid-through date waits for the owner
+    to honour the old price or send an updated one; the customer is told the price will be
+    confirmed.
+  - **Reports.** The daily update and the monthly report give quotes sent and accepted,
+    and money booked, invoiced and paid.
+- A sent quote is no longer marked "Accepted" as a plain workspace mark: accepting drafts
+  its work. A job drafted from a quote offers "Discard this draft job" until scheduled.
+
 ## 1.2.0 - 2026-12-20
 
 - The Private workspace gives every item the actions a person expects, not one button
