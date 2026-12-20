@@ -49,7 +49,8 @@ email and AI usage log lines.
     invoices; later revisions bill or credit only what is still different and keep
     extra work already on a draft; an updated price replaces an expired acceptance
     still waiting to be honoured; two payments at once cannot overpay an invoice; and
-    the Books ledger counts money received, not credits given.
+    the Books ledger counts money received, not credits given; the signed copy of a quote says which
+    option and extras the customer chose and the total they accepted.
   - **More than one visit**, billed per visit, per stage or once at the end.
   - **The owner's billing sentence**, shown in the workspace and changed in his own words
     ("Take a 25% deposit", "Send my invoices when a job is done", "Don't send anything

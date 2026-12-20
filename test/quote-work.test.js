@@ -349,6 +349,13 @@ test('the customer picks an option and extras on the sign-off link, and signing 
   const [listed] = await w.work.list();
   assert.equal(listed.acceptedBy, 'customer'); assert.equal(listed.signer, 'Pat Doe'); assert.equal(listed.choice, 'Option A'); assert.deepEqual(listed.extrasChosen, ['Cleanout install']);
   assert.equal(listed.jobs[0].status, 'draft'); assert.equal(listed.invoices[0].status, 'draft');
+  // The signed copy keeps the quote as offered and records what was chosen and its total.
+  const { acceptedChoiceLine } = await import('../lib/signoffs.js');
+  const accepted = (await w.pg.query(`SELECT selection, total_cents FROM legacy_quote_acceptances WHERE quote=$1`, [quote])).rows[0];
+  assert.equal(acceptedChoiceLine(accepted), 'Chose Option A, with Cleanout install. Accepted total: $1,800.00.');
+  assert.equal(acceptedChoiceLine({ selection: { choice: null, extras: [] }, total_cents: 100 }), '', 'a plain quote adds nothing');
+  const pdf = await signoff(new Request(`${link}&pdf=1`));
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf');
 });
 
 test('the technician adds extra work from the job page once the job is scheduled', async t => {
