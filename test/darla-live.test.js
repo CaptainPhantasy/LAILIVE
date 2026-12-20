@@ -114,6 +114,8 @@ test('an urgent caller can be put through to the owner mobile, and comes back to
   assert.deepEqual(fn.parameters.required, ['summary']);
   assert.match(fn.description, /after they agree/);
   assert.match(JSON.stringify(ai.prompt), /Never use it for routine calls/);
+  // What the live dashboard script told her, carried over (read 2026-12-20).
+  for (const line of [/Never end the call yourself\. The caller hangs up, not you\./, /Legacy AI LLC/, /business consultations do not require a street address/, /Do not issue invoices, charge, promise a warranty/, /never ask for, repeat, or accept a spoken PIN/, /do not promise a resolution deadline/]) assert.match(ai.prompt.text, line);
   const record = document.sections.main.find(verb => verb.record_call).record_call;
   assert.deepEqual(record, { format: 'mp3', stereo: true, beep: true, max_length: 1200 }, 'recorded with a beep, up to the 20-minute call limit');
 });
