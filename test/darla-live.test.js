@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createConciergeFetch } from '../lib/receptionist-concierge.js';
+import { createConciergeFetch, urgentTransfer, e164 } from '../lib/receptionist-concierge.js';
 import { darlaModel, DARLA_DEFAULT_MODEL } from '../lib/darla-owner-agent.js';
 
 const secret = 'w'.repeat(40);
@@ -13,11 +13,11 @@ const call = (fetcher, from, id = '11111111-1111-4111-8111-111111111111', origin
 }));
 const build = (overrides = {}) => createConciergeFetch({ env: { ...env, ...overrides }, getStore: () => ({}), booking: { configured: false }, authDiagnostic: () => {} });
 
-test('the SignalWire SDK is pinned at 3.18.0', () => {
+test('the SignalWire SDK is pinned at 3.18.2', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
-  assert.equal(pkg.dependencies['@signalwire/sdk'], '3.18.0');
+  assert.equal(pkg.dependencies['@signalwire/sdk'], '3.18.2');
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url)));
-  assert.equal(lock.packages['node_modules/@signalwire/sdk'].version, '3.18.0');
+  assert.equal(lock.packages['node_modules/@signalwire/sdk'].version, '3.18.2');
 });
 
 test('the live line stays off in production until DARLA_LIVE_AGENT_ENABLED is true', async () => {
@@ -35,12 +35,12 @@ test('a caller gets Darla on a named model that does not retire on 2026-12-11, w
   assert.equal(response.status, 200);
   const document = await response.json();
   const verbs = document.sections.main.map(verb => Object.keys(verb)[0]);
-  assert.deepEqual(verbs, ['answer', 'ai'], 'no owner prompt for other callers');
+  assert.deepEqual(verbs, ['answer', 'record_call', 'ai'], 'every caller is recorded, as the live script does; no owner prompt for other callers');
   const ai = document.sections.main.find(verb => verb.ai).ai;
   assert.equal(ai.params.ai_model, DARLA_DEFAULT_MODEL);
   assert.doesNotMatch(ai.params.ai_model, /^gpt-5-(mini|nano)/);
   assert.match(ai.params.static_greeting, /Darla/);
-  assert.deepEqual(ai.SWAIG.functions.map(f => f.function).sort(), ['book_appointment', 'check_availability', 'save_request', 'search_legacy_ai_knowledge'], 'the empty directions tool is gone (audit P4)');
+  assert.deepEqual(ai.SWAIG.functions.map(f => f.function).sort(), ['book_appointment', 'check_availability', 'emergency_transfer', 'save_request', 'search_legacy_ai_knowledge'], 'the empty directions tool is gone (audit P4); the urgent transfer matches the live script');
   const save = ai.SWAIG.functions.find(f => f.function === 'save_request');
   assert.deepEqual(save.parameters.required, ['name', 'email', 'request', 'approved']);
   const report = new URL(ai.post_prompt_url);
@@ -53,7 +53,7 @@ test('a caller gets Darla on a named model that does not retire on 2026-12-11, w
 test('the owner mobile gets a keypad-only PIN step that hands digits to the server PIN check', async () => {
   const document = await (await call(build(), '+18123405761', '11111111-1111-4111-8111-111111111113')).json();
   const verbs = document.sections.main.map(verb => Object.keys(verb)[0]);
-  assert.deepEqual(verbs, ['answer', 'prompt', 'switch', 'unset', 'ai']);
+  assert.deepEqual(verbs, ['answer', 'prompt', 'switch', 'unset', 'record_call', 'ai']);
   const prompt = document.sections.main.find(verb => verb.prompt).prompt;
   for (const key of Object.keys(prompt)) assert.doesNotMatch(key, /^speech/, 'no speech settings, so keypad digits are never transcribed');
   assert.equal(prompt.max_digits, 12);
@@ -93,4 +93,27 @@ test('a changed owner mobile in the company record moves the keypad door on a wa
     assert.ok((await verbs('+18125550202', '11111111-1111-4111-8111-111111111122')).includes('prompt'), 'the new mobile hears the PIN step');
     assert.ok(!(await verbs('+18125550101', '11111111-1111-4111-8111-111111111123')).includes('prompt'), 'the old mobile no longer does');
   } finally { await pg.close(); }
+});
+
+test('an urgent caller can be put through to the owner mobile, and comes back to Darla if he does not pick up', async () => {
+  assert.equal(e164('(812) 412-3454'), '+18124123454');
+  assert.equal(e164('18124123454'), '+18124123454');
+  assert.equal(e164('412-3454'), '');
+  const result = urgentTransfer('+18123405761', '+18124123454', 'Douglas').toDict();
+  assert.match(result.response, /connect you to Douglas/);
+  assert.match(result.response, /urgent message/);
+  const action = result.action[0];
+  assert.equal(action.transfer, 'false', 'a missed connect returns the caller to Darla rather than ending the call');
+  const connect = action.SWML.sections.main[0].connect;
+  assert.equal(connect.to, '+18123405761');
+  assert.equal(connect.from, '+18124123454');
+  assert.equal(connect.timeout, 15);
+  const document = await (await call(build(), '+13175550100', '11111111-1111-4111-8111-111111111119')).json();
+  const ai = document.sections.main.find(verb => verb.ai).ai;
+  const fn = ai.SWAIG.functions.find(f => f.function === 'emergency_transfer');
+  assert.deepEqual(fn.parameters.required, ['summary']);
+  assert.match(fn.description, /after they agree/);
+  assert.match(JSON.stringify(ai.prompt), /Never use it for routine calls/);
+  const record = document.sections.main.find(verb => verb.record_call).record_call;
+  assert.deepEqual(record, { format: 'mp3', stereo: true, beep: true, max_length: 1200 }, 'recorded with a beep, up to the 20-minute call limit');
 });
