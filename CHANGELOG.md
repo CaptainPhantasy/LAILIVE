@@ -9,6 +9,24 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.2 - 2026-12-21
+- Google Search pack for legacyai.space (record and owner steps in
+  `docs/google-search-pack-2026-12-21.md`; look again on 2027-01-18):
+  - Each tracked search has a page that targets it: the home page for "AI automation agency
+    Indiana" (title, description, one first-screen sentence), The Deal for "small business
+    automation" and the missed-call page for "missed call text back service" (title,
+    description, opening sentence and `Service` structured data). llms.txt and
+    llms-full.txt follow.
+  - The home title (64 characters, brand first) and the home and privacy descriptions (156
+    and 161) now fit.
+  - The sitemap no longer lists noindexed pages: the customer notes page while no note is
+    approved, and the areas index, now noindex until an area page exists. Area pages carry
+    breadcrumbs.
+  - The booking, missed-call, receptionist and voice-report footers link to the intake.
+  - Tests: each tracked search has its page; titles, descriptions, one H1, the intake link and
+    the phone number on every public page; no noindexed page in the sitemap; no rating or
+    review markup about the business.
+
 ## 1.3.1 - 2026-12-20
 - Darla's code-built agent now does what the live dashboard script does: every receptionist call is
   recorded with a beep (up to the 20-minute call limit), and an existing client with an outage, an urgent

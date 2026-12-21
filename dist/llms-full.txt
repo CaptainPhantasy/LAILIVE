@@ -1,6 +1,6 @@
 # Legacy AI — full content
 
-> Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, already in production. One call. One person. One bill.
+> Legacy AI is an AI automation agency that builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, already in production. One call. One person. One bill.
 
 Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as Simple Man Plumbing on Indianapolis's Northside, Restore & Renew Professionals across the Indianapolis metro, and Precision Sewer Inspections in central Indiana.
 
@@ -74,15 +74,14 @@ Auto body & collision; plumbers, HVAC and contractors; chiropractic & wellness; 
 - Thesis: https://legacyai.space/
 - All solutions: https://legacyai.space/solutions/
 - Intake: https://legacyai.space/intake/
-- The Deal: https://legacyai.space/deal/
+- The Deal (small business automation in five steps): https://legacyai.space/deal/
 - The Board: https://legacyai.space/board/
 - Contact-list health check: https://legacyai.space/contact-health/
 - Darla, the Legacy AI receptionist: https://legacyai.space/receptionist/
 - Voice-to-report: https://legacyai.space/voice-report/ — speak or type job notes, review and edit a polished report, and download the PDF.
 - Booking without the back-and-forth: https://legacyai.space/booking/
-- Missed-call recovery: https://legacyai.space/missed-call/
+- Missed-call text-back service: https://legacyai.space/missed-call/ — when you cannot answer, the caller gets a friendly text back.
 - Privacy policy: https://legacyai.space/privacy/ — what is collected, why, which providers handle it, and how to ask for a copy, a correction or deletion.
-- Customer notes: https://legacyai.space/reviews/ — real customer words, published only with permission.
 
 ## Live client sites
 - Precision Sewer Inspections: https://precisionsewerinspections.com/ — sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
