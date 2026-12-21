@@ -46,6 +46,7 @@ export function mountHealthPanel(root, { onSignedOut = () => {}, onData = () => 
   sync();
   addEventListener('resize', sync);
   let loading = false;
+  let running = '';
 
   const item = row => {
     const plain = plainCheck(row);
@@ -80,6 +81,8 @@ export function mountHealthPanel(root, { onSignedOut = () => {}, onData = () => 
       const parts = [a.calls != null && `${a.calls} calls`, a.documentsSent != null && `${a.documentsSent} documents sent`, a.paidCents != null && `${money(a.paidCents)} marked paid`, a.inquiries != null && `${a.inquiries} inquiries`].filter(Boolean);
       activity.textContent = parts.length ? `Last 30 days: ${parts.join(' · ')}.` : '';
       details.hidden = !rows.length && !parts.length;
+      // Which Easy Street version answered, so the owner can tell what is live.
+      running = data.running?.version ? `${data.running.platform || 'Easy Street'} ${data.running.version} (${data.running.commit}, ${data.running.environment})` : '';
       onData(data);
     } catch (error) {
       summary.replaceChildren(el('span', { class: 'mark mark-alert', 'aria-hidden': 'true' }), el('span', { text: error.message }));
@@ -87,7 +90,7 @@ export function mountHealthPanel(root, { onSignedOut = () => {}, onData = () => 
       onData(null);
     } finally {
       loading = false; skeleton.hidden = true;
-      schedule.textContent = `Checks run every hour at :41. Reload shows the newest results; the next run is at ${clock(nextRun(now()))}.`;
+      schedule.textContent = `Checks run every hour at :41. Reload shows the newest results; the next run is at ${clock(nextRun(now()))}.${running ? ` This deployment runs ${running}.` : ''}`;
       root.removeAttribute('aria-busy'); refresh.disabled = false;
     }
   }

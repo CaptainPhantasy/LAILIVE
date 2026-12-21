@@ -1,0 +1,198 @@
+# Changelog
+
+Easy Street (the platform behind LAILIVE and Darla). Every edit raises the version in
+`package.json` and adds an entry here; pull requests fail without both. Versions follow
+`MAJOR.MINOR.PATCH`: patch for fixes, minor for new behaviour, major for a change that
+breaks how a client or Darla works. Each release to production is tagged `vX.Y.Z`.
+
+To see what is running: `/api/version` on any deployment, the Platform health panel in
+the console, the last line of every call report, and the `version` field on Darla's
+email and AI usage log lines.
+
+## 1.3.2 - 2026-12-21
+- Google Search pack for legacyai.space (record and owner steps in
+  `docs/google-search-pack-2026-12-21.md`; look again on 2027-01-18):
+  - Each tracked search has a page that targets it: the home page for "AI automation agency
+    Indiana" (title, description, one first-screen sentence), The Deal for "small business
+    automation" and the missed-call page for "missed call text back service" (title,
+    description, opening sentence and `Service` structured data). llms.txt and
+    llms-full.txt follow.
+  - The home title (64 characters, brand first) and the home and privacy descriptions (156
+    and 161) now fit.
+  - The sitemap no longer lists noindexed pages: the customer notes page while no note is
+    approved, and the areas index, now noindex until an area page exists. Area pages carry
+    breadcrumbs.
+  - The booking, missed-call, receptionist and voice-report footers link to the intake.
+  - Tests: each tracked search has its page; titles, descriptions, one H1, the intake link and
+    the phone number on every public page; no noindexed page in the sitemap; no rating or
+    review markup about the business.
+
+## 1.3.1 - 2026-12-20
+- Darla's code-built agent now does what the live dashboard script does: every receptionist call is
+  recorded with a beep (up to the 20-minute call limit), and an existing client with an outage, an urgent
+  deliverable or a website down can be put through to the owner's mobile, coming back to Darla for an
+  urgent message if he doesn't pick up.
+- The rest of the live script's instructions, read in the SignalWire dashboard on 2026-12-20, now
+  reach the code-built Darla too: she never hangs up on a caller (except at the call limit), uses the
+  legal name Legacy AI LLC, asks for a business name and only asks for a street address when a site
+  visit is involved, never issues invoices, charges or promises warranties, takes private owner
+  requests as a message, and gets an urgent caller's details before offering the transfer.
+- SignalWire SDK 3.18.0 to 3.18.2 (chat-gateway fixes only).
+- A prompt section added after the receptionist text now lands in the prompt; the POM call it used was
+  dropped by the raw prompt text.
+
+## 1.3.0 - 2026-12-20
+
+- From an accepted quote to the job and the invoice (Douglas, Dec 20: "Build it", on the
+  14-point design). Built on 1.2.0's workspace choices.
+  - **Two ways to accept.** The customer accepts on the quote's sign-off link, picking the
+    option and ticking the extras they want there; or the owner accepts for them under
+    Documents ("Accept for the customer…"), by phone or by email to Darla ("Pat accepted
+    Q-012, option B with the cleanout"). Each records who, when, which version and what
+    was chosen.
+  - **Options and optional extras on quotes.** A quote line can be one of several options
+    or an optional extra, and can name a stage. The PDF prices the included lines and the
+    first option and lists the rest under "Your choices". Only what was accepted carries
+    forward.
+  - **Accepted once.** Pressing again, or the customer and the owner both accepting,
+    returns the same acceptance and the same drafts.
+  - **Drafts, not sends.** Accepting drafts a job for each visit (off the dispatch board
+    until the owner schedules it), the invoices and, when the owner takes deposits, a
+    deposit request. The owner gets one email, and the new Accepted quotes part of the
+    workspace has Schedule job, Review or edit, Send, Discard and Record a payment.
+  - **Deposits and part payments.** The final invoice waits while a deposit is still open,
+    then takes off what was paid on it and shows it. Part payments are recorded with how
+    they were paid; reminders, the owner's lists and a new online pay link ask for what is
+    still owed. Stripe payments are recorded the same way.
+  - **Changes after acceptance.** "Change the price" drafts a revision of the quote for the
+    owner to edit and send. Once the customer accepts it, draft invoices follow it; an
+    invoice already sent is never edited, and the difference is drafted as a new invoice,
+    or offered as a credit when the price went down.
+  - **Fixed price or time and materials**, set on each quote. The technician can add extra
+    work found on site from the job page; on a fixed price it waits for the owner's
+    approval before it is billed.
+  - Found by walking it end to end as owner, customer and technician on test data, and
+    fixed: refreshing the job page after adding extra work no longer adds it twice; the
+    invoice email shows what was already paid above the amount due, as the PDF does; the
+    customer's sign-off page names each option and optional extra in its line list.
+  - Review fixes: "do not send my invoices..." and "don't take a 50% deposit" now turn
+    those off; the deposit check and deduction run for every way an invoice is sent,
+    the review page's Approve included; a quote's tax carries into its acceptance and
+    invoices; later revisions bill or credit only what is still different and keep
+    extra work already on a draft; an updated price replaces an expired acceptance
+    still waiting to be honoured; two payments at once cannot overpay an invoice; and
+    the Books ledger counts money received, not credits given; the signed copy of a quote says which
+    option and extras the customer chose and the total they accepted.
+  - **More than one visit**, billed per visit, per stage or once at the end.
+  - **The owner's billing sentence**, shown in the workspace and changed in his own words
+    ("Take a 25% deposit", "Send my invoices when a job is done", "Don't send anything
+    automatically"). It starts at: bill when the job is done, no deposit, nothing sent by
+    itself.
+  - **Undo.** Reopen discards drafts nobody touched, asks before cancelling a scheduled
+    job, and keeps and names an invoice already sent.
+  - **Expired quotes.** A quote accepted after its valid-through date waits for the owner
+    to honour the old price or send an updated one; the customer is told the price will be
+    confirmed.
+  - **Reports.** The daily update and the monthly report give quotes sent and accepted,
+    and money booked, invoiced and paid.
+- A sent quote is no longer marked "Accepted" as a plain workspace mark: accepting drafts
+  its work. A job drafted from a quote offers "Discard this draft job" until scheduled.
+
+## 1.2.0 - 2026-12-20
+
+- The Private workspace gives every item the actions a person expects, not one button
+  (Douglas, Dec 20: "add the ability to mark tasks cancelled and add other human expected
+  responses ... Users should be able to apply all common choices as expected"). Each open
+  item keeps its own buttons and gains two more:
+  - **Mark as…**, the outcomes that fit what it is and where it stands:
+    - Inquiries: Done, Won (became work), Lost, Not a fit, Cancelled by the customer,
+      Not a lead (test or spam), Move to Trash.
+    - Quotes you sent: Accepted, Declined, Expired, Withdrawn, Done, Move to Trash.
+    - Documents: a draft can be cancelled (it can then no longer be approved or sent);
+      a sent document can be archived, and a sent quote marked Accepted or Declined.
+    - Invoices: an open invoice can be voided or written off, which first closes its
+      Stripe pay link (if Stripe cannot be reached nothing changes, and the owner is
+      told); a paid or void invoice can be archived. Mark paid, Void and Write off each
+      take a second press to confirm.
+    - Jobs: Mark completed, Cancel this job or Customer no-show while open; Archive once
+      done. Open jobs also link to the dispatch board to reschedule or reassign.
+    - Activity: calls and messages (Handled, Spam), bookings (Customer no-show, Hide) and
+      reviews (Resolved, Hide) take the owner's own outcome; none of these contacts anyone
+      or changes the booking or review. Follow-up emails: Stop this email before it
+      sends; Reopen as a draft.
+  - **More**: Pin to top, Snooze until tomorrow, next Monday, for a month or a day you
+    pick (8:00 AM Indiana time), and a private note only the owner sees.
+- Nothing is deleted. Each section folds its items into Snoozed (Wake now), Closed
+  (Reopen) and Trash (Restore), each saying what was decided and when. The counts and
+  the loaded line count open items only.
+- Each outcome moves the item's own record where that changes what can still happen:
+  closing an inquiry or quote stops its unsent follow-up emails (and says how many); a
+  cancelled job shows as cancelled on the technician page, with no next step or photo
+  buttons, and the dispatcher no longer counts it against a technician's time. Reopen
+  moves each one back, and says what it cannot undo (stopped emails stay stopped; a void
+  invoice's old pay link stays closed). A cancelled job reopened after its technician was
+  given that time comes back without a technician, with a line naming the job that took
+  the slot, so nobody is booked twice. The same check runs when a completed job is
+  reopened, and the dispatch board shows such a job as needing someone. An older dispatch
+  confirmation link cannot assign anyone to a job the owner has cancelled.
+- A voided, written-off or archived invoice stays listed under Closed however many newer
+  invoices have closed since, so it can always be reopened.
+- The choices reach past the workspace where they should:
+  - An inquiry marked Not a lead (test or spam) is left out of the lead counts in the
+    monthly client report and the lead-source lines, and out of the daily update.
+  - A call marked Spam is left out of the daily update. The update says how many it left
+    out and why.
+  - A review request marked Resolved, hidden or trashed gets no seven-day reminder nudge.
+  - Already in place and now driven by the choices: a closed inquiry or quote sends no
+    more follow-up emails; a cancelled draft drops out of the daily update's waiting
+    drafts and can no longer be approved; a void or written-off invoice leaves the open
+    invoice count and gets no payment reminders.
+- Trash keeps the outcome of anything closed before it went there: Restore puts it back
+  under Closed with that outcome (a completed job stays completed, a void invoice stays
+  void), and Reopen there undoes it.
+- Your phone line: a read-only look at the live SignalWire line from the workspace (what
+  answers the business number, the agents and scripts on the project, the latest 20
+  calls), read through the server's own SignalWire token so no SignalWire login is
+  needed. "Email it to me" sends the same report to the owner's own address. Passwords
+  and tokens in any URL or field are hidden. Nothing on SignalWire is changed.
+- Find an item: one box searches every list by name, company, words or note, including
+  the Snoozed, Closed and Trash folds (each folded item shows its note, so a note search
+  finds it there too).
+- Sign out is a quieter button, so it is not mistaken for an everyday action.
+- Every action is recorded in `legacy_owner_mark_events`. Closing still works where
+  follow-up emails, job events or dispatch were never set up: those tables are looked up
+  before they are used, instead of a failed query aborting the whole save.
+- Fix: the "Platform console" link in the workspace header now shows right after sign-in
+  (it was checked only on page load, before sign-in, so it needed a reload).
+- Fix: the PIN page without its setup link was a dead end ("Open your private setup link
+  to continue", no link). It now says what the link is and links to the PIN section of
+  the workspace, has a way back, and uses the workspace's look.
+- Test fix: the emailed payment-reminder test read its 14-day link by the real clock while
+  the link was signed on the test's fixed day, so it failed from Dec 17 on with no code change.
+
+## 1.1.0 - 2026-12-17
+
+- New public page `/privacy/`: the privacy policy for legacyai.space, the 812-412-3454
+  phone and text line, and client services. It describes what the code actually collects
+  (inquiries, detail saving with its stop control and Global Privacy Control, first-touch
+  ad source, call transcripts and summaries, texts with STOP and START, voice-report notes,
+  Stripe payments), what stays in the browser, the providers involved, and how to ask for
+  a copy, a correction or deletion. Effective December 17, 2026.
+- Every public page footer links to the privacy policy. The page is in the sitemap and
+  the SEO checks. Its layout differs by device: a contents rail on desktop, a two-column
+  contents list on tablet, and a folding contents list on phones.
+
+## 1.0.1 - 2026-12-14
+
+- The Board, the concierge and the owner status default now pin DeepSeek V4.1 Flash 1214
+  (`deepseek/deepseek-v4.1-flash-1214` on the AI Gateway), DeepSeek's December 14 Flash
+  checkpoint, in place of the 1017 checkpoint.
+
+## 1.0.0 - 2026-12-11
+
+- Versioning starts. One version source (`package.json`), shown at `/api/version`, in the
+  console's health panel, on every call report and on Darla's email and AI usage logs.
+- The code-built receptionist and owner mode carry the version in their call data.
+- Includes everything merged through PR 89: quiet idle mail checks, retries that reuse
+  the first reading, finished text sent as a branded letter in full, and previews that
+  build only on request.

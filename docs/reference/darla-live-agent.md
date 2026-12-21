@@ -1,4 +1,4 @@
-# Darla on the code-built agent (SignalWire SDK 3.18.0)
+# Darla on the code-built agent (SignalWire SDK 3.18.2)
 
 Recorded 2026-12-02. This replaces the SignalWire dashboard script with the agent in this
 repository, so what answers the phone is reviewed, tested and versioned with the app.
@@ -27,6 +27,13 @@ repository, so what answers the phone is reviewed, tested and versioned with the
   DeepSeek Flash (via the Vercel AI Gateway) is the default writer behind the Board, content and
   review-response tools; voice reports and email intake use whatever `VOICE_REPORT_MODEL` /
   `OWNER_EMAIL_MODEL` name.
+- **Matches the dashboard script (2026-12-20).** Read in the SignalWire dashboard that day: the live script
+  records every receptionist caller (mp3, stereo, beep) and offers urgent existing-client callers a transfer to the
+  owner mobile (15-second ring, back to Darla on no answer). The code agent now does both: `record_call` with a
+  beep up to the call limit, and `emergency_transfer`, which connects to the owner mobile from the business line
+  and returns the caller to Darla, who takes the urgent message, if he does not pick up. It keeps the right
+  greeting ("Legacy AI ... the AI receptionist"; the dashboard script still says "Legacy Solutions ... SI
+  receptionist"), a named model (the script names none), and no password in any address she reads.
 - **Owner door.** A call from the owner's mobile hears a keypad-only prompt (no speech settings, so
   digits are never transcribed or given to a model). Digits and `#` transfer to `/api/frontdesk/owner`,
   which checks the PIN (3 tries a call, 20 a day) and returns owner mode. Silence or `*` goes to
@@ -49,7 +56,7 @@ repository, so what answers the phone is reviewed, tested and versioned with the
 ## Cutover (needs the owner's yes; changes the live phone number)
 
 1. Set `DARLA_LIVE_AGENT_ENABLED=true` for production and redeploy.
-2. Check the route renders: a signed POST returns 200 with `answer, ai` and `ai_model`.
+2. Check the route renders: a signed POST returns 200 with `answer, record_call, ai`, `ai_model` and `emergency_transfer`.
 3. In SignalWire, point (812) 412-3454's call handler at an external SWML URL:
    `https://legacyai.space/api/receptionist-agent` with basic auth `receptionist` and the webhook secret.
    Keep the dashboard script as it is, so step 5 is one setting.

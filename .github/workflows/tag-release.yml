@@ -1,0 +1,26 @@
+name: tag-release
+# Each version that reaches main is tagged vX.Y.Z, so a release can be found by its version.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Tag the version if it is new
+        run: |
+          version=$(node -p "require('./package.json').version")
+          case "$version" in *[!0-9.]*|'') echo "No valid version in package.json"; exit 1 ;; esac
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version is already tagged."
+          else
+            git tag "v$version" "$GITHUB_SHA"
+            git push origin "v$version"
+            echo "Tagged v$version."
+          fi

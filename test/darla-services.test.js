@@ -277,7 +277,9 @@ test('a payment reminder by email sends him the unpaid invoice\'s own reminder p
     assert.doesNotMatch(owner.body, /INV-006/, 'a paid invoice is not offered');
     // The link opens the invoice's own reminder page, where he reads and sends the text.
     const link = /https:\/\/legacyai\.space\/api\/frontdesk\/invoices\?token=\S+/.exec(owner.body)[0];
-    const invoices = createInvoiceHandler({ getDb: () => db, mail: async () => true, env });
+    // The page reads the link by the same clock that signed it (the runner's fixed day); by the
+    // real clock a 14-day link signed then has run out, which is what this test once checked by accident.
+    const invoices = createInvoiceHandler({ getDb: () => db, mail: async () => true, env, now: () => fixed });
     const page = await (await invoices(new Request(link))).text();
     assert.match(page, /Remind Invoice INV-007/);
     // An invoice number works too; a customer with nothing unpaid is told so.

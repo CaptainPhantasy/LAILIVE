@@ -23,7 +23,7 @@ The Promise
 
 ## An IT partner for businesses of every size.
 
-Hand us your pain points. We'll turn them into profit. Everything in this dossier is already built, already in production, already working for businesses that look a lot like yours.
+Legacy AI is an AI automation agency based in Brown County, Indiana, serving owner-operated businesses across the state. Hand us your pain points. We'll turn them into profit. Everything in this dossier is already built, already in production, already working for businesses that look a lot like yours.
 
 FILE · LEGACY-AI / 2026
 LIVE
@@ -661,7 +661,7 @@ Part VII · The Deal
 
 ## Five steps from hello to results.
 
-Everything in this dossier is already built. Already proven. Already producing results. The only question left is whether you want to put it to work.
+This is how Legacy AI plans and builds automation for a small business: five steps, with scope, price and timeline agreed in writing before work begins. Everything in this dossier is already built. Already proven. Already producing results. The only question left is whether you want to put it to work.
 
 01
 
@@ -918,7 +918,7 @@ Busy doing the work? Keep the next job in reach.
 
 ## Miss a call.
 Keep the customer.
-You’re under a sink, on a ladder, or with another customer. A missed ring shouldn’t hand the next job to somebody else. Put a helpful follow-up behind your phone line and keep the conversation going.
+Legacy AI’s missed-call text-back service sends the caller a friendly text when you can’t answer, so the conversation stays open. You’re under a sink, on a ladder, or with another customer. A missed ring shouldn’t hand the next job to somebody else. Put a helpful follow-up behind your phone line and keep the conversation going.
 
 Hear the difference
 
@@ -1029,11 +1029,187 @@ From a spreadsheet to a working system
 ## A cleaner list is a starting point.
 For a customer system fitted to your business, explore Customer List That Actually Works or find the right next step .
 
+# PAGE: Privacy policy (https://legacyai.space/privacy/)
+
+Privacy Policy
+
+## What we keep, and why.
+
+Plain words about the information Legacy AI collects through this website, our phone line and the work we do for you: what it is, what we use it for, who helps us handle it, and how you can see, correct or delete it.
+
+Effective December 17, 2026 Legacy AI · Douglas Talley · Brown County, Indiana
+
+On this page
+
+Quick answers
+
+Who we are
+
+What we collect
+
+What stays in your browser
+
+How we use it
+
+Who helps us handle it
+
+When we work for your business
+
+How long we keep it
+
+Your choices and rights
+
+How we protect it
+
+Children
+
+Changes to this policy
+
+Contact us
+
+## Quick answers
+
+## Does Legacy AI sell my personal information?
+
+No. Legacy AI does not sell your personal information, and does not share it with other companies for their own advertising.
+
+## Does legacyai.space use tracking cookies?
+
+No. The site uses no advertising cookies, analytics trackers or tracking pixels from other companies. A few items are kept in your own browser so the tools remember your details, and you can clear them at any time.
+
+## What happens when I call Legacy AI?
+
+Calls to 812-412-3454 are answered by Darla, the Legacy AI receptionist. Your phone number, a written transcript and a short summary of the call are kept and sent to Douglas Talley so he can follow up.
+
+## How do I see, correct or delete my information?
+
+Email douglas@legacyai.space or call 812-412-3454. Legacy AI confirms who you are, does what you asked, and tells you what was done.
+
+## Who we are
+
+Legacy AI is a technology business run by Douglas Talley in Brown County, Indiana. We build websites, phone answering, scheduling, follow-up and reporting tools for owner-operated businesses. In this policy, “we” and “us” mean Legacy AI, and “you” means anyone who visits legacyai.space, calls or texts our number, or works with us.
+
+This policy covers legacyai.space, our phone and text line at 812-412-3454, and the services we provide to our clients.
+
+## What we collect
+
+## What you give us
+
+Inquiries and forms. Your name, business name, email, phone number, address and the details of your request, when you send an inquiry, ask for a visit, use the “Compare & plan” guide or ask the Board a question.
+
+Details you type into public forms, even before you send them. On our public pages, contact details you type (such as your name, business, phone or email) may be saved while you type, so a lost connection does not lose your request. A notice on each page says so, and you can turn this off at any time with “Stop future detail saving.” We do not save fields for passwords, card numbers, bank details or uploaded files this way, and we do not save anything this way if your browser sends a Global Privacy Control signal.
+
+Questions you ask our AI guide and the Board. The text of your question, so an AI model can answer it.
+
+Job notes for a voice report. Your browser’s own speech service turns your voice into text. When you choose “Make my report,” that text and the details you entered are sent to us so a report can be written and checked against your original details.
+
+Payments. When you pay us, our payment processor, Stripe, collects your card or bank details. We see that a payment was made, its amount and the name and email on it. We never see or store your full card number.
+
+## When you call or text us
+
+Phone calls. Calls to 812-412-3454 are answered by Darla, our AI receptionist. We keep your phone number, a written transcript of the conversation, and a short summary of the call, and we send that record to Douglas so he can follow up. If you call again, Darla may use the summary of your last call from the past year so you do not have to repeat yourself.
+
+Text messages. We keep texts you send to our number, with your number and the time, and forward them to Douglas. If you reply STOP, we stop texting you; reply START to allow texts again.
+
+## Collected automatically
+
+How you found us. On your first visit, the site notes the page you arrived on, the website that linked you here (without its search terms), and any campaign tags in the link (such as utm_source) or ad click identifiers (gclid, fbclid, msclkid). This stays in your browser and is sent to us only with an inquiry or contact details you give us, so we can see which advertising works. It is not stored if you stopped detail saving or your browser sends Global Privacy Control, and it expires after 90 days.
+
+Server logs. Like any website, our hosting provider records basic request information, such as IP address, browser type and the pages requested, to run and protect the site.
+
+No advertising trackers. This website does not use advertising cookies, analytics trackers or tracking pixels from other companies.
+
+## What stays in your browser
+
+Some tools work entirely on your own device. Nothing from them reaches us unless you choose to send it.
+
+Contact-list health check. The CSV file you check, its customer rows and the audit results stay in your browser. If you send us an inquiry from that page, only your contact details and request are sent, never the list.
+
+Booking and missed-call tools. The hours, calendar files and message drafts you enter are worked out in your browser.
+
+Small browser storage. The site keeps a few items in your browser’s storage, such as your contact details for the current tab (so you do not retype them across tools), the services you showed interest in, whether you have used the Board, and your choice about detail saving. You can clear them at any time by clearing this site’s data in your browser.
+
+Our clients’ owner area uses one sign-in cookie to keep the business owner signed in. Visitors to the public site do not receive it.
+
+## How we use it
+
+To answer your calls, texts and inquiries, and to follow up on what you asked for.
+
+To scope, price, build, run and support the services you buy from us.
+
+To send invoices, take payments and keep business and tax records.
+
+To learn which pages and advertising bring people to us, and to improve the site and our services.
+
+To keep our systems secure and prevent abuse.
+
+To meet legal obligations.
+
+Marketing only with your permission. Sending an inquiry is a separate choice from agreeing to marketing. We send marketing messages only if you agreed to them, and you can withdraw that at any time.
+
+We do not sell your personal information, and we do not share it with other companies for their own advertising.
+
+## Who helps us handle it
+
+We use a small number of service providers to run our business. They handle your information only to provide their service to us.
+
+Provider What they do for us
+
+Vercel Hosts this website and its server functions, and routes requests to AI models through its AI Gateway.
+AI model providers Read the text of your questions, call transcripts and job notes, reached through Vercel’s AI Gateway, so an answer, summary or report can be written.
+Our database provider Stores inquiries, call and text records, and client account data.
+SignalWire Carries our phone calls and text messages.
+Stripe Processes payments.
+Resend, Zapier and Google (Gmail) Deliver email, such as replies, invoices and reports, and connect our scheduling tools.
+
+We may also share information if the law requires it, to protect our rights or someone’s safety, or as part of selling or reorganizing the business, in which case this policy would continue to apply to it.
+
+## When we work for your business
+
+Some businesses hire us to answer their phones, take their bookings, send their texts and emails, or keep their customer records. When we do that, we handle their customers’ information on that business’s behalf and follow that business’s instructions. Questions about how that business uses your information should go to the business first; we will help them answer.
+
+## How long we keep it
+
+We keep information for as long as we need it for the purpose it was collected: while we are talking with you, while you are a client, and afterwards for as long as we need it for business, tax and legal records. When it is no longer needed, we delete it. You can ask us to delete your information sooner (see below).
+
+Stopping detail saving stops new saving; it does not delete details saved earlier. To have those removed, ask us.
+
+## Your choices and rights
+
+See, correct or delete. Ask us for a copy of the personal information we hold about you, to correct it, or to delete it. We will confirm who you are, do what you asked, and tell you what we did. If we must keep something, for example a record we are legally required to keep, we will tell you what and why.
+
+Stop detail saving with the control at the bottom of our public pages, or by turning on Global Privacy Control in your browser.
+
+Stop texts by replying STOP.
+
+Stop marketing at any time by telling us by email, phone or text.
+
+Depending on where you live, you may have further rights under your state’s privacy law. Contact us and we will honor them.
+
+## How we protect it
+
+The site is served only over encrypted connections. Access to our systems is limited to the people and services that need it, and our providers keep data on secured infrastructure. No system is perfectly secure, so if we learn that your information was exposed, we will tell you as the law requires.
+
+## Children
+
+Our website and services are for businesses and adults. They are not directed to children under 13, and we do not knowingly collect information from them. If you believe a child has given us information, contact us and we will delete it.
+
+## Changes to this policy
+
+When this policy changes, we will update the date at the top of this page. If a change is significant, we will say so on the site or tell clients directly.
+
+## Contact us
+
+For any privacy question or request, reach Douglas directly.
+
+Email douglas@legacyai.space
+Phone 812-412-3454
+
 # FULL SERVICE CATALOG AND HOW ENGAGEMENTS WORK
 
 # Legacy AI — full content
 
-> Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, already in production. One call. One person. One bill.
+> Legacy AI is an AI automation agency that builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, already in production. One call. One person. One bill.
 
 Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as Simple Man Plumbing on Indianapolis's Northside, Restore & Renew Professionals across the Indianapolis metro, and Precision Sewer Inspections in central Indiana.
 
@@ -1107,19 +1283,26 @@ Auto body & collision; plumbers, HVAC and contractors; chiropractic & wellness; 
 - Thesis: https://legacyai.space/
 - All solutions: https://legacyai.space/solutions/
 - Intake: https://legacyai.space/intake/
-- The Deal: https://legacyai.space/deal/
+- The Deal (small business automation in five steps): https://legacyai.space/deal/
 - The Board: https://legacyai.space/board/
 - Contact-list health check: https://legacyai.space/contact-health/
 - Darla, the Legacy AI receptionist: https://legacyai.space/receptionist/
 - Voice-to-report: https://legacyai.space/voice-report/ — speak or type job notes, review and edit a polished report, and download the PDF.
 - Booking without the back-and-forth: https://legacyai.space/booking/
-- Missed-call recovery: https://legacyai.space/missed-call/
-- Customer notes: https://legacyai.space/reviews/ — real customer words, published only with permission.
+- Missed-call text-back service: https://legacyai.space/missed-call/ — when you cannot answer, the caller gets a friendly text back.
+- Privacy policy: https://legacyai.space/privacy/ — what is collected, why, which providers handle it, and how to ask for a copy, a correction or deletion.
 
 ## Live client sites
 - Precision Sewer Inspections: https://precisionsewerinspections.com/ — sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
 - Simple Man Plumbing: https://www.simplemanplumbing.tech/ — a residential plumbing practice serving Indianapolis and the Northside.
 - Restore & Renew Professionals: https://randrpros.com/ — water, fire and smoke, mold and storm restoration for homes and businesses across the Indianapolis metro.
+
+## Privacy in brief
+- Legacy AI does not sell personal information or share it for other companies' advertising, and the site runs no advertising cookies, analytics trackers or tracking pixels.
+- Calls to 812-412-3454 are answered by Darla, an AI receptionist; the caller's number, a transcript and a summary are kept and sent to Douglas for follow-up.
+- Contact details typed into public forms may be saved as they are typed, with a notice and a "Stop future detail saving" control; Global Privacy Control is honored.
+- The contact-list health check runs entirely in the browser; uploaded lists never reach Legacy AI.
+- Anyone can ask douglas@legacyai.space for a copy of their information, a correction or deletion. Full policy: https://legacyai.space/privacy/
 
 ## Contact
 - Email: douglas@legacyai.space
