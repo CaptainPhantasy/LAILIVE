@@ -1,6 +1,6 @@
 # Legacy AI
 
-> Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, already in production. One call. One person. One bill.
+> Legacy AI is an AI automation agency that builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. 54 productized solutions, already in production. One call. One person. One bill.
 
 Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. Everything offered is already built and already in production for businesses such as Simple Man Plumbing on Indianapolis's Northside, Restore & Renew Professionals across the Indianapolis metro, and Precision Sewer Inspections in central Indiana. The model is a menu: read the solutions, pick what hurts, and agree on scope, price and timeline in writing before work begins. Service trades, advertising exchanges and combined arrangements are welcome.
 
@@ -8,15 +8,14 @@ Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. E
 - [Thesis — what Legacy AI is](https://legacyai.space/): The promise, the proof points and the working philosophy.
 - [All 54 solutions](https://legacyai.space/solutions/): The full menu in five pillars — Fill The Calendar, Run The Business, Look Bigger Than You Are, Be Everywhere Without Working More, Sleep At Night.
 - [Intake](https://legacyai.space/intake/): Pick your pain points and see which solutions fix them.
-- [The Deal](https://legacyai.space/deal/): Five steps from a 30-minute call to launch and ongoing improvement, plus the six industries already served.
+- [Small business automation in five steps — The Deal](https://legacyai.space/deal/): How Legacy AI plans and builds automation for a small business, from a 30-minute call to launch and ongoing improvement, plus the six industries already served.
 - [The Board](https://legacyai.space/board/): Five AI advisor perspectives examine one business decision — recommendation, dissent, risks, next steps.
 - [Contact-list health check](https://legacyai.space/contact-health/): A browser tool that reviews a customer CSV for missing details, duplicate rows and conflicting contact information.
 - [Darla, the Legacy AI receptionist](https://legacyai.space/receptionist/): The receptionist who never calls in works here, too. Meet Darla: call Legacy AI at 812-412-3454 and hear her in action.
 - [Voice-to-report](https://legacyai.space/voice-report/): Speak or type job notes, review and edit a polished report, and download the PDF.
 - [Booking without the back-and-forth](https://legacyai.space/booking/): Talk to Darla about a booking flow built around your business, or explore the optional schedule planner.
-- [Missed-call recovery](https://legacyai.space/missed-call/): Keep the next customer in the conversation. Talk to Darla about follow-up, or draft messages for your business.
+- [Missed-call text-back service](https://legacyai.space/missed-call/): When you cannot answer, the caller gets a friendly text back. Talk to Darla about follow-up, or draft messages for your business.
 - [Privacy policy](https://legacyai.space/privacy/): What Legacy AI collects through the site, its phone and text line and client work; who helps handle it; and how to see, correct or delete it. Legacy AI does not sell personal information and runs no advertising trackers.
-- [Customer notes](https://legacyai.space/reviews/): Real customer words, shown only where the customer gave permission.
 
 ## Live client sites
 - [Precision Sewer Inspections](https://precisionsewerinspections.com/): Sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.

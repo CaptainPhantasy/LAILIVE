@@ -33,12 +33,23 @@ try {
 // the build produced it, so an unapproved entry can never leave a dead sitemap URL.
 const reviewsPage = fs.existsSync(path.join(root, 'reviews', 'index.html'));
 if (reviewsPage) pages.push({ url: '/reviews/', priority: '0.6' });
+// A sitemap lists only pages search engines may index. A generated page that
+// carries noindex (the empty areas index, the customer notes page before any
+// note is approved) stays reachable but is left out. /blog/ is not a file here.
+const indexable = page => {
+  const file = path.join(root, page.url, 'index.html');
+  if (!fs.existsSync(file)) return true;
+  const robots = fs.readFileSync(file, 'utf8').match(/<meta name="robots" content="([^"]*)"/i)?.[1] || '';
+  return !/noindex/i.test(robots);
+};
+const listed = pages.filter(indexable);
+const reviewsListed = listed.some(page => page.url === '/reviews/');
 const count = catalog.services.length;
-const summary = `Legacy AI builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. ${count} productized solutions, already in production. One call. One person. One bill.`;
+const summary = `Legacy AI is an AI automation agency that builds and runs pre-built AI systems for owner-operated businesses across Indiana — phone answering, lead follow-up, scheduling, reviews, reporting and customer records. ${count} productized solutions, already in production. One call. One person. One bill.`;
 
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${pages.map(p => `  <url>\n    <loc>${site}${p.url}</loc>\n    <priority>${p.priority}</priority>\n  </url>`).join('\n')}
+${listed.map(p => `  <url>\n    <loc>${site}${p.url}</loc>\n    <priority>${p.priority}</priority>\n  </url>`).join('\n')}
 </urlset>
 `;
 // The static pages are one sitemap; the blog's posts are published from the
@@ -66,14 +77,14 @@ Legacy AI is led by founder Douglas Talley and based in Brown County, Indiana. E
 - [Thesis — what Legacy AI is](${site}/): The promise, the proof points and the working philosophy.
 - [All ${count} solutions](${site}/solutions/): The full menu in five pillars — Fill The Calendar, Run The Business, Look Bigger Than You Are, Be Everywhere Without Working More, Sleep At Night.
 - [Intake](${site}/intake/): Pick your pain points and see which solutions fix them.
-- [The Deal](${site}/deal/): Five steps from a 30-minute call to launch and ongoing improvement, plus the six industries already served.
+- [Small business automation in five steps — The Deal](${site}/deal/): How Legacy AI plans and builds automation for a small business, from a 30-minute call to launch and ongoing improvement, plus the six industries already served.
 - [The Board](${site}/board/): Five AI advisor perspectives examine one business decision — recommendation, dissent, risks, next steps.
 - [Contact-list health check](${site}/contact-health/): A browser tool that reviews a customer CSV for missing details, duplicate rows and conflicting contact information.
 - [Darla, the Legacy AI receptionist](${site}/receptionist/): The receptionist who never calls in works here, too. Meet Darla: call Legacy AI at 812-412-3454 and hear her in action.
 - [Voice-to-report](${site}/voice-report/): Speak or type job notes, review and edit a polished report, and download the PDF.
 - [Booking without the back-and-forth](${site}/booking/): Talk to Darla about a booking flow built around your business, or explore the optional schedule planner.
-- [Missed-call recovery](${site}/missed-call/): Keep the next customer in the conversation. Talk to Darla about follow-up, or draft messages for your business.
-- [Privacy policy](${site}/privacy/): What Legacy AI collects through the site, its phone and text line and client work; who helps handle it; and how to see, correct or delete it. Legacy AI does not sell personal information and runs no advertising trackers.${reviewsPage ? `\n- [Customer notes](${site}/reviews/): Real customer words, shown only where the customer gave permission.` : ''}
+- [Missed-call text-back service](${site}/missed-call/): When you cannot answer, the caller gets a friendly text back. Talk to Darla about follow-up, or draft messages for your business.
+- [Privacy policy](${site}/privacy/): What Legacy AI collects through the site, its phone and text line and client work; who helps handle it; and how to see, correct or delete it. Legacy AI does not sell personal information and runs no advertising trackers.${reviewsListed ? `\n- [Customer notes](${site}/reviews/): Real customer words, shown only where the customer gave permission.` : ''}
 
 ## Live client sites
 - [Precision Sewer Inspections](https://precisionsewerinspections.com/): Sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
@@ -114,14 +125,14 @@ ${catalog.services.map(s => `- ${s.name} (${s.tag}): ${s.body}`).join('\n')}
 - Thesis: ${site}/
 - All solutions: ${site}/solutions/
 - Intake: ${site}/intake/
-- The Deal: ${site}/deal/
+- The Deal (small business automation in five steps): ${site}/deal/
 - The Board: ${site}/board/
 - Contact-list health check: ${site}/contact-health/
 - Darla, the Legacy AI receptionist: ${site}/receptionist/
 - Voice-to-report: ${site}/voice-report/ — speak or type job notes, review and edit a polished report, and download the PDF.
 - Booking without the back-and-forth: ${site}/booking/
-- Missed-call recovery: ${site}/missed-call/
-- Privacy policy: ${site}/privacy/ — what is collected, why, which providers handle it, and how to ask for a copy, a correction or deletion.${reviewsPage ? `\n- Customer notes: ${site}/reviews/ — real customer words, published only with permission.` : ''}
+- Missed-call text-back service: ${site}/missed-call/ — when you cannot answer, the caller gets a friendly text back.
+- Privacy policy: ${site}/privacy/ — what is collected, why, which providers handle it, and how to ask for a copy, a correction or deletion.${reviewsListed ? `\n- Customer notes: ${site}/reviews/ — real customer words, published only with permission.` : ''}
 
 ## Live client sites
 - Precision Sewer Inspections: https://precisionsewerinspections.com/ — sewer scope inspections across Central Indiana with online booking and one-business-day HD video reports.
