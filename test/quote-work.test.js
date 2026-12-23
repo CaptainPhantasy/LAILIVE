@@ -4,6 +4,7 @@ import { scryptSync } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
+import { createBooks } from '../lib/books.js';
 import { createQuoteWork, newerAcceptedRevision, quoteMoney, quoteMoneyLine, acceptedTaxCents, splitTax, parseBilling, billingSentence, selectLines, planInvoices, writeBilling, BILLING_DEFAULT } from '../lib/quote-work.js';
 
 const salt = '0123456789abcdef0123456789abcdef';
@@ -512,4 +513,79 @@ test('extra work never goes on an invoice that left draft while it was being add
   assert.notEqual(extra.billed_on, invoice.id);
   const own = (await w.pg.query(`SELECT items, status FROM legacy_owner_documents WHERE id=$1`, [extra.billed_on])).rows[0];
   assert.deepEqual([own.status, own.items.map(item => item.description)], ['draft', ['Extra: Extra hour']], 'the extra is on its own draft invoice');
+});
+
+// ---- Review findings on PR 101 (2026-12-23) ---------------------------------------
+
+test('an updated price for a quote that was only waiting to be honoured drafts its deposit as a first acceptance', async t => {
+  const w = await world(t, { nowMs: Date.parse('2027-01-10T17:00:00Z') });
+  await writeBilling(w.db, parseBilling('Take a 25% deposit').setting);
+  const quote = await w.sendQuote('q-expired-deposit', { items: [{ description: 'Drain cleaning', qty: '1', unit_price: '400' }], fields: { until: '2026-12-31' } });
+  assert.equal((await w.work.accept(quote, { by: 'customer', via: 'link', signer: 'Pat Doe' })).status, 'awaiting_honour');
+  const updated = await w.work.changeOrder(quote);
+  await w.pg.query(`UPDATE legacy_owner_documents SET items=$2::jsonb WHERE id=$1`, [updated.id, JSON.stringify([{ description: 'Drain cleaning', qty: '1', unit_price: '500' }])]);
+  assert.equal(await w.documents.deliverDraft(updated.id, 1), null);
+  const accepted = await w.work.accept(updated.id, { by: 'customer', via: 'link', signer: 'Pat Doe' });
+  assert.match(accepted.text, /Drafted: 1 job, 1 invoice, a deposit request\./);
+  assert.deepEqual((await w.docs('invoice')).map(doc => doc.title.split(' for ')[0]), ['Invoice', 'Deposit']);
+});
+
+test('a payment the owner entered on an invoice stays when the deposit is shared across the quote\'s invoices', async t => {
+  const w = await world(t);
+  await writeBilling(w.db, parseBilling('Take a $200 deposit').setting);
+  const quote = await w.sendQuote('q-owner-paid', { items: [{ description: 'Two-visit job', qty: '1', unit_price: '1000' }], fields: { visits: 2, billing: 'visit' } });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const [visit1, visit2, deposit] = await w.docs('invoice');
+  assert.equal((await w.work.send(deposit.id)).ok, true);
+  await w.work.recordPayment({ document: deposit.id, cents: 20000, method: 'cash' });
+  // The owner notes $100 already received on visit 1, as the review page's field does.
+  await w.pg.query(`UPDATE legacy_owner_documents SET fields = fields || '{"paid":"100.00"}'::jsonb WHERE id=$1`, [visit1.id]);
+  assert.equal((await w.work.send(visit1.id)).ok, true);
+  assert.equal((await w.work.send(visit2.id)).ok, true);
+  const due = async id => (await w.pg.query(`SELECT amount_cents FROM legacy_invoices WHERE document=$1`, [id])).rows[0].amount_cents;
+  assert.equal(await due(visit1.id), 40000, 'visit 1 keeps the $100 the owner entered');
+  assert.equal(await due(visit2.id), 30000, 'visit 2 takes the $200 deposit');
+  const fields = (await w.pg.query(`SELECT fields FROM legacy_owner_documents WHERE id=$1`, [visit2.id])).rows[0].fields;
+  assert.deepEqual([fields.paid, fields.depositApplied], ['200.00', '200.00']);
+});
+
+test('extra work added at the same moment after the invoice went out is billed once, on an invoice that stands', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-extra-race', { items: [{ description: 'Labor', qty: '2', unit: 'hr', unit_price: '90' }], fields: { pricing: 'time_and_materials' } });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const [invoice] = await w.docs('invoice');
+  assert.equal((await w.work.send(invoice.id)).ok, true);
+  const job = (await w.pg.query(`SELECT id FROM legacy_jobs`)).rows[0].id;
+  await Promise.all([
+    w.work.addExtra(job, { description: 'Extra hour', qty: '1', unitPrice: '90', by: 'technician' }),
+    w.work.addExtra(job, { description: 'Fittings', qty: '1', unitPrice: '25', by: 'technician' }),
+  ]);
+  const extras = (await w.pg.query(`SELECT e.description, e.billed_on, d.status, d.items FROM legacy_job_extras e LEFT JOIN legacy_owner_documents d ON d.id=e.billed_on`)).rows;
+  assert.equal(extras.length, 2);
+  for (const extra of extras) {
+    assert.equal(extra.status, 'draft', `${extra.description} is on a draft invoice that stands`);
+    assert.equal(extra.items.filter(item => item.description === `Extra: ${extra.description}`).length, 1);
+  }
+  const lines = (await w.pg.query(`SELECT items FROM legacy_owner_documents WHERE kind='invoice' AND status <> 'cancelled' AND id <> $1`, [invoice.id])).rows.flatMap(row => row.items.map(item => item.description));
+  assert.deepEqual(lines.sort(), ['Extra: Extra hour', 'Extra: Fittings'], 'each extra is billed exactly once');
+});
+
+test('a credit given after an invoice was paid comes out of income the same whichever order the books were brought in', async t => {
+  const run = async syncBetween => {
+    const w = await world(t);
+    const books = createBooks({ getDb: () => w.db, mail: async () => true, env, now: () => NOW, readReceipt: null, log: () => {} });
+    const quote = await w.sendQuote('q-books', { items: [{ description: 'Panel upgrade', qty: '1', unit_price: '1000' }] });
+    await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+    const [invoice] = await w.docs('invoice');
+    assert.equal((await w.work.send(invoice.id)).ok, true);
+    await w.work.recordPayment({ document: invoice.id, cents: 100000, method: 'check' });
+    if (syncBetween) await books.syncPayments();
+    await w.pg.query(`UPDATE legacy_invoice_payments SET paid_at = paid_at - interval '1 minute' WHERE method <> 'credit'`);
+    await w.pg.query(`UPDATE legacy_invoices SET paid_at = paid_at - interval '1 minute'`);
+    assert.equal((await w.work.recordPayment({ document: invoice.id, cents: 10000, method: 'credit' })).ok, true);
+    await books.syncPayments();
+    return (await w.pg.query(`SELECT COALESCE(sum(amount_cents),0)::int AS n FROM legacy_ledger_entries WHERE direction='in' AND voided_at IS NULL`)).rows[0].n;
+  };
+  assert.equal(await run(true), 90000, 'brought in before the credit');
+  assert.equal(await run(false), 90000, 'brought in after the credit');
 });
