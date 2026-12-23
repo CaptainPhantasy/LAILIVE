@@ -589,3 +589,32 @@ test('a credit given after an invoice was paid comes out of income the same whic
   assert.equal(await run(true), 90000, 'brought in before the credit');
   assert.equal(await run(false), 90000, 'brought in after the credit');
 });
+
+test('an unsent deposit request holds the final invoice, and a deposit cannot go out after the final invoice', async t => {
+  const w = await world(t);
+  await writeBilling(w.db, parseBilling('Take a 25% deposit').setting);
+  const quote = await w.sendQuote('q-unsent-deposit', { items: [{ description: 'Water heater install', qty: '1', unit_price: '2000' }] });
+  await w.work.accept(quote, { by: 'customer', via: 'link', signer: 'Pat Doe' });
+  const [final, deposit] = await w.docs('invoice');
+  // The deposit request is still a draft: sending the final invoice first would let both ask for $500.
+  const held = await w.work.send(final.id);
+  assert.equal(held.status, 409); assert.match(held.error, /The deposit request .* has not been sent\. Send it and record its payment, or discard it, before you send the final invoice/);
+  // Discarding the deposit request lets the final invoice go out for the whole price.
+  assert.equal((await w.work.discard('document', deposit.id)).ok, true);
+  const sent = await w.work.send(final.id);
+  assert.equal(sent.ok, true, sent.error);
+  assert.equal((await w.pg.query(`SELECT amount_cents FROM legacy_invoices WHERE document=$1`, [final.id])).rows[0].amount_cents, 200000);
+});
+
+test('a deposit request cannot be sent once the final invoice has gone out', async t => {
+  const w = await world(t);
+  await writeBilling(w.db, parseBilling('Take a 25% deposit').setting);
+  const quote = await w.sendQuote('q-late-deposit', { items: [{ description: 'Water heater install', qty: '1', unit_price: '2000' }] });
+  await w.work.accept(quote, { by: 'customer', via: 'link', signer: 'Pat Doe' });
+  const [final, deposit] = await w.docs('invoice');
+  // An invoice sent before this check existed, as if it had slipped past the hold.
+  await w.pg.query(`UPDATE legacy_owner_documents SET status='sent' WHERE id=$1`, [final.id]);
+  const refused = await w.work.send(deposit.id);
+  assert.equal(refused.status, 409); assert.match(refused.error, /The final invoice .* has already gone out, so this deposit request would ask for the same money twice/);
+  assert.equal(w.toCustomer().filter(message => /Deposit/.test(message.subject || '')).length, 0, 'no deposit request reached the customer');
+});
