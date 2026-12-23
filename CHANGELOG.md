@@ -9,6 +9,16 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.4 - 2026-12-23
+- The platform console lists Legacy AI itself. Its own deployment runs on built-in details
+  until a record is saved, so it was missing from the Companies list, and its Payments
+  stop could not open there (Douglas, 2026-12-23). It is now listed as "This deployment",
+  marked as running on its built-in details, with its Payments panel; Save as its record
+  keeps those details as its record (nothing is written until then) and opens FlipSpeak
+  for it. A client's deployment with no record never shows Legacy AI's details.
+- The Stripe key box in Payments asks browsers and password managers not to fill a saved
+  sign-in password into it. Chrome had been offering the owner password there.
+
 ## 1.3.3 - 2026-12-22
 - Darla's receptionist line accepts the webhook password the way SignalWire sends it. On the
   first live test call (2026-12-22) SignalWire put the URL's percent-encoded password (`%25`,
