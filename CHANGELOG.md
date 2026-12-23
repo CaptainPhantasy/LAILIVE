@@ -9,6 +9,12 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.6 - 2026-12-23
+- Quote to work: a deposit request that is still a draft now holds the final invoice, the
+  same way an open one does, and a deposit request can no longer be sent after the final
+  invoice went out. Before, sending the final invoice first let both ask for the same money
+  (automated review on PR 98).
+
 ## 1.3.5 - 2026-12-23
 - Quote to work, six fixes from the automated review on PR 98 (all in code live since 1.3.0):
   - A deposit larger than the last invoice no longer overcharges. It comes off the last
@@ -23,6 +29,15 @@ email and AI usage log lines.
     or accept, so it can no longer roll the job and invoices back to an older price.
   - Extra work added while an invoice is being sent goes on its own draft invoice instead of
     being marked billed on an invoice that went out without it.
+- Four more fixes from the review of those fixes (PR 101):
+  - An updated price for a quote that was only waiting to be honoured is drafted as a first
+    acceptance, with its deposit, instead of being treated as a revision.
+  - When two people add extra work at once, a shared draft invoice is never thrown away
+    while an extra is billed on it, and each draft lists only its own extras.
+  - A credit given after an invoice was paid is its own entry in the books, so income reads
+    the same whichever order the books were brought in.
+  - The deposit share on an invoice is kept apart from a payment the owner entered on it,
+    so neither is overwritten or counted twice.
 
 ## 1.3.4 - 2026-12-23
 - The platform console lists Legacy AI itself. Its own deployment runs on built-in details
