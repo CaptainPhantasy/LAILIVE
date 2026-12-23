@@ -16,7 +16,7 @@ import { OWNER_ADDRESSES } from '../lib/frontdesk.js';
 
 const salt = '0123456789abcdef0123456789abcdef';
 const WEBHOOK = 'whsec_testsigningsecret123'; // steward:allow (fixture, not a real secret)
-const baseEnv = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com', CRON_SECRET: 'cron-secret', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}`, INVOICE_SECRET: 'invoice-secret', STRIPE_SECRET_KEY: 'rk_test_fixture123', STRIPE_WEBHOOK_SECRET: WEBHOOK }; // steward:allow (fixtures, not real secrets)
+const baseEnv = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', HOSTINGER_MAIL_WEBHOOK_SECRET: 'hook-secret', HOSTINGER_MAIL_API_TOKEN: 'mail-token', OWNER_INTAKE_MAILBOX_ID: 'ACdarla', OWNER_INTAKE_ADDRESS: 'darla@legacyai.space', OWNER_INTAKE_AUTHSERV: 'mx1.hostinger.com', CRON_SECRET: 'cron-secret', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}`, INVOICE_SECRET: 'invoice-secret', STRIPE_SECRET_KEY: 'rk_live_fixture123', STRIPE_WEBHOOK_SECRET: WEBHOOK }; // steward:allow (fixtures, not real secrets)
 const OWNER = 'douglastalley1977@gmail.com';
 const NOW = Date.parse('2026-12-04T15:00:00Z'); // 10 am in Indianapolis
 
@@ -234,7 +234,7 @@ async function approvedInvoice(t, { fees = true } = {}) {
     calls.push(String(url));
     if (String(url).endsWith('/prices')) return Response.json({ id: 'price_TEST1' });
     if (String(url).endsWith('/payment_links')) return Response.json({ id: 'plink_TEST123', url: 'https://buy.stripe.com/test_abc123' });
-    if (/\/checkout\/sessions\/cs_test_1\?/.test(String(url))) { assert.equal(init.headers.Authorization, 'Bearer rk_test_fixture123'); return fees ? Response.json({ id: 'cs_test_1', payment_intent: { latest_charge: { balance_transaction: { fee: 1016, net: 32984 } } } }) : Response.json({ error: { message: 'no such permission' } }, { status: 403 }); }
+    if (/\/checkout\/sessions\/cs_test_1\?/.test(String(url))) { assert.equal(init.headers.Authorization, 'Bearer rk_live_fixture123'); return fees ? Response.json({ id: 'cs_test_1', payment_intent: { latest_charge: { balance_transaction: { fee: 1016, net: 32984 } } } }) : Response.json({ error: { message: 'no such permission' } }, { status: 403 }); }
     return Response.json({ id: 'plink_TEST123', active: false });
   };
   const mail = async value => { sent.push(value); return true; };
@@ -249,7 +249,7 @@ async function approvedInvoice(t, { fees = true } = {}) {
   const document = (await pg.query('SELECT document FROM legacy_invoices')).rows[0].document;
   const books = createBooks({ getDb: () => db, mail, env: baseEnv, now: () => NOW, fetcher, readReceipt: null, log: () => {} });
   const webhook = createStripeWebhookHandler({ getDb: () => db, mail, env: baseEnv, fetcher });
-  const pay = () => { const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', livemode: false, data: { object: { id: 'cs_test_1', object: 'checkout.session', payment_status: 'paid', payment_link: 'plink_TEST123', amount_total: 34000, currency: 'usd', metadata: { lailive_document: document }, customer_details: { email: 'customer@example.test', name: 'Pat Customer' } } } }); const at = Math.floor(Date.now() / 1000); return webhook(new Request('https://legacyai.space/api/stripe/webhook', { method: 'POST', headers: { 'stripe-signature': `t=${at},v1=${createHmac('sha256', WEBHOOK).update(`${at}.${body}`).digest('hex')}`, 'content-type': 'application/json' }, body })); };
+  const pay = () => { const body = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', livemode: true, data: { object: { id: 'cs_test_1', object: 'checkout.session', payment_status: 'paid', payment_link: 'plink_TEST123', amount_total: 34000, currency: 'usd', metadata: { lailive_document: document }, customer_details: { email: 'customer@example.test', name: 'Pat Customer' } } } }); const at = Math.floor(Date.now() / 1000); return webhook(new Request('https://legacyai.space/api/stripe/webhook', { method: 'POST', headers: { 'stripe-signature': `t=${at},v1=${createHmac('sha256', WEBHOOK).update(`${at}.${body}`).digest('hex')}`, 'content-type': 'application/json' }, body })); };
   const entries = async () => (await pg.query(`SELECT ref::int, direction, amount_cents, category, amount_by, party, memo, source FROM legacy_ledger_entries ORDER BY ref`)).rows;
   return { pg, db, sent, books, pay, entries, document, calls };
 }
