@@ -9,6 +9,15 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.3 - 2026-12-22
+- Darla's receptionist line accepts the webhook password the way SignalWire sends it. On the
+  first live test call (2026-12-22) SignalWire put the URL's percent-encoded password (`%25`,
+  `%3F`) into the Basic header unchanged, so the right user name failed with
+  `password_mismatch` and the caller heard a carrier "unavailable" message. She now accepts
+  the literal secret or text that decodes to exactly it, as the front desk already does
+  (`lib/frontdesk.js`). Tests cover the encoded form, a wrong encoded password, a malformed
+  encoding, a wrong user name and her tool calls.
+
 ## 1.3.2 - 2026-12-21
 - Google Search pack for legacyai.space (record and owner steps in
   `docs/google-search-pack-2026-12-21.md`; look again on 2027-01-18):

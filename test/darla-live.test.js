@@ -119,3 +119,19 @@ test('an urgent caller can be put through to the owner mobile, and comes back to
   const record = document.sections.main.find(verb => verb.record_call).record_call;
   assert.deepEqual(record, { format: 'mp3', stereo: true, beep: true, max_length: 1200 }, 'recorded with a beep, up to the 20-minute call limit');
 });
+
+test('SignalWire reaches her with a percent-encoded password, as it sends one from a webhook URL', async () => {
+  // The live secret holds % and ?, so its webhook URL carries %25 and %3F, and
+  // SignalWire puts that encoded text into the Basic header unchanged (2026-12-22).
+  const tricky = 'Ab%cD?ef'.repeat(5);
+  const fetcher = build({ RECEPTIONIST_WEBHOOK_SECRET: tricky });
+  const header = value => 'Basic ' + Buffer.from(`receptionist:${value}`).toString('base64');
+  const post = (path, authorization, body) => fetcher(new Request(`https://legacyai.space${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization }, body: JSON.stringify(body) }));
+  const answered = await post('/api/receptionist-agent', header(encodeURIComponent(tricky)), { call: { call_id: '22222222-2222-4222-8222-222222222222', from: '+13175550100' } });
+  assert.equal(answered.status, 200);
+  assert.ok((await answered.json()).sections.main.some(verb => verb.ai));
+  assert.equal((await post('/api/receptionist-agent', header(tricky), { call: { call_id: '33333333-3333-4333-8333-333333333333', from: '+13175550100' } })).status, 200);
+  assert.equal((await post('/api/receptionist-agent', header(encodeURIComponent(tricky + 'x')), { call: { call_id: '44444444-4444-4444-8444-444444444444' } })).status, 401);
+  // Her tool calls go through the same check.
+  assert.notEqual((await post('/api/receptionist-agent/swaig', header(encodeURIComponent(tricky)), { function: 'check_time', call_id: '22222222-2222-4222-8222-222222222222', argument: { parsed: [{}] } })).status, 401);
+});
