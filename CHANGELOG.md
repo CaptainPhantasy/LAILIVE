@@ -24,7 +24,12 @@ Fixes from the live $100 test quote run on 1.3.6 (Stripe test mode, Dec 23).
   (paid twice), through an older pay link, or for a different amount. The owner gets one
   email per payment saying what came in and what to do (refund, or reopen and record it);
   the customer gets no thank-you. If that email cannot go out, Stripe is asked to send the
-  payment notice again, so it is not lost.
+  payment notice again, so it is not lost. The notice is kept as pending until the email
+  is accepted, so a run that stops part way is told on Stripe's next delivery, and two
+  deliveries at once never tell the owner twice (automated review on PR 102).
+- The daily sweep of pay links stops at a 20-second budget and tries the links that failed
+  longest ago first, so a stalled Stripe can never stop the daily due notices that run after
+  it (automated review on PR 102).
 - Review page:
   - Approving a quote straight from the page as it loaded no longer fails with "Save your
     reviewed document details before approving." The pricing and billing boxes show a

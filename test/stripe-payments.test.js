@@ -345,6 +345,43 @@ test('a payment Stripe takes on a voided or already-paid invoice is never marked
   }
 });
 
+test('a payment notice left pending is told on the next delivery, and one being told right now is not told twice', async () => {
+  const stripe = fakeStripe();
+  const { pg, db } = await approvedInvoice({ stripe });
+  try {
+    const document = (await pg.query('SELECT id FROM legacy_owner_documents')).rows[0].id;
+    await pg.query(`UPDATE legacy_invoices SET status='void'`);
+    const mails = [];
+    const webhook = createStripeWebhookHandler({ getDb: () => db, env, mail: async value => { mails.push(value); } });
+    // A delivery that stopped after keeping the notice (the run ended before the email):
+    await pg.query(`INSERT INTO legacy_stripe_events(id,type,received_at) VALUES ('evt_stalled','unapplied_pending:closed', now() - interval '10 minutes')`);
+    const told = await webhook(webhookRequest(stripeEvent(document, { id: 'evt_stalled' })));
+    assert.equal((await told.json()).unapplied, 'closed', 'the stalled notice is told, not taken as a duplicate');
+    assert.ok(mails.some(m => /^Payment not applied: Invoice INV-001/.test(m.subject)));
+    assert.equal((await pg.query(`SELECT type FROM legacy_stripe_events WHERE id='evt_stalled'`)).rows[0].type, 'unapplied:closed');
+    // A delivery that is telling the owner at this moment: a second one waits for Stripe's retry.
+    await pg.query(`INSERT INTO legacy_stripe_events(id,type) VALUES ('evt_busy','unapplied_pending:closed')`);
+    const count = mails.length;
+    const busy = await webhook(webhookRequest(stripeEvent(document, { id: 'evt_busy' })));
+    assert.equal(busy.status, 409);
+    assert.equal(mails.length, count, 'nobody is told twice');
+  } finally { await pg.close(); }
+});
+
+test('the pay link sweep stops at its time budget, so the due notices after it always run', async () => {
+  const stripe = fakeStripe();
+  const { pg, db } = await approvedInvoice({ stripe });
+  try {
+    await pg.query(`UPDATE legacy_invoices SET status='void'`);
+    const result = await (await createInvoiceHandler({ getDb: () => db, mail: async () => true, env, stripeFetch: stripe.fetcher, sweepBudgetMs: 0 })(chaseRequest())).json();
+    assert.equal(result.pay_links_untried, 1, 'no time left: the link waits for the next run');
+    assert.equal(result.pending, 0, 'the due notices still ran');
+    assert.equal(closeCalls(stripe).length, 0);
+    const next = await (await createInvoiceHandler({ getDb: () => db, mail: async () => true, env, stripeFetch: stripe.fetcher })(chaseRequest())).json();
+    assert.equal(next.pay_links_closed, 1);
+  } finally { await pg.close(); }
+});
+
 test('the daily chase switches off a pay link left open on a closed invoice, and says so when Stripe will not', async () => {
   const stripe = fakeStripe();
   const { pg, db } = await approvedInvoice({ stripe });
