@@ -4,7 +4,7 @@ import { scryptSync } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
-import { createQuoteWork, quoteMoney, quoteMoneyLine, acceptedTaxCents, splitTax, parseBilling, billingSentence, selectLines, planInvoices, writeBilling, BILLING_DEFAULT } from '../lib/quote-work.js';
+import { createQuoteWork, newerAcceptedRevision, quoteMoney, quoteMoneyLine, acceptedTaxCents, splitTax, parseBilling, billingSentence, selectLines, planInvoices, writeBilling, BILLING_DEFAULT } from '../lib/quote-work.js';
 
 const salt = '0123456789abcdef0123456789abcdef';
 const env = { RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}`, INVOICE_SECRET: 'invoice-secret' };
@@ -395,4 +395,121 @@ test('Darla accepts a quote by phone or email from its number and the option sai
   assert.equal(listed.via, 'phone'); assert.equal(listed.choice, 'Option B'); assert.equal(listed.quote, quote);
   const missing = await createServiceRunner({ getDb: () => w.db, mail: async () => true, env, now: () => NOW, extractService: async () => ({ quote: 'Q-404' }) })('quote_accept', 'Q-404 was accepted', { channel: 'email' });
   assert.match(missing.message, /I found no sent quote for Q-404\. Nothing was accepted\./);
+});
+
+// ---- Review findings on PR 98 (2026-12-23) ----------------------------------------
+
+test('a deposit larger than the last invoice spills onto the earlier one, so the customer never pays more than the quote', async t => {
+  const w = await world(t);
+  await writeBilling(w.db, parseBilling('Take a $750 deposit').setting);
+  const quote = await w.sendQuote('q-spill', { items: [{ description: 'Two-visit repair', qty: '1', unit_price: '1000' }], fields: { visits: 2, billing: 'visit' } });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const [visit1, visit2, deposit] = await w.docs('invoice');
+  assert.match(deposit.title, /^Deposit/);
+  assert.equal((await w.work.send(deposit.id)).ok, true);
+  await w.work.recordPayment({ document: deposit.id, cents: 75000, method: 'check' });
+  assert.equal((await w.work.send(visit1.id)).ok, true);
+  assert.equal((await w.pg.query(`SELECT amount_cents FROM legacy_invoices WHERE document=$1`, [visit1.id])).rows[0].amount_cents, 25000, 'visit 1 takes the $250 the last invoice cannot hold');
+  const last = await w.work.send(visit2.id);
+  assert.equal(last.ok, true, last.error);
+  assert.equal((await w.pg.query(`SELECT fields->>'paid' AS paid FROM legacy_owner_documents WHERE id=$1`, [visit2.id])).rows[0].paid, '500.00');
+  const owed = (await w.pg.query(`SELECT COALESCE(sum(amount_cents),0)::int AS n FROM legacy_invoices WHERE document IN ($1,$2)`, [visit1.id, visit2.id])).rows[0].n;
+  assert.equal(75000 + owed, 100000, 'deposit plus both invoices is exactly the quote');
+});
+
+test('money paid on a deposit before its balance was voided still comes off the final invoice', async t => {
+  const w = await world(t);
+  await writeBilling(w.db, parseBilling('Take a 25% deposit').setting);
+  const quote = await w.sendQuote('q-void', { items: [{ description: 'Water heater install', qty: '1', unit_price: '2000' }] });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const [final, deposit] = await w.docs('invoice');
+  assert.equal((await w.work.send(deposit.id)).ok, true);
+  await w.work.recordPayment({ document: deposit.id, cents: 20000, method: 'cash' });
+  await w.pg.query(`UPDATE legacy_invoices SET status='void' WHERE document=$1`, [deposit.id]);
+  const sent = await w.work.send(final.id);
+  assert.equal(sent.ok, true, sent.error);
+  assert.match(sent.text, /takes off the \$200\.00 deposit already paid/);
+  assert.equal((await w.pg.query(`SELECT amount_cents FROM legacy_invoices WHERE document=$1`, [final.id])).rows[0].amount_cents, 180000);
+});
+
+test('an acceptance whose drafting failed part way is finished by the next accept, with nothing drafted twice', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-resume', { items: [{ description: 'Panel upgrade', qty: '1', unit_price: '1000' }] });
+  const save = w.documents.saveDraft;
+  let failNext = true;
+  w.documents.saveDraft = async (...args) => {
+    if (failNext && args[1]?.kind === 'invoice') { failNext = false; return { status: 503, body: { response: 'The preview could not be made just now.' } }; }
+    return save(...args);
+  };
+  await assert.rejects(w.work.accept(quote, { by: 'customer', via: 'link', signer: 'Pat Doe' }));
+  assert.equal((await w.pg.query(`SELECT count(*)::int AS n FROM legacy_jobs`)).rows[0].n, 1, 'the job was made before the failure');
+  assert.equal((await w.docs('invoice')).length, 0);
+  const again = await w.work.accept(quote, { by: 'customer', via: 'link', signer: 'Pat Doe' });
+  assert.equal(again.ok, true); assert.notEqual(again.already, true, 'the retry finished the work rather than saying it was done');
+  assert.equal((await w.pg.query(`SELECT count(*)::int AS n FROM legacy_jobs`)).rows[0].n, 1, 'the job is not drafted twice');
+  assert.equal((await w.docs('invoice')).length, 1);
+  const third = await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  assert.equal(third.already, true, 'once drafted, accepting again changes nothing');
+  assert.equal((await w.docs('invoice')).length, 1);
+});
+
+test('a credit offered after a lowered price can be given on an invoice that was already paid', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-paid-credit', { items: [{ description: 'Panel upgrade', qty: '1', unit_price: '1000' }] });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const [invoice] = await w.docs('invoice');
+  assert.equal((await w.work.send(invoice.id)).ok, true);
+  assert.match((await w.work.recordPayment({ document: invoice.id, cents: 100000, method: 'check' })).text, /marked paid/);
+  const lower = await w.work.changeOrder(quote);
+  await w.pg.query(`UPDATE legacy_owner_documents SET items=$2::jsonb WHERE id=$1`, [lower.id, JSON.stringify([{ description: 'Panel upgrade', qty: '1', unit_price: '900' }])]);
+  assert.equal(await w.documents.deliverDraft(lower.id, 1), null);
+  assert.equal((await w.work.accept(lower.id, { by: 'owner', via: 'workspace' })).ok, true);
+  assert.deepEqual((await w.work.list())[0].credits, [{ document: invoice.id, cents: 10000 }]);
+  assert.equal((await w.work.recordPayment({ document: invoice.id, cents: 200000, method: 'credit' })).status, 400, 'never more than was paid');
+  const credit = await w.work.recordPayment({ document: invoice.id, cents: 10000, method: 'credit' });
+  assert.equal(credit.ok, true, credit.error);
+  assert.match(credit.text, /^Credited \$100\.00 on INV-001 .*already paid, so the customer is owed \$100\.00 back/);
+  assert.deepEqual((await w.work.list())[0].credits, [], 'the offer is settled');
+  assert.equal((await w.work.recordPayment({ document: invoice.id, cents: 5000, method: 'check' })).status, 409, 'a paid invoice still takes no more payments');
+});
+
+test('once a newer revision is accepted, an older revision cannot be accepted or roll the work back', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-older', { items: [{ description: 'Roof repair', qty: '1', unit_price: '1000' }] });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const priced = async (draft, price) => { await w.pg.query(`UPDATE legacy_owner_documents SET items=$2::jsonb WHERE id=$1`, [draft.id, JSON.stringify([{ description: 'Roof repair', qty: '1', unit_price: String(price) }])]); assert.equal(await w.documents.deliverDraft(draft.id, 1), null); };
+  const r2 = await w.work.changeOrder(quote); await priced(r2, 1200);
+  const r3 = await w.work.changeOrder(quote); await priced(r3, 1500);
+  assert.equal((await w.work.accept(r3.id, { by: 'customer', via: 'link', signer: 'Pat Doe' })).ok, true);
+  const older = await w.work.accept(r2.id, { by: 'customer', via: 'link', signer: 'Pat Doe' });
+  assert.equal(older.status, 409); assert.equal(older.newer, 3);
+  assert.match(older.error, /Revision 3 .* was already accepted, so this older version cannot be accepted/);
+  const [listed] = await w.work.list();
+  assert.equal(listed.revision, 3); assert.equal(listed.totalCents, 150000);
+  const [draft] = (await w.docs('invoice')).filter(doc => doc.status === 'draft');
+  assert.equal(Number(draft.items[0].unit_price), 1500, 'the invoice still follows revision 3');
+  assert.equal(await newerAcceptedRevision(w.db, (await w.docs('quote')).find(doc => doc.id === r2.id)), 3);
+});
+
+test('extra work never goes on an invoice that left draft while it was being added', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-race-extra', { items: [{ description: 'Labor', qty: '2', unit: 'hr', unit_price: '90' }], fields: { pricing: 'time_and_materials' } });
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  const [invoice] = await w.docs('invoice');
+  const job = (await w.pg.query(`SELECT id FROM legacy_jobs`)).rows[0].id;
+  // The owner presses Send while the technician adds an hour: the invoice leaves draft
+  // between the read and the change.
+  let armed = true;
+  const racing = new Proxy(w.db, { get(target, key) {
+    if (key === 'transaction') return async fn => { if (armed) { armed = false; await w.pg.query(`UPDATE legacy_owner_documents SET status='sending' WHERE id=$1`, [invoice.id]); } return target.transaction(fn); };
+    const value = target[key]; return typeof value === 'function' ? value.bind(target) : value;
+  } });
+  const work = createQuoteWork({ getDb: () => racing, mail: async () => true, env, now: () => NOW, documents: w.documents, dispatcher: { onJobCreated: async () => ({ asked: true }) } });
+  assert.equal((await work.addExtra(job, { description: 'Extra hour', qty: '1', unitPrice: '90', by: 'technician' })).status, 'approved');
+  const sentInvoice = (await w.pg.query(`SELECT items FROM legacy_owner_documents WHERE id=$1`, [invoice.id])).rows[0];
+  assert.deepEqual(sentInvoice.items.map(item => item.description), ['Labor'], 'the invoice being sent was not changed');
+  const extra = (await w.pg.query(`SELECT billed_on FROM legacy_job_extras`)).rows[0];
+  assert.notEqual(extra.billed_on, invoice.id);
+  const own = (await w.pg.query(`SELECT items, status FROM legacy_owner_documents WHERE id=$1`, [extra.billed_on])).rows[0];
+  assert.deepEqual([own.status, own.items.map(item => item.description)], ['draft', ['Extra: Extra hour']], 'the extra is on its own draft invoice');
 });
