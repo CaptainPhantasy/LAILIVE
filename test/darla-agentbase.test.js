@@ -84,9 +84,9 @@ test('rigid 6: a trusted number gets the owner keypad, still behind the PIN; not
   assert.deepEqual(trustedOwnerNumbers({ ...env, ...trusted }), ['+13175550177']);
   assert.deepEqual(trustedOwnerNumbers({ ...trusted }), [], 'off until DARLA_LIVE_AGENT_ENABLED');
   const verbs = (await swmlFor('+13175550177', trusted)).sections.main.map(verb => Object.keys(verb)[0]);
-  assert.deepEqual(verbs, ['answer', 'prompt', 'switch', 'unset', 'ai']);
+  assert.deepEqual(verbs, ['answer', 'prompt', 'switch', 'unset', 'record_call', 'ai']);
   const stranger = (await swmlFor('+13175550178', trusted)).sections.main.map(verb => Object.keys(verb)[0]);
-  assert.deepEqual(stranger, ['answer', 'ai']);
+  assert.deepEqual(stranger, ['answer', 'record_call', 'ai']);
   const source = readFileSync(new URL('../lib/owner-documents.js', import.meta.url), 'utf8');
   assert.match(source, /const ownerNumbers = \[owner\.mobile, \.\.\.trustedOwnerNumbers\(env\)\]/, 'the server PIN check accepts the same numbers');
 });

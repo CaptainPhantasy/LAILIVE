@@ -6,6 +6,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { createPaymentSettingsHandler, loadStripeConfig, seal, unseal, keyHint } from '../lib/payment-settings.js';
 import { createStripeWebhookHandler } from '../lib/stripe-payments.js';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
+import { OWNER_ADDRESSES } from '../lib/owner-defaults.js';
 
 const env = { RECEPTIONIST_SESSION_SECRET: 'test-session-secret-at-least24characters', FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' }; // steward:allow
 const KEY = 'rk_test_abcdefghij0123456789'; // steward:allow (fixture, not a real key)
@@ -154,7 +155,7 @@ test('a live key cannot make the $1 check, and replacing a key closes the old we
   } finally { await pg.close(); }
 });
 
-test('an invoice approved after switching on gets its pay link from the panel settings, with no environment keys', async () => {
+test('in test mode only an invoice to the owner gets a pay link; a customer\'s goes out without one', async () => {
   const { pg, db, handler } = await setup();
   const salt = '0123456789abcdef0123456789abcdef';
   const docEnv = { ...env, RECEPTIONIST_WEBHOOK_SECRET: 'test-webhook', FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}` }; // steward:allow
@@ -166,14 +167,22 @@ test('an invoice approved after switching on gets its pay link from the panel se
     const sent = [];
     const docs = createOwnerDocumentHandler({ getDb: () => db, env: docEnv, mail: async value => sent.push(value), stripeFetch: invoiceStripe });
     const req = (payload, url = 'https://legacyai.space/api/frontdesk/owner', secret = true) => new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(secret ? { 'x-frontdesk-secret': 'test-webhook' } : {}) }, body: JSON.stringify(payload) });
-    const verified = await (await docs.owner(req({ call: { call_id: 'call-p', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
-    const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
-    await docs.owner(req({ call_id: 'call-p', arguments: { kind: 'invoice', title: 'Panel invoice', content: 'Work done.', recipient: 'customer@example.test', items: [{ description: 'Labor', qty: 1, unit_price: 120 }] } }, tool.web_hook_url, false));
-    const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
-    const approve = new FormData(); approve.set('action', 'approve'); approve.set('version', '1'); approve.set('title', 'Panel invoice'); approve.set('content', 'Work done.');
-    assert.equal((await docs.document(new Request(link, { method: 'POST', body: approve }))).status, 303);
-    assert.ok(used.length === 2 && used.every(auth => auth === `Bearer ${KEY}`), 'the panel key made the link');
-    assert.match(sent.at(-1).body, /https:\/\/buy\.stripe\.com\/test_x/);
+    const approveFor = async (callId, recipient) => {
+      const verified = await (await docs.owner(req({ call: { call_id: callId, from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+      const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
+      const before = sent.length;
+      await docs.owner(req({ call_id: callId, arguments: { kind: 'invoice', title: 'Panel invoice', content: 'Work done.', recipient, items: [{ description: 'Labor', qty: 1, unit_price: 120 }] } }, tool.web_hook_url, false));
+      const link = sent.slice(before).map(value => value.body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)?.[0]).find(Boolean);
+      const approve = new FormData(); approve.set('action', 'approve'); approve.set('version', '1'); approve.set('title', 'Panel invoice'); approve.set('content', 'Work done.');
+      assert.equal((await docs.document(new Request(link, { method: 'POST', body: approve }))).status, 303);
+      return sent.at(-1);
+    };
+    const toCustomer = await approveFor('call-c', 'customer@example.test');
+    assert.equal(used.length, 0, 'no test-mode link is made for a customer');
+    assert.doesNotMatch(toCustomer.body, /buy\.stripe\.com/, 'the customer gets no link they could not pay');
+    const toOwner = await approveFor('call-p', OWNER_ADDRESSES[0]);
+    assert.ok(used.length === 2 && used.every(auth => auth === `Bearer ${KEY}`), 'the panel key made the owner\'s link');
+    assert.match(toOwner.body, /https:\/\/buy\.stripe\.com\/test_x/);
   } finally { await pg.close(); }
 });
 

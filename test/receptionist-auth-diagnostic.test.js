@@ -22,7 +22,11 @@ test('private authentication reasons match SDK outcomes and expose only fixed co
     [`Basic ${Buffer.from('no-colon').toString('base64')}`, 'malformed_basic'],
     [basic('signalwire', password), 'username_mismatch'],
     [basic('receptionist', 'synthetic-wrong-password'), 'password_mismatch'],
-    [basic('receptionist', encodeURIComponent(password)), 'password_mismatch'],
+    // SignalWire sends a webhook URL's password still percent-encoded (live line, 2026-12-22).
+    [basic('receptionist', encodeURIComponent(password)), 'accepted'],
+    [basic('receptionist', encodeURIComponent('synthetic-wrong-password%')), 'password_mismatch'],
+    [basic('receptionist', '%E0%A4%A'), 'password_mismatch'],
+    [basic('signalwire', encodeURIComponent(password)), 'username_mismatch'],
     [basic('receptionist', password), 'accepted'],
     [basic('receptionist', password).replace('Basic ', 'basic '), 'accepted'],
   ];

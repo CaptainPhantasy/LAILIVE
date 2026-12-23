@@ -60,4 +60,12 @@ test('rendering carries the facts, escapes input, and sets canonical and schema'
   const index = renderAreaIndex([area]);
   assert.match(index, /Noblesville/);
   assert.match(renderAreaIndex([]), /No area pages are configured yet/);
+  // An empty index has nothing for a searcher: noindex, and left out of the sitemap.
+  assert.match(renderAreaIndex([]), /<meta name="robots" content="noindex,follow">/);
+  assert.match(index, /<meta name="robots" content="index,follow">/);
+  for (const page of [html, index]) {
+    const block = JSON.parse(page.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+    const crumbs = block['@graph'].find(node => node['@type'] === 'BreadcrumbList');
+    assert(crumbs && crumbs.itemListElement[0].item === 'https://legacyai.space/', 'area pages carry breadcrumbs from the home page');
+  }
 });

@@ -13,8 +13,12 @@ const pages = {
   '/voice-report/': 'dist/voice-report/index.html',
   '/booking/': 'dist/booking/index.html',
   '/missed-call/': 'dist/missed-call/index.html',
-  '/areas/': 'dist/areas/index.html',
+  '/privacy/': 'dist/privacy/index.html',
 };
+// Generated pages that are indexable only once they have content (an approved
+// area or customer note). The sitemap lists them only while they are indexable.
+const generated = { '/areas/': 'dist/areas/index.html', '/reviews/': 'dist/reviews/index.html' };
+const isIndexable = html => !/<meta name="robots" content="[^"]*noindex/i.test(html);
 const ld = html => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => JSON.parse(m[1]));
 
 test('every public page has a unique title, description, canonical, social card and parseable structured data', () => {
@@ -46,14 +50,55 @@ test('the owner workspace stays out of search indexes while staying crawlable', 
   assert.match(robots, /Sitemap: https:\/\/legacyai\.space\/sitemap\.xml/);
 });
 
-test('the sitemap lists exactly the public pages and nothing else', () => {
+test('the sitemap lists exactly the indexable public pages and nothing noindexed', () => {
   const sitemap = read('dist/sitemap-pages.xml');
   const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
-  // /reviews/ is generated on every build and is listed even when no note is
-  // approved, so it belongs in the expected set rather than the page map.
-  // /blog/ is served by /api/blog (vercel.json rewrites), not a file.
-  const routes = [...Object.keys(pages), '/reviews/', '/blog/'];
+  // /blog/ is served by /api/blog (vercel.json rewrites), not a file. /areas/ and
+  // /reviews/ are generated on every build but listed only while indexable.
+  const shown = Object.entries(generated).filter(([, file]) => existsSync(file) && isIndexable(read(file))).map(([route]) => route);
+  const routes = [...Object.keys(pages), ...shown, '/blog/'];
   assert.deepEqual(new Set(locs), new Set(routes.map(route => `https://legacyai.space${route}`)));
+  for (const [route, file] of Object.entries({ ...pages, ...generated })) {
+    if (existsSync(file) && !isIndexable(read(file))) assert(!locs.includes(`https://legacyai.space${route}`), `${route} is noindex and must not be in the sitemap`);
+  }
+});
+
+test('the empty areas index is noindex until an area page exists', () => {
+  const areas = JSON.parse(read('catalog/areas.json'));
+  const html = read('dist/areas/index.html');
+  assert.equal(isIndexable(html), areas.length > 0);
+  assert(html.includes('<link rel="canonical" href="https://legacyai.space/areas/"'));
+});
+
+test('each tracked search has one page that targets it in its title, and titles and descriptions fit', () => {
+  // Tracked searches (Google Search pack, 2026-12-21): AI automation agency Indiana;
+  // small business automation consultant; missed call text back service; Legacy AI.
+  const title = file => read(file).match(/<title>([^<]+)<\/title>/)[1];
+  const targets = [
+    ['AI automation agency Indiana', '/', /^AI Automation Agency in Indiana \| Legacy AI$/],
+    ['small business automation consultant', '/deal/', /^Small Business Automation\b/],
+    ['missed call text back service', '/missed-call/', /^Missed-Call Text-Back Service\b/],
+    ['Legacy AI', '/', /Legacy AI$/],
+  ];
+  for (const [search, route, pattern] of targets) assert.match(title(pages[route]), pattern, `${route} should target "${search}"`);
+  for (const [route, file] of Object.entries(pages)) {
+    const html = read(file);
+    const t = title(file).replace(/&amp;/g, '&');
+    const d = html.match(/<meta name="description" content="([^"]+)"/)[1];
+    assert(t.length <= 60, `${route} title is ${t.length} characters`);
+    assert(d.length <= 155, `${route} description is ${d.length} characters`);
+    assert.equal((html.match(/<h1[\s>]/g) || []).length, 1, `${route} needs exactly one h1`);
+    assert.equal((t.match(/Legacy AI/g) || []).length, 1, `${route} names the brand once in its title`);
+    assert(html.includes('href="/intake/"'), `${route} needs a link to the intake lead path`);
+    for (const tel of html.matchAll(/href="tel:([^"]+)"/g)) assert.equal(tel[1], '+18124123454', `${route} phone links use Legacy AI's own number`);
+  }
+});
+
+test('no page marks up ratings or reviews of the business about itself', () => {
+  for (const file of [...Object.values(pages), ...Object.values(generated)]) {
+    if (!existsSync(file)) continue;
+    for (const block of ld(read(file))) assert.doesNotMatch(JSON.stringify(block), /"@type":"(AggregateRating|Review)"/, `${file} must not carry self-review markup`);
+  }
 });
 
 test('sitemap.xml is an index of the pages sitemap and the blog sitemap, and the blog is routed', () => {
@@ -120,4 +165,19 @@ test('the AI-facing files exist and the social card is a real JPEG', () => {
   const jpg = readFileSync('dist/og-solutions.jpg');
   assert.equal(jpg[0], 0xff);
   assert.equal(jpg[1], 0xd8);
+});
+
+test('the privacy policy is linked from every public page and its quick answers match the page', () => {
+  for (const [route, file] of Object.entries(pages)) {
+    assert(read(file).includes('href="/privacy/"'), `${file} needs a link to the privacy policy`);
+  }
+  const html = read('dist/privacy/index.html');
+  const faq = ld(html).find(b => b['@type'] === 'FAQPage');
+  assert(faq && faq.mainEntity.length >= 3, 'the privacy policy needs FAQ structured data');
+  const visible = html.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&');
+  for (const entry of faq.mainEntity) {
+    assert(visible.includes(entry.name), `the question "${entry.name}" must be visible on the privacy page`);
+    assert(visible.includes(entry.acceptedAnswer.text), `the answer to "${entry.name}" must be visible on the privacy page`);
+  }
+  assert(read('dist/llms.txt').includes('https://legacyai.space/privacy/'), 'llms.txt should list the privacy policy');
 });

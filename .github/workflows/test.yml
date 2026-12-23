@@ -12,9 +12,14 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run test:build
+      - name: Version bump and changelog entry
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-version-bump.mjs origin/${{ github.base_ref }}

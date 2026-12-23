@@ -18,3 +18,39 @@ input:focus-visible{outline:3px solid #b48248;outline-offset:3px}
 #login-form button,#pin-form button{display:block;margin-top:4px}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media (max-width:599px){main{padding:24px 16px}#jump{margin:18px -16px 0;padding:8px 16px}#status{left:16px;right:16px;bottom:16px;transform:none;max-width:none}section{padding:18px}#tools button{flex:1 1 auto}}
+/* The owner's choices on an item (Mark as...) and the Closed fold under each section.
+   Motion: (1) the choice row fades and rises 4px when Mark as opens, 220ms ease-out;
+   (2) choice and Reopen buttons shift their background on hover or focus, 180ms ease-out.
+   Both are off when the reader asks for reduced motion. */
+.item-actions{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 14px;margin-top:10px}
+.item-actions>a{display:inline-block;padding:10px 0}
+.mark-line{font-size:15px;color:#1d4035;border-left:3px solid #b48248;padding-left:10px}
+.choices label{display:block;font-size:15px;margin:12px 0 6px;color:#3b4d44}
+.choices textarea{margin:6px 0 8px;min-height:64px}
+.choices input[type=date]{font:inherit;padding:8px 10px;border:1px solid #b6b8ab;margin-left:6px;background:#fff;color:inherit}
+.choices,.closed{margin-top:4px}
+.choices>summary,.closed>summary{cursor:pointer;list-style:none;display:inline-block;padding:10px 14px;border:1px solid #1d4035;color:#1d4035;background:#fffcf5;font-size:16px}
+.choices>summary::-webkit-details-marker,.closed>summary::-webkit-details-marker{display:none}
+.choices>summary::after,.closed>summary::after{content:" +";}
+.choices[open]>summary::after,.closed[open]>summary::after{content:" −";}
+.choice-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;animation:choicesIn 220ms ease-out}
+.choice-row button,.closed article button{background:#fffcf5;color:#1d4035;padding:10px 14px;transition:background-color 180ms ease-out,color 180ms ease-out}
+.choice-row button:hover,.choice-row button:focus-visible,.closed article button:hover,.closed article button:focus-visible{background:#1d4035;color:#fff}
+.closed{margin-top:18px;border-top:1px solid #d9d6c9;padding-top:14px}
+.closed>summary{border-color:#b6b8ab;color:#657368}
+.closed article{opacity:.92}
+.choices>summary:focus-visible,.closed>summary:focus-visible{outline:3px solid #b48248;outline-offset:3px}
+@keyframes choicesIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.choice-row{animation:none}.choice-row button,.closed article button{transition:none}}
+@media (max-width:599px){.item-actions{flex-direction:column;align-items:stretch}.item-actions>button,.choices>summary,.closed>summary{width:100%;text-align:left}.choice-row{flex-direction:column}.choice-row button{width:100%;text-align:left}}
+@media (min-width:1100px){.choice-row{flex-wrap:nowrap}}
+/* Find an item, and the quieter buttons: Sign out is not an everyday action, and a choice
+   that moves money shows its second press in the warning colour. */
+.finder{margin:18px 0 0;max-width:640px}
+.finder label{font:13px/1.4 monospace;letter-spacing:1px;text-transform:uppercase;color:#657368}
+.finder input{display:block;width:100%;font:inherit;color:inherit;padding:12px 14px;border:1px solid #b6b8ab;background:#fffcf5;margin-top:6px;transition:border-color 180ms ease-out}
+.finder input:focus-visible{outline:3px solid #b48248;outline-offset:2px;border-color:#1d4035}
+#sign-out{background:transparent;color:#1d4035}
+button.armed,.choice-row button.armed{background:#942e25;border-color:#942e25;color:#fff}
+@media (prefers-reduced-motion:reduce){.finder input{transition:none}}
+.phone-line{margin-top:22px;border-top:1px solid #d9d6c9;padding-top:16px}.phone-line pre{background:#f3f0e7;padding:14px;max-height:60vh;overflow:auto}
