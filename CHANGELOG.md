@@ -9,6 +9,37 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.7 - 2026-12-23
+Fixes from the live $100 test quote run on 1.3.6 (Stripe test mode, Dec 23).
+- Pay links: no invoice that is no longer owed keeps a link a customer can pay.
+  - Voiding or writing off an invoice says that its pay link was switched off.
+  - A sent invoice that is still owed can no longer be archived or moved to Trash from
+    Documents; it is first paid, voided or written off under Invoices, which closes its link.
+  - Removing the Stripe key now also closes links left open on paid or void invoices.
+  - The daily invoice check switches off any link still open on a paid, void or written-off
+    invoice (Stripe unreachable when it closed, for example) and emails the owner the
+    invoices whose links Stripe would not close, with how to close them in Stripe.
+- Payments Stripe takes that LAILIVE does not apply are never dropped or marked paid by
+  themselves: a payment on a voided or written-off invoice, on an invoice already paid
+  (paid twice), through an older pay link, or for a different amount. The owner gets one
+  email per payment saying what came in and what to do (refund, or reopen and record it);
+  the customer gets no thank-you. If that email cannot go out, Stripe is asked to send the
+  payment notice again, so it is not lost.
+- Review page:
+  - Approving a quote straight from the page as it loaded no longer fails with "Save your
+    reviewed document details before approving." The pricing and billing boxes show a
+    choice the draft had not set, and that counted as an edit.
+  - A refusal from the page now shows as a short page with the reason and a way back,
+    not as raw data.
+  - A sent or discarded document's page no longer shows Save changes or Approve; it says
+    when it was sent and that it can no longer be changed there.
+  - The stale note "Invoices are manual drafts; no Stripe invoice or payment is created." is
+    replaced: when payments are on, the invoice email and PDF carry a card pay link.
+- Accepted quotes: a voided or written-off invoice reads "closed (void or written off),
+  nothing owed" instead of "sent".
+- Hold messages name the deposit request by its amount or number instead of repeating its
+  title ("The deposit request Deposit for Quote...").
+
 ## 1.3.6 - 2026-12-23
 - Quote to work: a deposit request that is still a draft now holds the final invoice, the
   same way an open one does, and a deposit request can no longer be sent after the final

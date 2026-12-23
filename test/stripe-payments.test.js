@@ -5,6 +5,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createInvoiceHandler } from '../lib/invoices.js';
+import { createOwnerMarksHandler } from '../lib/owner-marks.js';
+import { recordPayment, ensureQuoteWorkSchema } from '../lib/quote-work.js';
 import { createStripeWebhookHandler, verifyStripeSignature, formEncode, paymentLine, stripeConfigured } from '../lib/stripe-payments.js';
 
 const salt = '0123456789abcdef0123456789abcdef';
@@ -159,11 +161,21 @@ test('a signed paid event marks the invoice paid once, stops reminders, and than
     const body = stripeEvent(document);
     assert.equal((await webhook(webhookRequest(body, 'bad'))).status, 400);
     assert.equal((await webhook(webhookRequest(body, sign(body, 'whsec_wrong')))).status, 400);
-    // A session from another link, or for less than the balance, changes nothing.
-    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_x' }, { payment_link: 'plink_OTHER' })))).json()).ignored, 'different payment link');
-    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_y' }, { amount_total: 100 })))).json()).ignored, 'amount mismatch');
-    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_o' }, { amount_total: 99999 })))).json()).ignored, 'amount mismatch', 'an overpayment is not this invoice either');
-    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_n' }, { payment_link: null })))).json()).ignored, 'different payment link', 'a session must come from the invoice\'s own link');
+    // A session from another link, or for less than the balance, marks nothing paid;
+    // the money is not dropped either: the owner is told what came in and what to do.
+    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_x' }, { payment_link: 'plink_OTHER' })))).json()).unapplied, 'old_link');
+    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_y' }, { amount_total: 100 })))).json()).unapplied, 'amount');
+    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_o' }, { amount_total: 99999 })))).json()).unapplied, 'amount', 'an overpayment is not this invoice either');
+    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_n' }, { payment_link: null })))).json()).unapplied, 'old_link', 'a session must come from the invoice\'s own link');
+    const notices = mails.filter(m => /^Payment not applied: Invoice INV-001 /.test(m.subject));
+    const owners = new Set(notices.map(m => m.to)).size;
+    assert.ok(owners >= 1);
+    assert.equal(notices.length, 4 * owners, 'one notice per payment to each owner address');
+    assert.ok(notices.every(m => m.to !== 'customer@example.test'), 'never to the customer');
+    assert.match(notices.find(m => /\$1\.00$/.test(m.subject)).body, /Stripe took \$1\.00 from customer@example\.test for Invoice INV-001 \(Cabinet invoice\), but the invoice asks for \$340\.00\.[\s\S]*LAILIVE has not marked anything paid/);
+    // Stripe resending one of them tells the owner nothing new.
+    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_y' }, { amount_total: 100 })))).json()).duplicate, true);
+    assert.equal(mails.filter(m => /^Payment not applied/.test(m.subject)).length, 4 * owners);
     assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_z', livemode: false })))).json()).ignored, 'mode mismatch');
     assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'open');
     // The real payment.
@@ -245,4 +257,165 @@ test('a delivered invoice tells the customer how to pay: the pay link with Strip
       assert.doesNotMatch(sent.at(-1).body, /To confirm this invoice, open the sign-off link/);
     } finally { await pg.close(); }
   }
+});
+
+// ---- 1.3.7: every way an invoice stops being owed switches its pay link off ----------
+
+const chaseRequest = () => new Request('https://legacyai.space/api/frontdesk/invoices', { method: 'POST', headers: { 'content-type': 'application/json', 'x-frontdesk-secret': 'invoice-secret' }, body: JSON.stringify({ action: 'chase' }) });
+const marksFor = (db, stripe) => createOwnerMarksHandler({ getDb: () => db, requireOwner: async () => ({ subject: 'owner' }), env, stripeFetch: stripe.fetcher });
+const mark = async (handler, body) => { const response = await handler(new Request('https://legacyai.space/api/owner/marks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })); return { status: response.status, body: await response.json() }; };
+const closeCalls = stripe => stripe.calls.filter(call => /\/payment_links\/plink_TEST123$/.test(call.url) && call.body.get('active') === 'false');
+
+test('voiding, writing off or recording the full payment in the workspace each switches the pay link off', async () => {
+  for (const way of ['void', 'written_off', 'recorded']) {
+    const stripe = fakeStripe();
+    const { pg, db } = await approvedInvoice({ stripe });
+    try {
+      const document = (await pg.query('SELECT id FROM legacy_owner_documents')).rows[0].id;
+      let text;
+      if (way === 'recorded') {
+        await ensureQuoteWorkSchema(db);
+        const result = await recordPayment(db, { document, cents: 34000, method: 'check', env, stripeFetch: stripe.fetcher });
+        assert.equal(result.ok, true); text = result.text;
+        assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'paid');
+      } else {
+        const done = await mark(marksFor(db, stripe), { kind: 'invoice', id: document, action: 'close', mark: way });
+        assert.equal(done.status, 200, way); text = done.body.text;
+        assert.match(text, /Its online pay link is switched off, so it can no longer be paid\./, way);
+        assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'void');
+      }
+      assert.equal(closeCalls(stripe).length, 1, `${way}: Stripe was told to switch the link off`);
+      assert.equal((await pg.query('SELECT stripe_link_url FROM legacy_invoices')).rows[0].stripe_link_url, null, way);
+      assert.equal((await pg.query("SELECT count(*)::int AS n FROM legacy_invoice_events WHERE event='pay_link_closed'")).rows[0].n, 1, way);
+    } finally { await pg.close(); }
+  }
+});
+
+test('a sent invoice that is still owed cannot be archived or trashed until it is closed as an invoice', async () => {
+  const stripe = fakeStripe();
+  const { pg, db } = await approvedInvoice({ stripe });
+  try {
+    const document = (await pg.query('SELECT id FROM legacy_owner_documents')).rows[0].id;
+    const marks = marksFor(db, stripe);
+    for (const choice of ['archived', 'trashed']) {
+      const refused = await mark(marks, { kind: 'document', id: document, action: 'close', mark: choice });
+      assert.equal(refused.status, 409, choice);
+      assert.match(refused.body.error, /is still owed, and the customer can still pay it\. Under Invoices, record its payment, void it or write it off first/);
+    }
+    assert.equal(closeCalls(stripe).length, 0);
+    assert.equal((await mark(marks, { kind: 'invoice', id: document, action: 'close', mark: 'void' })).status, 200);
+    assert.equal((await mark(marks, { kind: 'document', id: document, action: 'close', mark: 'archived' })).status, 200, 'once void, the document files away');
+  } finally { await pg.close(); }
+});
+
+test('a payment Stripe takes on a voided or already-paid invoice is never marked paid or dropped: the owner is told what to do', async () => {
+  for (const [state, pattern, advice] of [
+    ['void', /which you had voided or written off, so nothing was owed on it\./, /Refund the payment in Stripe, or, if the customer does owe it, press Reopen on the invoice in your workspace and record \$340\.00 on it as a Stripe payment\./],
+    ['paid', /which was already marked paid, so the customer may have paid twice\./, /If it was already paid another way, refund this payment in Stripe\./],
+  ]) {
+    const stripe = fakeStripe();
+    const { pg, db } = await approvedInvoice({ stripe });
+    try {
+      const document = (await pg.query('SELECT id FROM legacy_owner_documents')).rows[0].id;
+      // Closed while Stripe could not be reached, so the link stayed payable.
+      await pg.query(`UPDATE legacy_invoices SET status=$1, paid_at=${state === 'paid' ? 'now()' : 'NULL'}`, [state]);
+      const mails = [];
+      let down = true;
+      const webhook = createStripeWebhookHandler({ getDb: () => db, env, mail: async value => { if (down) throw new Error('mail down'); mails.push(value); } });
+      const body = stripeEvent(document, { id: `evt_${state}` });
+      // The owner cannot be told yet: Stripe is asked to send it again, and nothing is lost.
+      assert.equal((await webhook(webhookRequest(body))).status, 500, state);
+      down = false;
+      const told = await (await webhook(webhookRequest(body))).json();
+      assert.equal(told.unapplied, state === 'void' ? 'closed' : 'already_paid');
+      const notice = mails.find(m => /^Payment not applied: Invoice INV-001 \$340\.00$/.test(m.subject));
+      assert.ok(notice, state);
+      assert.match(notice.body, pattern);
+      assert.match(notice.body, advice);
+      assert.match(notice.body, /LAILIVE has not marked anything paid and has not sent the customer a thank-you\./);
+      assert.match(notice.body, /Stripe session: cs_test_1/);
+      assert.ok(mails.every(m => m.to !== 'customer@example.test'), 'no thank-you to the customer');
+      assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, state, 'its status is left as the owner set it');
+      assert.equal((await pg.query("SELECT count(*)::int AS n FROM legacy_invoice_events WHERE event='stripe_unapplied'")).rows[0].n, 1);
+      // Stripe resending it tells nobody twice.
+      const count = mails.length;
+      assert.equal((await (await webhook(webhookRequest(body))).json()).duplicate, true);
+      assert.equal(mails.length, count);
+    } finally { await pg.close(); }
+  }
+});
+
+test('the daily chase switches off a pay link left open on a closed invoice, and says so when Stripe will not', async () => {
+  const stripe = fakeStripe();
+  const { pg, db } = await approvedInvoice({ stripe });
+  try {
+    await pg.query(`UPDATE legacy_invoices SET status='void'`);
+    const mails = [];
+    const down = async () => Response.json({ error: { message: 'down' } }, { status: 500 });
+    const failing = await (await createInvoiceHandler({ getDb: () => db, mail: async value => mails.push(value), env, stripeFetch: down })(chaseRequest())).json();
+    assert.equal(failing.pay_links_still_open, 1);
+    const warning = mails.find(m => /^A pay link is still open on closed invoices$/.test(m.subject));
+    assert.ok(warning, 'the owner is told');
+    assert.match(warning.body, /1\. INV-001 \(Cabinet invoice\)/);
+    assert.match(warning.body, /open Stripe, go to Payment Links, find each invoice by its name and press Deactivate\./);
+    const fixed = await (await createInvoiceHandler({ getDb: () => db, mail: async value => mails.push(value), env, stripeFetch: stripe.fetcher })(chaseRequest())).json();
+    assert.equal(fixed.pay_links_closed, 1);
+    assert.equal(closeCalls(stripe).length, 1);
+    assert.equal((await pg.query('SELECT stripe_link_url FROM legacy_invoices')).rows[0].stripe_link_url, null);
+    const quiet = await (await createInvoiceHandler({ getDb: () => db, mail: async value => mails.push(value), env, stripeFetch: stripe.fetcher })(chaseRequest())).json();
+    assert.equal(quiet.pay_links_closed, undefined, 'nothing left to close');
+  } finally { await pg.close(); }
+});
+
+// What a browser submits from the review page, untouched: every field in page order.
+function untouchedForm(html, action) {
+  const form = new FormData();
+  const unescape = value => value.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const body = html.slice(html.indexOf('<form method="post">'), html.indexOf('</form>'));
+  for (const match of body.matchAll(/<input ([^>]*)>|<textarea ([^>]*)>([\s\S]*?)<\/textarea>|<select name="([^"]+)"[^>]*>([\s\S]*?)<\/select>/g)) {
+    if (match[1] !== undefined) {
+      const name = match[1].match(/name="([^"]+)"/)?.[1]; if (!name) continue;
+      form.append(name, unescape(match[1].match(/value="([^"]*)"/)?.[1] ?? ''));
+    } else if (match[2] !== undefined) {
+      form.append(match[2].match(/name="([^"]+)"/)[1], unescape(match[3]));
+    } else {
+      const options = [...match[5].matchAll(/<option value="([^"]*)"([^>]*)>/g)];
+      form.append(match[4], (options.find(option => /selected/.test(option[2])) || options[0])[1]);
+    }
+  }
+  form.set('action', action);
+  return form;
+}
+
+test('the review page: an untouched quote approves, a refusal is a readable page, and a sent copy offers no edits', async () => {
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value), stripeFetch: fakeStripe().fetcher });
+  try {
+    const verified = await (await handlers.owner(req({ call: { call_id: 'call-q', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+    const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
+    await handlers.owner(req({ call_id: 'call-q', arguments: { kind: 'quote', title: 'Test service call', content: 'One service call as discussed.', recipient: 'customer@example.test', items: [{ description: 'Service call', qty: 1, unit_price: 100 }] } }, tool.web_hook_url, false));
+    const link = sent[0].body.match(/https:\/\/legacyai\.space\/api\/frontdesk\/document\?token=\S+/)[0];
+    const page = await (await handlers.document(new Request(link))).text();
+    assert.match(page, /When payments are switched on|Save changes before you approve/);
+    assert.doesNotMatch(page, /no Stripe invoice or payment is created/, 'the old note is gone');
+    // A refusal reached from the page reads as a page with a way back.
+    const stale = untouchedForm(page, 'approve'); stale.set('version', '99');
+    const refused = await handlers.document(new Request(link, { method: 'POST', headers: { accept: 'text/html' }, body: stale }));
+    assert.equal(refused.status, 409);
+    assert.match(refused.headers.get('content-type'), /text\/html/);
+    const refusal = await refused.text();
+    assert.match(refusal, /This review page is out of date\. Reload the draft before continuing\./);
+    assert.match(refusal, /Back to the review page/);
+    // The same refusal to a program is still data.
+    assert.equal((await (await handlers.document(new Request(link, { method: 'POST', body: stale }))).json()).error, 'This review page is out of date. Reload the draft before continuing.');
+    // Pressing Approve on the page as it loaded sends it.
+    const approved = await handlers.document(new Request(link, { method: 'POST', headers: { accept: 'text/html' }, body: untouchedForm(page, 'approve') }));
+    assert.equal(approved.status, 303, await approved.clone().text());
+    assert.ok(sent.some(mail => mail.to === 'customer@example.test'), 'the quote went to the customer');
+    // The sent copy shows what happened and offers no edits.
+    const after = await (await handlers.document(new Request(link))).text();
+    assert.doesNotMatch(after, /value="approve"|value="edit"|>Save changes</);
+    assert.match(after, /This quote was sent on [A-Z][a-z]+ \d{1,2}, \d{4}, so it can no longer be changed here\./);
+    assert.match(after, /<textarea name="content" maxlength="10000" readonly>/);
+  } finally { await pg.close(); }
 });
