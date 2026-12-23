@@ -736,7 +736,7 @@ test('a send request is held for review even when its invoice cannot get a pay l
   const stripeFetch = async url => stripeUp
     ? (url.endsWith('/prices') ? Response.json({ id: 'price_T1' }) : Response.json({ id: 'plink_T1', url: 'https://buy.stripe.com/test_t1' }))
     : Response.json({ error: { message: 'Invalid API Key provided' } }, { status: 401 });
-  const stripeEnv = { ...env, STRIPE_SECRET_KEY: 'rk_test_fixture123', STRIPE_WEBHOOK_SECRET: 'whsec_fixture123' }; // steward:allow (fixtures)
+  const stripeEnv = { ...env, STRIPE_SECRET_KEY: 'rk_live_fixture123', STRIPE_WEBHOOK_SECRET: 'whsec_fixture123' }; // steward:allow (fixtures)
   const documents = createOwnerDocumentHandler({ getDb: () => db, env: stripeEnv, mail, stripeFetch });
   const messages = [{ uid: 31, from: { address: OWNER }, subject: 'Invoice for Jane', messageId: '<f1@g>', date: new Date().toISOString(), source: signed(OWNER), text: 'Invoice Jane Doe, jane@doe.test, setup $640, and send it to the customer.' }];
   const box = mailbox(messages);

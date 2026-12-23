@@ -133,6 +133,7 @@ function openRecord(route) {
     el('span', { class: `status-pill status-${record.status}` }, el('span', { class: 'dot', 'aria-hidden': 'true' }), STATUS_LABEL[record.status] || record.status),
     el('span', { class: 'mono', text: row.slug }),
     isCurrent ? el('span', { class: 'this-deployment', text: 'This deployment' }) : null,
+    row.builtIn ? el('span', { text: 'Running on its built-in details. Save to keep them as its record; FlipSpeak opens once it is saved.' }) : null,
   ].filter(Boolean) : [el('span', { text: 'Fill in the company and owner, then add it. FlipSpeak and Payments open once it is saved.' })]));
   // Short name: free while new; fixed afterwards, changed only by Rename.
   $('slug').readOnly = Boolean(row); $('slug').classList.toggle('is-fixed', Boolean(row));
@@ -155,10 +156,10 @@ function openRecord(route) {
     : `${record.company.name || row?.slug}'s report is sent from its own deployment on the 1st, in its own name and colours.`;
   renderLiveChecks();
   // FlipSpeak and Payments belong to a saved company.
-  if (row) {
+  if (row && !row.builtIn) {
     flipspeakPanel = mountFlipspeakPanel($('flipspeak'), { slug: row.slug, onSignedOut: () => showDoor('signed-out'), onChange: list => { for (const t of list) state.flipspeak.set(t.slug, t); renderMarks(); } });
   } else {
-    $('flipspeak').replaceChildren(el('p', { class: 'callout' }, icon('translate'), el('span', { text: 'Add the company first. Its crew code is issued here once it is saved.' })));
+    $('flipspeak').replaceChildren(el('p', { class: 'callout' }, icon('translate'), el('span', { text: row ? 'Save this company\'s record first. Its crew code is issued here once it is saved.' : 'Add the company first. Its crew code is issued here once it is saved.' })));
   }
   $('payments').hidden = !isCurrent;
   $('payments-elsewhere').hidden = isCurrent;
@@ -238,11 +239,13 @@ $('tenant-form').addEventListener('change', onEdit);
 
 function syncSaveBar() {
   const isNew = !state.editing?.slug;
+  // This deployment's own company, still on its built-in details, can be saved as it stands.
+  const builtIn = Boolean(rowOf(state.editing?.slug)?.builtIn);
   const dirty = isDirty();
   const button = $('save-tenant');
-  button.disabled = !isNew && !dirty;
-  button.classList.toggle('is-saved', !isNew && !dirty && state.savedSlug === state.editing?.slug);
-  $('save-label').textContent = isNew ? 'Add company' : dirty ? 'Save changes' : state.savedSlug === state.editing?.slug ? 'Saved' : 'No changes';
+  button.disabled = !isNew && !dirty && !builtIn;
+  button.classList.toggle('is-saved', !isNew && !dirty && !builtIn && state.savedSlug === state.editing?.slug);
+  $('save-label').textContent = isNew ? 'Add company' : dirty ? 'Save changes' : builtIn ? 'Save as its record' : state.savedSlug === state.editing?.slug ? 'Saved' : 'No changes';
   $('detail').classList.toggle('is-dirty', dirty);
   $('detail').classList.toggle('is-idle', !isNew && !dirty && state.savedSlug !== state.editing?.slug && !$('form-status').textContent);
   if (dirty && $('form-status').dataset.kind !== 'error') setStatus('Unsaved changes');
@@ -309,12 +312,14 @@ $('tenant-form').addEventListener('submit', async event => {
   lockSections(true);
   try {
     const isNew = !state.editing.slug;
+    const wasBuiltIn = Boolean(rowOf(state.editing.slug)?.builtIn);
     await api('/api/admin/tenants', { method: 'POST', body: JSON.stringify(isNew ? { action: 'create', record } : { action: 'update', slug: state.editing.slug, record }) });
     await loadTenants();
     lockSections(false);
     state.savedSlug = record.slug;
     clearErrors();
     if (isNew) { state.editing = null; await go(`#/c/${encodeURIComponent(record.slug)}/flipspeak`, { replace: true }); setStatus(`${record.company.name} added. Issue its FlipSpeak crew code here.`, 'good'); }
+    else if (wasBuiltIn) { openRecord(state.route); setStatus('Saved as its record. FlipSpeak is open for it now.', 'good'); }
     else { state.editing.snapshot = submitted; setStatus('Saved', 'good'); $('form-title').textContent = record.company.name; openRecordMeta(); }
   } catch (error) {
     lockSections(false);
