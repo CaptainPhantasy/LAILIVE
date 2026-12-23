@@ -290,7 +290,8 @@ test('a credit the owner gave on an invoice is not counted as money received', a
   const { pg, entries, books } = await approvedInvoice(t);
   const document = (await pg.query('SELECT document FROM legacy_invoices')).rows[0].document;
   await pg.query(`CREATE TABLE IF NOT EXISTS legacy_invoice_payments (id bigserial PRIMARY KEY, document uuid NOT NULL, amount_cents integer NOT NULL, method text NOT NULL, reference text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '', recorded_by text NOT NULL DEFAULT 'owner', paid_at timestamptz NOT NULL DEFAULT now())`);
-  await pg.query(`INSERT INTO legacy_invoice_payments(document,amount_cents,method) VALUES ($1,4000,'credit'),($1,30000,'check')`, [document]);
+  // Given while the invoice was open, before it was marked paid (a credit after it was paid is its own entry).
+  await pg.query(`INSERT INTO legacy_invoice_payments(document,amount_cents,method,paid_at) VALUES ($1,4000,'credit','2026-11-20T17:00:00Z'),($1,30000,'check','2026-11-20T18:00:00Z')`, [document]);
   await pg.query(`UPDATE legacy_invoices SET status='paid', paid_at='2026-11-20T18:00:00Z'`);
   assert.equal(await books.syncPayments(), 1);
   assert.deepEqual((await entries()).map(e => [e.direction, e.amount_cents]), [['in', 30000]], '$340 invoice, $40 credited: $300 received');

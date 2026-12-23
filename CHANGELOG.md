@@ -9,6 +9,21 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.5 - 2026-12-23
+- Quote to work, six fixes from the automated review on PR 98 (all in code live since 1.3.0):
+  - A deposit larger than the last invoice no longer overcharges. It comes off the last
+    invoice first and spills onto an earlier one only when the later ones cannot hold it
+    (a $1,000 job in two $500 visits with a $750 deposit now asks $250, then $0).
+  - Money paid on a deposit before its balance was voided still comes off the final invoice.
+  - An acceptance whose drafting failed part way (for example a preview that could not be
+    made) is finished by the next accept, from where it stopped, with nothing drafted twice.
+  - A credit offered after a lowered price can be given on an invoice that was already
+    paid; it is recorded as money owed back, never more than was paid on it.
+  - Once a newer revision is accepted, an older revision's sign-off link refuses to sign
+    or accept, so it can no longer roll the job and invoices back to an older price.
+  - Extra work added while an invoice is being sent goes on its own draft invoice instead of
+    being marked billed on an invoice that went out without it.
+
 ## 1.3.4 - 2026-12-23
 - The platform console lists Legacy AI itself. Its own deployment runs on built-in details
   until a record is saved, so it was missing from the Companies list, and its Payments
