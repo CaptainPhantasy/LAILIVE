@@ -83,7 +83,7 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
     pill.className = `pay-pill pay-${tone}`;
     facts.replaceChildren(
       ...(data.keyHint ? [el('dt', { text: 'Key' }), el('dd', { class: 'pay-mono', text: data.keyHint })] : []),
-      ...(data.mode ? [el('dt', { text: 'Mode' }), el('dd', { text: data.mode === 'live' ? 'Live: real payments' : 'Test: no real money moves' })] : []),
+      ...(data.mode ? [el('dt', { text: 'Mode' }), el('dd', { text: data.mode === 'live' ? 'Live: real payments' : 'Test: no real money moves. Customer invoices go out without a pay link; only invoices to your own address get a test one.' })] : []),
       ...(data.testedAt ? [el('dt', { text: 'Last test' }), el('dd', { text: when(data.testedAt) })] : []),
       ...(data.enabledAt ? [el('dt', { text: 'Switched on' }), el('dd', { text: when(data.enabledAt) })] : []),
       ...(data.testPaidAt ? [el('dt', { text: '$1 check' }), el('dd', { text: `Received ${when(data.testPaidAt)}` })] : []),
@@ -122,7 +122,7 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
     el('p', { class: 'pay-muted', text: 'Best: a restricted key with Payment Links, Prices, Products and Webhook Endpoints set to Write. Find it in Stripe under Developers, then API keys. It is stored encrypted and never shown again.' }),
     el('div', { class: 'pay-actions' }, save, test));
   test.addEventListener('click', () => call({ action: 'test' }, 'Testing the key with Stripe…'));
-  on.addEventListener('click', () => call({ action: 'enable' }, 'Registering payment notices with Stripe…', 'Payments are on. New invoices carry a pay link, and LAILIVE hears each payment.'));
+  on.addEventListener('click', () => call({ action: 'enable' }, 'Registering payment notices with Stripe…', root.dataset.mode === 'test' ? 'Test payments are on. Make the $1 test payment below. Customer invoices carry no pay link until you replace this with a live key.' : 'Payments are on. New invoices carry a pay link, and LAILIVE hears each payment.'));
   off.addEventListener('click', () => call({ action: 'disable' }, 'Switching payments off…', 'Payments are off for new invoices. Invoices already sent can still be paid, and those payments are still recorded.'));
   check.addEventListener('click', () => call({ action: 'test_link' }, 'Making a $1 test payment link…'));
   remove.addEventListener('click', () => { if (confirmRemove()) call({ action: 'remove' }, 'Removing the key…', 'The key is removed. Its ending stays in the log.'); });

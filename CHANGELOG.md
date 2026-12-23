@@ -16,6 +16,10 @@ email and AI usage log lines.
   marked as running on its built-in details, with its Payments panel; Save as its record
   keeps those details as its record (nothing is written until then) and opens FlipSpeak
   for it. A client's deployment with no record never shows Legacy AI's details.
+- With a Stripe test key switched on, customer invoices no longer carry a test-mode pay
+  link that no real card can pay. In test mode only an invoice addressed to the owner's own
+  addresses gets a link (for an end-to-end check); a customer's goes out without one, as with
+  payments off. The Payments panel says so in test mode.
 - The Stripe key box in Payments asks browsers and password managers not to fill a saved
   sign-in password into it. Chrome had been offering the owner password there.
 

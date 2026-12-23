@@ -15,7 +15,7 @@ const env = {
   FRONTDESK_OWNER_PIN_HASH: `${salt}:${scryptSync('123456', salt, 32).toString('hex')}`,
   FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space',
   INVOICE_SECRET: 'invoice-secret', // steward:allow
-  STRIPE_SECRET_KEY: 'rk_test_fixture123', // steward:allow (fixture, not a real key)
+  STRIPE_SECRET_KEY: 'rk_live_fixture123', // steward:allow (fixture, not a real key)
   STRIPE_WEBHOOK_SECRET: WEBHOOK,
 };
 const req = (payload, url = 'https://legacyai.space/api/frontdesk/owner', secret = true) => new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(secret ? { 'x-frontdesk-secret': 'test-webhook' } : {}) }, body: JSON.stringify(payload) });
@@ -36,7 +36,7 @@ function fakeStripe({ fail = false } = {}) {
 
 const sign = (body, secret = WEBHOOK, t = Math.floor(Date.now() / 1000)) => `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
 const stripeEvent = (document, overrides = {}, session = {}) => JSON.stringify({
-  id: overrides.id || 'evt_1', type: 'checkout.session.completed', livemode: false, ...overrides,
+  id: overrides.id || 'evt_1', type: 'checkout.session.completed', livemode: true, ...overrides,
   data: { object: { id: 'cs_test_1', object: 'checkout.session', payment_status: 'paid', payment_link: 'plink_TEST123', amount_total: 34000, currency: 'usd', metadata: { lailive_document: document }, customer_details: { email: 'customer@example.test', name: 'Pat Customer' }, ...session } },
 });
 const webhookRequest = (body, signature = sign(body)) => new Request('https://legacyai.space/api/stripe/webhook', { method: 'POST', headers: { 'stripe-signature': signature, 'content-type': 'application/json' }, body });
@@ -101,7 +101,7 @@ test('approving an invoice creates one single-use pay link for its balance and p
     assert.equal(priceCall.body.get('currency'), 'usd');
     assert.equal(priceCall.body.get('product_data[name]'), 'Cabinet invoice');
     assert.equal(call.url, 'https://api.stripe.com/v1/payment_links');
-    assert.equal(call.headers.Authorization, 'Bearer rk_test_fixture123');
+    assert.equal(call.headers.Authorization, 'Bearer rk_live_fixture123');
     assert.match(call.headers['Idempotency-Key'], /^lailive-link-[a-f0-9-]{36}-[a-f0-9]{16}$/);
     assert.equal(call.body.get('line_items[0][price]'), 'price_TEST1');
     assert.equal(call.body.get('payment_method_types[0]'), 'card');
@@ -143,7 +143,7 @@ test('a Stripe failure sends nothing and returns the invoice to an editable draf
     assert.ok(sent.every(mail => mail.to !== 'customer@example.test'), 'no customer email');
     assert.equal((await pg.query('SELECT status FROM legacy_owner_documents')).rows[0].status, 'draft');
     assert.equal((await pg.query('SELECT count(*)::int AS n FROM legacy_invoices')).rows[0].n, 0, 'the unsent registration is dropped');
-    assert.doesNotMatch(JSON.stringify(sent), /rk_test_fixture123/, 'the key never appears in mail');
+    assert.doesNotMatch(JSON.stringify(sent), /rk_live_fixture123/, 'the key never appears in mail');
   } finally { await pg.close(); }
 });
 
@@ -164,7 +164,7 @@ test('a signed paid event marks the invoice paid once, stops reminders, and than
     assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_y' }, { amount_total: 100 })))).json()).ignored, 'amount mismatch');
     assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_o' }, { amount_total: 99999 })))).json()).ignored, 'amount mismatch', 'an overpayment is not this invoice either');
     assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_n' }, { payment_link: null })))).json()).ignored, 'different payment link', 'a session must come from the invoice\'s own link');
-    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_z', livemode: true })))).json()).ignored, 'mode mismatch');
+    assert.equal((await (await webhook(webhookRequest(stripeEvent(document, { id: 'evt_z', livemode: false })))).json()).ignored, 'mode mismatch');
     assert.equal((await pg.query('SELECT status FROM legacy_invoices')).rows[0].status, 'open');
     // The real payment.
     const paid = await webhook(webhookRequest(body));
