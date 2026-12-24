@@ -145,7 +145,7 @@ test('the owner sees how many photos each job has, and a job with none reads nor
   const owner = createOwnerJobsHandler({ getDb: () => db, requireOwner: async () => ({ subject: 'owner' }) });
   const jobs = Object.fromEntries((await (await owner(new Request('https://legacyai.space/api/owner/jobs'))).json()).jobs.map(job => [job.jobId, job.photos]));
   assert.deepEqual(jobs, { 'JOB-P5': { required: true, before: 2, after: 0 }, 'JOB-P6': { required: true, before: 0, after: 0 }, 'JOB-P7': { required: false, before: 0, after: 0 } });
-  const js = readFileSync(new URL('../src/owner/app.js', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../src/owner/views.js', import.meta.url), 'utf8');
   assert.match(js, /Photos kept with the job: \$\{kept\.before\} before, \$\{kept\.after\} after\./);
   // A deployment that has jobs but has never stored a photo lists them all the same.
   const bare = new PGlite(); t.after(() => bare.close());
