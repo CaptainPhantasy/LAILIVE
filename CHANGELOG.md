@@ -30,9 +30,14 @@ emails are unchanged.
   says who it was for. The workspace says practice mode is on.
 - A client's owner cannot open the platform console (`/admin`) unless
   `PLATFORM_ADMIN_SUBJECTS` says so.
-- A client's build publishes only the workspace, company details, booking and the website chat,
-  and stops with a plain list when a setting it cannot run without is missing. Legacy AI's
-  public demonstrations answer 404 there.
+- Easy Street on a client's copy is its own application and never part of that client's
+  website. Its address opens the sign-in. It publishes the workspace, company details and the
+  pages a customer reaches from a link Easy Street sent, and nothing else. The website chat,
+  blog, public demonstrations and FlipSpeak answer 404 there. A blog post written from a voice
+  memo is for the owner to copy onto their own site.
+- A client's build stops, and publishes nothing, if it would hold any other page, a link to one,
+  or Legacy AI's name, and when a setting it cannot run without is missing. `TENANT_SLUG` is the
+  one setting that decides it. Legacy AI's own deployment publishes what it did before.
 - One merge builds every company's copy, so the test suite runs once, on Legacy AI's own
   production build. A client's production build only builds.
 

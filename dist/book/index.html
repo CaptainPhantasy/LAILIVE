@@ -52,9 +52,10 @@
           <label>Email<input id="email" name="email" type="email" autocomplete="email" maxlength="254" required></label>
           <label><span class="l">Phone <i>(optional)</i></span><input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
           <div class="consent" id="consent" hidden>
-            <input id="text-ok" name="text-ok" type="checkbox" aria-describedby="consent-links">
+            <input id="text-ok" name="text-ok" type="checkbox" aria-describedby="consent-note consent-links">
             <label for="text-ok" id="consent-words"></label>
             <p id="consent-links"><a id="terms-link" href="/texting-terms/" target="_blank" rel="noopener">Texting terms</a> <a id="privacy-link" href="/texting-terms/#privacy" target="_blank" rel="noopener">Privacy</a></p>
+            <p id="consent-note" hidden>Texts have not started yet. Until they do, we will email or call you.</p>
           </div>
           <label><span class="l">What do you need? <i>(optional)</i></span><textarea id="need" name="need" rows="3" maxlength="500"></textarea></label>
           <p class="error" id="error" role="alert" hidden></p>

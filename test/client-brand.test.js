@@ -13,7 +13,10 @@ import { loadBrand, ownWords, replyDomain, sayFor } from '../lib/brand.js';
 import { contrast, palette } from '../lib/stationery/colors.js';
 import { customerDocumentEmail, renderOwnerDocument } from '../lib/stationery/owner-documents.js';
 import { reminderText } from '../lib/invoices.js';
-import { missingClientSettings } from '../lib/client-build.js';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { clientBuildProblems, missingClientSettings, publishClient } from '../lib/client-build.js';
 import { ownSiteOnly } from '../lib/own-site-only.js';
 import { ownerModeSwml } from '../lib/darla-owner-agent.js';
 
@@ -169,4 +172,31 @@ test('the company page returns every field it saves, with the logo beside them',
   const data = await (await handler(new Request('https://hilltop.example/api/company/details'))).json();
   assert.deepEqual([data.details.company.tertiaryColor, data.details.company.address, data.details.owner.role, data.logo, data.ownStationery], ['#0369a1', '12 Oak Street\nNashville, IN', 'Owner', null, false]);
   await t.pg.close();
+});
+
+test('a client\'s build is Easy Street alone: no page, link or name of Legacy AI\'s website, or it fails', () => {
+  const target = mkdtempSync(path.join(tmpdir(), 'client-build-'));
+  try {
+    publishClient('dist', target);
+    for (const [page, at] of [['owner', 'src/owner/app.js'], ['company', 'src/company/app.js']]) cpSync(at, path.join(target, page, 'app.js'));
+    assert.deepEqual(clientBuildProblems(target), []);
+    assert.deepEqual(readdirSync(target).sort(), ['book', 'company', 'favicon.svg', 'fonts', 'index.html', 'job-photos.js', 'owner', 'payments-panel.css', 'robots.txt']);
+    assert.match(readFileSync(path.join(target, 'index.html'), 'utf8'), /url=\/owner\//);
+    assert.doesNotMatch(readFileSync(path.join(target, 'book/index.html'), 'utf8'), /closer|lead-source/);
+    for (const page of ['solutions', 'areas', 'reviews', 'receptionist', 'deal', 'voice-report', 'contact-health', 'booking', 'intake', 'missed-call', 'privacy', 'admin', 'board', 'closer']) assert.ok(!existsSync(path.join(target, page)), page);
+    // Each way it could go wrong is caught.
+    cpSync('dist/deal', path.join(target, 'deal'), { recursive: true });
+    assert.match(clientBuildProblems(target).join('\n'), /deal\/index\.html is not part of Easy Street/);
+    rmSync(path.join(target, 'deal'), { recursive: true });
+    writeFileSync(path.join(target, 'owner/extra.html'), '<p>Made by Legacy AI</p><script src="/site.js"></script>');
+    assert.equal(clientBuildProblems(target).length, 2);
+  } finally { rmSync(target, { recursive: true, force: true }); }
+});
+
+test('every scheduled or public address on a client\'s copy is Easy Street\'s own; the website\'s are closed', () => {
+  const closed = ['board', 'blog', 'closer', 'concierge', 'concierge/catalog', 'inquiries', 'visitor', 'receptionist', 'receptionist-session', 'voice-report', 'voice-report-pdf', 'frontdesk/missed-call', 'flipspeak/access'];
+  for (const route of closed) assert.match(readFileSync(`api/${route}.js`, 'utf8'), /fetch: ownSiteOnly\(/, route);
+  // The scheduled jobs all belong to the workspace, and each needs this copy's own secret.
+  const { crons } = JSON.parse(readFileSync('vercel.json', 'utf8'));
+  for (const { path: at } of crons) assert.match(at, /^\/api\/(owner|frontdesk)\//);
 });
