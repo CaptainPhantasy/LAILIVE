@@ -88,4 +88,4 @@ The owner is emailed each new inquiry, booking and chat message (`lib/site-mail.
 
 ## Links that moved
 
-Links that were sent to customers, the owner's bookmarks, and the addresses that the phone line, the card company and the mail service call used to be answered here. `lib/moved-links.js` passes them on, with the same path and query. A customer's link still opens at this website's address; only the owner's own bookmarks go to the new one. See `docs/OLD-LINKS.md`.
+Links that were sent to customers, the owner's bookmarks, and the addresses that the phone line, the card company and the mail service call used to be answered here. `lib/moved-links.js` passes them on, with the same path and query. No customer is ever passed through to the office: the decision, and the code change it still needs before a merge, are in `docs/OLD-LINKS.md`.

@@ -63,6 +63,7 @@ unchanged until the caller's own setting is moved, so nothing is dropped in betw
 ## The live switch is safe only when
 
 - the office runs on its own hosting with its own copy of its records, and answers every address in the second list;
-- `OFFICE_URL` and `CONSOLE_URL` are set on the website's hosting, and one real link of each kind was opened;
+- `lib/moved-links.js` shows customers the website's own plain page and passes none of them on (`docs/OLD-LINKS.md`);
+- `OFFICE_URL` and `CONSOLE_URL` are set on the website's hosting, and one of his own links of each kind was opened;
 - points 2 and 3 are agreed and points 1, 6 and 7 are checked;
 - the way back in `docs/WAY-BACK.md` was read, and the last live deployment is still there to return to.

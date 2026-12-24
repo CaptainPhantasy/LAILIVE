@@ -1,23 +1,38 @@
 # Links that are already out there
 
-Every address that was ever sent or saved keeps working. `lib/moved-links.js` does it; `vercel.json` sends the
-old addresses to it.
+**The rule.** A customer never sees Easy Street and never reaches it, not even behind the website. Douglas Talley,
+December 24 2026: "their clients are never going to lay eyes or interact with Easy Street directly."
+
+## How many are out there
+
+Read from the live records on December 24 2026 at 4:22 PM, counts only:
+
+| Link a customer could hold | Works for | Ever sent to a customer | Still open, sent to his own or test addresses |
+|---|---|---|---|
+| Sign-off page of a quote, invoice, letter or report | 30 days | 0 | 14, the last until January 22 2027 |
+| PDF of the same | 7 days | 0 | 3, the last until December 30 2026 |
+| PDF of a photo quote | 60 days | 0 | 0 |
+| Review request | 30 days | 0 | 0 |
+
+All 17 documents, 4 review requests and 1 photo quote that were ever emailed went to his own addresses or test addresses.
+Pay links open at the card company, not here, and no invoice is open. A link that he copied and sent by hand would not
+show in these records.
+
+## What happens to each address
 
 | Who holds it | Address | What happens |
 |---|---|---|
-| Douglas's bookmarks | `/owner`, `/owner/...` | his browser goes to the same page at `OFFICE_URL` |
-| Douglas's console | `/admin`, `/admin/...` | his browser goes to `CONSOLE_URL` |
-| Customers | `/api/frontdesk/...` (quotes, documents, sign-off, invoices, pay, reviews, photos, booking changes) | the page opens at the same legacyai.space address. The website fetches it. The customer is never sent to, or shown, the office's address |
-| Phone line, card company, mail service, voice agent | `/api/receptionist-agent`, `/api/frontdesk/...`, `/api/stripe/webhook`, `/api/assistant/notify` | the call is carried over whole, and the answer comes back whole |
-| Anyone | `/book/`, `/texting-terms/`, `/blog/...` and every website page | answered here, as before |
+| A customer | `/api/frontdesk/document`, `signoff`, `review`, `quote-photo` | the website shows its own plain page: "This link has ended. Reply to the email it came in, or call 812-412-3454, and we'll send it to you again." It asks nobody and passes nothing on. A form sent from an old page gets the same answer |
+| Douglas | `/owner`, `/admin`, and the approval links in emails to himself (`content`, `blog-post`, `jobs` and the like) | his browser goes to the new address |
+| Douglas | the four customer addresses above, in his own draft emails | the plain page too, since the address does not say who holds it. He opens the draft in his workspace instead. These links last 7 days at most, 14 for a photo quote |
+| Phone line, card company, mail service | their own addresses | each company's own setting is changed to the new address at the switch. Until the last one is changed, the website carries those calls over whole. No customer page is among them |
+| Anyone | every website page | answered here, as before |
 
-The path and everything after the `?` are kept exactly, because a customer's link carries its own proof there.
+Keeping PDFs on the website was considered and is not needed: no customer has a link to one.
 
-- **Before the addresses are set**, a person sees "This page has moved" with the phone number, and a calling service
-  gets an error, so it tries again. Nothing is answered with a false yes.
-- **He signs in once more.** A sign-in belongs to one address, so the first visit at the new one asks for it again.
-- **The office must** use legacyai.space in links and checks for documents that were sent before the switch, and
-  accept a form sent from a legacyai.space page.
-- **New customer links** should not use these addresses at all. This is for the ones already sent.
+New quotes and invoices go out as the company's own email with the PDF attached, with no link to any of these addresses.
 
-`test/moved-links.test.js` tries one of every kind.
+## Before this branch is merged
+
+**The code does not do this yet.** `lib/moved-links.js` still fetches customer pages from the office and shows them here.
+That part must be replaced with the plain page, and `test/moved-links.test.js` with it. Do not merge before that.
