@@ -10,7 +10,7 @@ here; pull requests fail without both. Versions follow `MAJOR.MINOR.PATCH`. To s
   website. No customer was ever sent such a link.
 - The build stops if a customer, or any address not listed, is passed on again, however it is done.
 - Meet Darla keeps the phone number and nothing else. The hidden panel for calling from the browser, and
-  everything only it used, is gone. It never showed on the live page, so the page looks the same.
+  everything only it used, is gone. On the live page a script hides it, so the page looks the same.
 - The website chat's own notes no longer say a visitor can talk to Darla through the browser.
 
 ## 2.0.0 - not released
