@@ -34,7 +34,9 @@ emails are unchanged.
   website. Its address opens the sign-in. It publishes the workspace, company details and the
   pages a customer reaches from a link Easy Street sent, and nothing else. The website chat,
   blog, public demonstrations and FlipSpeak answer 404 there. A blog post written from a voice
-  memo is for the owner to copy onto their own site.
+  memo is for the owner to copy onto their own site. Book Online takes no payment, so it is
+  closed on a client's copy until `CUSTOMER_BOOKING=on`. The texting terms page is open.
+- Book Online says when texts have not started yet.
 - A client's build stops, and publishes nothing, if it would hold any other page, a link to one,
   or Legacy AI's name, and when a setting it cannot run without is missing. `TENANT_SLUG` is the
   one setting that decides it. Legacy AI's own deployment publishes what it did before.

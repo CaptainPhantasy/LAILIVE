@@ -16,6 +16,8 @@ import { reminderText } from '../lib/invoices.js';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { whereBookingIsOpen } from '../lib/own-site-only.js';
+import { renderTextingTerms } from '../lib/texting-terms.js';
 import { clientBuildProblems, missingClientSettings, publishClient } from '../lib/client-build.js';
 import { ownSiteOnly } from '../lib/own-site-only.js';
 import { ownerModeSwml } from '../lib/darla-owner-agent.js';
@@ -177,12 +179,16 @@ test('the company page returns every field it saves, with the logo beside them',
 test('a client\'s build is Easy Street alone: no page, link or name of Legacy AI\'s website, or it fails', () => {
   const target = mkdtempSync(path.join(tmpdir(), 'client-build-'));
   try {
-    publishClient('dist', target);
+    publishClient('dist', target, { TENANT_SLUG: 'fixture', CUSTOMER_BOOKING: 'on' });
     for (const [page, at] of [['owner', 'src/owner/app.js'], ['company', 'src/company/app.js']]) cpSync(at, path.join(target, page, 'app.js'));
     assert.deepEqual(clientBuildProblems(target), []);
     assert.deepEqual(readdirSync(target).sort(), ['book', 'company', 'favicon.svg', 'fonts', 'index.html', 'job-photos.js', 'owner', 'payments-panel.css', 'robots.txt']);
     assert.match(readFileSync(path.join(target, 'index.html'), 'utf8'), /url=\/owner\//);
     assert.doesNotMatch(readFileSync(path.join(target, 'book/index.html'), 'utf8'), /closer|lead-source/);
+    // Book Online takes no payment, so it is closed until the client turns it on; the texting terms keep their styles.
+    publishClient('dist', path.join(target, 'closed'), { TENANT_SLUG: 'fixture' });
+    assert.deepEqual(readdirSync(path.join(target, 'closed/book')).sort(), readdirSync('dist/book').filter(file => !['index.html', 'book.js'].includes(file)).sort());
+    rmSync(path.join(target, 'closed'), { recursive: true });
     for (const page of ['solutions', 'areas', 'reviews', 'receptionist', 'deal', 'voice-report', 'contact-health', 'booking', 'intake', 'missed-call', 'privacy', 'admin', 'board', 'closer']) assert.ok(!existsSync(path.join(target, page)), page);
     // Each way it could go wrong is caught.
     cpSync('dist/deal', path.join(target, 'deal'), { recursive: true });
@@ -198,5 +204,13 @@ test('every scheduled or public address on a client\'s copy is Easy Street\'s ow
   for (const route of closed) assert.match(readFileSync(`api/${route}.js`, 'utf8'), /fetch: ownSiteOnly\(/, route);
   // The scheduled jobs all belong to the workspace, and each needs this copy's own secret.
   const { crons } = JSON.parse(readFileSync('vercel.json', 'utf8'));
+  assert.match(readFileSync('api/book.js', 'utf8'), /whereBookingIsOpen\(/);
   for (const { path: at } of crons) assert.match(at, /^\/api\/(owner|frontdesk)\//);
+});
+
+test('Book Online and the texting terms agree about whether a client takes bookings here', async () => {
+  const open = whereBookingIsOpen(async () => new Response('book'), { TENANT_SLUG: 'fixture', CUSTOMER_BOOKING: 'on' }), own = whereBookingIsOpen(async () => new Response('book'), {}), closed = whereBookingIsOpen(async () => new Response('book'), { TENANT_SLUG: 'fixture' });
+  assert.deepEqual([(await open()).status, (await own()).status, (await closed()).status], [200, 200, 404]);
+  assert.match(renderTextingTerms({ name: 'Fixture Plumbing' }), /Book Online page/);
+  assert.doesNotMatch(renderTextingTerms({ name: 'Fixture Plumbing', booking: false }), /href="\/book\/"|Back to booking/);
 });
