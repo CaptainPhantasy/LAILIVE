@@ -9,6 +9,10 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.4.1 - 2026-12-24
+- The owner workspace is back to the one-page version from 1.3.10. The screens of 1.4.0 are
+  taken out. A menu order saved under 1.4.0 stays stored and does nothing.
+
 ## 1.3.10 - 2026-12-24
 - Darla's check of her own mailbox runs twice an hour (:11 and :41) instead of every ten
   minutes. New mail still reaches her at once through the mail provider's notice; this check

@@ -44,3 +44,15 @@ test('notification choices require the owner session and boolean values', async 
     assert.equal((await handler(request('POST', { digest: true, extra: false }))).status, 400, 'unknown keys fail closed instead of being ignored');
   } finally { await pg.close(); }
 });
+
+test('the one-page workspace works on a database where the screens saved a menu', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  try {
+    const handler = createOwnerPreferencesHandler({ getDb: () => db, requireOwner: createOwnerAuth() });
+    await handler(request());
+    await pg.query("INSERT INTO legacy_owner_settings(name, value) VALUES ('workspace_menu', '{\"order\":[\"invoices\"],\"bar\":[\"today\"],\"hidden\":[\"research\"]}')");
+    assert.deepEqual((await (await handler(request())).json()).choices, { digest: true, chase: true });
+    assert.deepEqual((await (await handler(request('POST', { chase: false }))).json()).choices, { digest: true, chase: false });
+    assert.equal((await pg.query("SELECT count(*)::int AS n FROM legacy_owner_settings WHERE name = 'workspace_menu'")).rows[0].n, 1);
+  } finally { await pg.close(); }
+});
