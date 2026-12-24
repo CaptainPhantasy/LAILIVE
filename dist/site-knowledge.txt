@@ -841,15 +841,6 @@ Handled.
 Darla is our AI receptionist. She brings a clear, professional welcome to the other end of the line — the same kind of first impression your customers deserve.
 Ask about Legacy AI, explore what we build, or tell her what your business needs. Start with a conversation.
 
-## Prefer to speak through your browser?
-
-Use your microphone to talk with Darla here. You can end the conversation at any time with Hang up.
-
-I agree to let the Legacy AI receptionist process my microphone audio to answer me.
-Speak with Darla in your browser Hang up
-
-Ready to speak with Darla.
-
 # PAGE: Booking calendar preview (https://legacyai.space/booking/)
 
 A full calendar. A quieter phone.

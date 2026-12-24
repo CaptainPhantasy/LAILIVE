@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGeneration } from '../lib/concierge/generation.js';
 import { createBoardHandler } from '../lib/board-handler.js';
-import { receptionistInput } from '../lib/receptionist.js';
 import { gatewayProviderOptions } from '../lib/gateway.js';
 
 // Network-free. The pinned Gateway SDK sends through globalThis.fetch unless a
@@ -17,20 +16,6 @@ function captureModelRequests() {
     return Response.json({ error: { message: 'Test transport stopped', type: 'authentication_error' } }, { status: 401 });
   };
   return { requests, restore: () => { globalThis.fetch = original; } };
-}
-
-// api/receptionist.js builds its Gateway from process.env, so the fixture key is installed for the duration of the test.
-function withGatewayKey(t) {
-  const names = ['AI_GATEWAY_API_KEY', 'VERCEL', 'VERCEL_OIDC_TOKEN'];
-  const original = Object.fromEntries(names.map(name => [name, process.env[name]]));
-  t.after(() => {
-    for (const name of names) {
-      if (original[name] === undefined) delete process.env[name];
-      else process.env[name] = original[name];
-    }
-  });
-  process.env.AI_GATEWAY_API_KEY = 'fixture-gateway-key';
-  delete process.env.VERCEL;
 }
 
 const gatewayOptionsOf = request => request.body?.providerOptions?.gateway;
@@ -58,21 +43,6 @@ test('both concierge generation call sites request automatic caching', async t =
     assert.equal(requests.length, before + 1, `${site} must send exactly one model request`);
     assert.deepEqual(gatewayOptionsOf(requests.at(-1)), { caching: 'auto' }, `${site} must request automatic caching`);
   }
-});
-
-test('the receptionist call site requests automatic caching', async t => {
-  withGatewayKey(t);
-  const { requests, restore } = captureModelRequests();
-  t.after(restore);
-  const { generate } = await import('../api/receptionist.js');
-  const input = receptionistInput.parse({
-    profile: { business: 'Acme Plumbing', hours: 'Mon-Fri 8-5', services: [{ name: 'Drain cleaning', price: 'from $149' }], languages: ['en', 'es'] },
-    slots: [{ id: '20261005T0900', label: 'Monday, October 5, 9:00 AM–10:00 AM' }],
-    messages: [{ role: 'caller', content: 'Can I book a drain cleaning?' }],
-  });
-  await assert.rejects(generate(input), stoppedTransport);
-  assert.equal(requests.length, 1);
-  assert.deepEqual(gatewayOptionsOf(requests[0]), { caching: 'auto' });
 });
 
 test('the Board sends DeepSeek and automatic caching together', async () => {

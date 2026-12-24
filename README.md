@@ -51,19 +51,13 @@ The downloadable field guide is `dist/catalog.pdf` (23 pages, 5.7 MB). Its porta
 
 `/contact-health/` checks visitor-supplied CSV data entirely in the browser. It flags missing details, exact duplicate rows and shared-contact conflicts. The report opens after a real inquiry is saved; the inquiry contains the visitor’s contact details and request, never the uploaded contact list.
 
-`/receptionist/` has a staged SignalWire integration on the local preview branch. Typed turns use server-side AI Chat; browser voice uses a new private SWML resource with speech collection and OpenAI Alloy playback after server checks. The old receptionist ElevenLabs and browser speech recognition paths are removed. A hold requires an offered time, explicit acceptance, and caller-provided name and callback. No appointment or notification is created. Existing inquiry consent and persistent turn allowances remain. Voice adds signed, authenticated, expiring call state and replay limits. Provider routes are disabled unless enabled on the exact approved HTTPS Preview origin; production is rejected.
-
-Existing credentials will be linked projectwide through secure entry; application activation remains Preview-only. Resource creation, Preview publication and microphone access have been authorized. Publication still requires the corrected independent review, and a single brief live call requires verified minimal cost; the proposed $5 test allowance was withdrawn. The initial Verto variable mapping into SWML and the v4 browser event envelope require the real integration test; neither is verified. SDK dependencies are pinned to `@signalwire/js` `4.0.0-rc.4` and `rxjs` `7.8.2`. No live guest token or provider audio has been requested.
-
-All spoken and typed replies and follow-up records are constructed from application templates, supplied business facts and checked appointment state. Free-form model prose is discarded. A model may classify a topic or propose a slot; it cannot create a booking claim. An unconditional acceptance, whole-name evidence and one spoken callback number are required for a hold. A checked hold persists through goodbye and explicit cancellation clears it.
-
-For the integrated no-cost browser simulation, run `npm run build` then `node scripts/receptionist-dry-run.mjs` and open `http://127.0.0.1:4189/receptionist/`. It runs the actual page, transport adapter, JSON-RPC serialization, signed callbacks, replay claims and checked speech definitions, replacing only SignalWire/model/media boundaries and inquiry storage. Choose browser voice and submit synthetic speech in the simulation panel. A local tone verifies audio delivery; no microphone, provider synthesis, real token or external request is used. The simulated initial callback mapping and event envelope are assumptions, not provider verification. The simpler typed fixture remains at `node scripts/receptionist-offline-preview.mjs` on port 4188.
+`/receptionist/` introduces Darla and gives the number to call, 812-412-3454. Nothing on the page makes a call or uses a microphone.
 
 `/booking/` turns weekly hours, buffers, notice and an optional `.ics` export into the open times a customer would be offered, entirely in the browser. Test bookings drop out of the offered times and can be downloaded as `.ics`. Repeating events block only their first date, and the page says so.
 
 `/missed-call/` drafts missed-call text-backs (during hours, after hours, a follow-up nudge and optional Spanish versions). It shows live GSM-7/UCS-2 segment counts and checks for business identification, opt-out wording, public link shorteners, capital-letter shouting and curly quotes that cost extra segments. Nothing is sent.
 
-Both local tools offer an optional inquiry but work without one. `/booking/core.js`, `/missed-call/core.js` and `/receptionist/core.js` are pure modules checked by the suite.
+Both local tools offer an optional inquiry but work without one. `/booking/core.js` and `/missed-call/core.js` are pure modules checked by the suite.
 
 The “Compare & plan” panel compares up to three actual catalog services and helps visitors send a project inquiry. A brief download appears only after the server confirms the saved inquiry. Board questions also require a real saved inquiry before generation. Contact details carry across tools in the same tab; each new request records its own reply and optional marketing choices. The brief also explains actual service selections, opened service links and separately labeled AI recommendations. Visitors can remove suggested interests before sending. These signals stay in the tab until included in the reviewed inquiry. There are no canned AI responses or pretend receipts.
 
@@ -88,4 +82,4 @@ The owner is emailed each new inquiry, booking and chat message (`lib/site-mail.
 
 ## Links that moved
 
-Links that were sent to customers, the owner's bookmarks, and the addresses that the phone line, the card company and the mail service call used to be answered here. `lib/moved-links.js` passes them on, with the same path and query. No customer is ever passed through to the office: the decision, and the code change it still needs before a merge, are in `docs/OLD-LINKS.md`.
+Links that were sent to customers, the owner's bookmarks, and the addresses that the phone line, the card company and the mail service call used to be answered here. `lib/moved-links.js` passes them on, with the same path and query. No customer is ever passed through to the office: see `docs/OLD-LINKS.md`.

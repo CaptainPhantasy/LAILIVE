@@ -71,7 +71,8 @@ test('every page opens and every form sends on the practice copy, and nothing re
   const pdf = await post('/api/voice-report-pdf', { title: 'Practice report', customer: '', location: '', jobDate: '', preparedBy: '', sections: [{ kind: 'summary', content: note }] });
   assert.equal(pdf.status, 200); assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
 
-  await ok(await post('/api/receptionist-session', { consent: true }), 503);
+  await ok(await get('/api/receptionist-session'), 404);
+  assert.match(await ok(await get('/api/frontdesk/document?token=x'), 410), /This link has ended/);
   assert.equal((await ok(await get('/api/version'))).platform, 'Legacy AI website');
   assert.match(await ok(await get('/owner'), 503), /This page has moved/);
   await ok(await get('/not-a-page'), 404);

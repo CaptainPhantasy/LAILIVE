@@ -1,5 +1,7 @@
 # Links that are already out there
 
+Written 4:22 PM on December 24 2026; in the code since 2.0.1.
+
 **The rule.** A customer never sees Easy Street and never reaches it, not even behind the website. Douglas Talley,
 December 24 2026: "their clients are never going to lay eyes or interact with Easy Street directly."
 
@@ -24,15 +26,23 @@ show in these records.
 |---|---|---|
 | A customer | `/api/frontdesk/document`, `signoff`, `review`, `quote-photo` | the website shows its own plain page: "This link has ended. Reply to the email it came in, or call 812-412-3454, and we'll send it to you again." It asks nobody and passes nothing on. A form sent from an old page gets the same answer |
 | Douglas | `/owner`, `/admin`, and the approval links in emails to himself (`content`, `blog-post`, `jobs` and the like) | his browser goes to the new address |
-| Douglas | the four customer addresses above, in his own draft emails | the plain page too, since the address does not say who holds it. He opens the draft in his workspace instead. These links last 7 days at most, 14 for a photo quote |
-| Phone line, card company, mail service | their own addresses | each company's own setting is changed to the new address at the switch. Until the last one is changed, the website carries those calls over whole. No customer page is among them |
+| Douglas | the four customer addresses above, in his own draft emails | the plain page too, since the address does not say who holds it. He opens the draft in his workspace instead. A form sent from an old page of his says that nothing was saved. These links last 7 days at most, 14 for a photo quote |
+| Phone line, card company, mail service | their own addresses | each company's own setting is changed to the new address at the switch. Until the last one is changed, the website carries those calls over whole. They are listed one by one, and no customer page is among them |
 | Anyone | every website page | answered here, as before |
 
 Keeping PDFs on the website was considered and is not needed: no customer has a link to one.
 
 New quotes and invoices go out as the company's own email with the PDF attached, with no link to any of these addresses.
 
-## Before this branch is merged
+## How it is kept that way
 
-**The code does not do this yet.** `lib/moved-links.js` still fetches customer pages from the office and shows them here.
-That part must be replaced with the plain page, and `test/moved-links.test.js` with it. Do not merge before that.
+`lib/moved-links.js` names the addresses that may go anywhere else: his own links, and the calls of the services.
+Everything not named gets the plain page. `scripts/website-only.mjs` runs first in the tests and in every build. It
+tries each customer address as a visit and as a sent form, and stops the build if any of them is passed on. It also
+stops if any other file uses the office's address, names a website that is not on its list, or sends a form away.
+
+What it cannot see: a setting on the hosting itself, or an address put together from pieces in the code on purpose.
+
+One thing to watch at the switch. The old system also let a service create a review request or a photo quote by posting
+to `review` and `quote-photo`. No such caller was found in the code. If one is set up at the phone company, it gets a
+plain refusal here, and it must be given the new address directly.

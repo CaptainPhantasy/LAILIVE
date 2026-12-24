@@ -17,7 +17,6 @@ pages. "Office" means the separate system that Easy Street became. Nothing here 
 | Texting agreement on Book Online | `/api/book`, `/texting-terms/` | `legacy_text_consent`; the website sends no texts |
 | The Board | `/api/board` | AI Gateway; `legacy_board_sessions` |
 | Voice report and its PDF | `/api/voice-report`, `/api/voice-report-pdf` | made and handed over; not kept |
-| Receptionist page demo | `/api/receptionist*` | answers "not enabled" on the live site before and after |
 | Missed-call demo line | `/api/frontdesk/missed-call` | `legacy_missed_call_demo`; switched off today, as before |
 | Blog | `/blog/`, `/blog/<name>`, its sitemap and feed | `legacy_blog_posts`, read only; none published on December 24 |
 | Version | `/api/version` | `package.json` |
@@ -27,8 +26,8 @@ New: the website emails the owner every inquiry itself. Until 1.5.0 he was told 
 
 ## Answered by the office after the split
 
-Each of these calls an address on legacyai.space today. `lib/moved-links.js` carries the call to the office
-unchanged until the caller's own setting is moved, so nothing is dropped in between.
+Each of these calls an address on legacyai.space today. `lib/moved-links.js` carries these calls, and no others, to the office
+unchanged until each caller's own setting is moved, so nothing is dropped in between.
 
 | Who calls | Address today | What must be true before the switch |
 |---|---|---|
@@ -63,7 +62,6 @@ unchanged until the caller's own setting is moved, so nothing is dropped in betw
 ## The live switch is safe only when
 
 - the office runs on its own hosting with its own copy of its records, and answers every address in the second list;
-- `lib/moved-links.js` shows customers the website's own plain page and passes none of them on (`docs/OLD-LINKS.md`);
 - `OFFICE_URL` and `CONSOLE_URL` are set on the website's hosting, and one of his own links of each kind was opened;
 - points 2 and 3 are agreed and points 1, 6 and 7 are checked;
 - the way back in `docs/WAY-BACK.md` was read, and the last live deployment is still there to return to.

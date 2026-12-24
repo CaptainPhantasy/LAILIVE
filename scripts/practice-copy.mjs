@@ -32,8 +32,6 @@ export async function start({ port = 4391, log = console.log } = {}) {
   };
 
   const config = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8')), routes = apiRoutes(root), dist = path.join(root, 'dist');
-  const { build } = await import('esbuild');
-  const voice = Buffer.from((await build({ entryPoints: [path.join(dist, 'receptionist/signalwire-browser.js')], bundle: true, minify: true, write: false, format: 'esm', platform: 'browser', target: 'es2022', logLevel: 'silent' })).outputFiles[0].contents);
   const server = http.createServer(async (req, res) => {
     try {
       const origin = `http://${req.headers.host}`, url = new URL(req.url, origin);
@@ -44,7 +42,7 @@ export async function start({ port = 4391, log = console.log } = {}) {
         const file = staticFile(dist, url.pathname);
         if (file) {
           res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', ...extra });
-          return res.end(file.endsWith(path.join('receptionist', 'signalwire-browser.js')) ? voice : fs.readFileSync(file));
+          return res.end(fs.readFileSync(file));
         }
         const moved = rewriteFor(config, url);
         if (moved) { target = new URL(moved, origin); route = matchApi(routes, target.pathname); }

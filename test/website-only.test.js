@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { websiteProblems, settingProblems } from '../scripts/website-only.mjs';
+import { websiteProblems, settingProblems, passedOn } from '../scripts/website-only.mjs';
 
 // Douglas Talley, December 24 2026: "it needs to be ensured that it never happens again.
 // I can't have a parasite trying to attach itself to a client site."
@@ -42,10 +42,38 @@ test('any part of Easy Street coming back is stopped, wherever it is put and wha
   stops('tenants/acme/config.json', '{}', /tenants\/: this folder is not part of the website/);
   stops('dist/book/extra.html', '<script src="https://office.example/widget.js"></script>', /loads a program or a page from office\.example/);
   stops('dist/book/extra.html', '<iframe title="x" src="//office.example/owner"></iframe>', /loads a program or a page from office\.example/);
+  stops('lib/helpers.js', 'export const go = env => fetch(env.OFFICE_URL)', /uses the office's address; only lib\/moved-links\.js may/);
+  stops('lib/helpers.js', 'export const go = env => fetch(env.PORTAL_URL)', /reads an address from PORTAL_URL, which is not on the list/);
+  stops('lib/helpers.js', "export const go = () => fetch('https://office.example/quote')", /names the website office\.example, which is not on the list/);
+  stops('api/book.js', "import { createMovedLinks } from '../lib/moved-links.js';", /only api\/moved\.js may/);
+  stops('dist/book/extra.html', '<form method="post" action="https://office.example/accept"></form>', /sends the visitor or a form to another website/);
+  stops('dist/book/extra.html', '<meta http-equiv="refresh" content="0;url=https://office.example/">', /sends the visitor or a form to another website/);
+  stops('dist/receptionist/native.js', "import { x } from './core.js'", /browser call/);
   const config = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8')), pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   stops('vercel.json', JSON.stringify({ ...config, crons: [{ path: '/api/version', schedule: '0 * * * *' }] }), /timed job \/api\/version; the website runs none/);
   stops('vercel.json', JSON.stringify({ ...config, rewrites: [{ source: '/office/:p*', destination: 'https://office.example/:p*' }] }), /which is not the website/);
   stops('package.json', JSON.stringify({ ...pkg, scripts: { ...pkg.scripts, build: 'node build-vercel.mjs' } }), /build no longer runs this check/);
+});
+
+test('a customer passed through to Easy Street again is stopped, however it is done', async t => {
+  const { place, put } = copy(t);
+  assert.deepEqual(await passedOn(place), []);
+  const good = fs.readFileSync('lib/moved-links.js', 'utf8');
+  // The way it was done until December 24 2026, a customer sent on, and a customer's form sent on.
+  const again = [
+    good.replace('if (!sendOn && !carry) {', 'if (false) {'),
+    good.replace('const sendOn = read && HIS_OWN.test(path);', 'const sendOn = read;'),
+    good.replace('const carry = SERVICE.test(path) && (', "const carry = path.startsWith('/api/frontdesk/') && ("),
+    good.replace('|upsells)$)/;', '|upsells|signoff)$)/;'),
+    good.replace('|tenants|texting)$', '|tenants|texting|document)$'),
+  ];
+  for (const [index, text] of again.entries()) {
+    assert.notEqual(text, good, `change ${index} was made`);
+    put('lib/moved-links.js', `${text}// ${index}\n`); fs.utimesSync(path.join(place, 'lib/moved-links.js'), 1000 + index, 1000 + index);
+    assert.match((await passedOn(place)).join('\n'), /never reaches Easy Street, not even behind this website/, `change ${index} is stopped`);
+  }
+  const run = spawnSync(process.execPath, ['scripts/website-only.mjs'], { cwd: place, encoding: 'utf8' });
+  assert.equal(run.status, 1); assert.match(run.stderr, /^STOPPED/);
 });
 
 test('the build itself stops, and says why', t => {

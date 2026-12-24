@@ -4,6 +4,15 @@ Legacy AI's website, legacyai.space. Every edit raises the version in `package.j
 here; pull requests fail without both. Versions follow `MAJOR.MINOR.PATCH`. To see what is running, open
 `/api/version`. Entries for 1.5.0 and earlier also cover Easy Street, which shared this repository then.
 
+## 2.0.1 - not released
+- A customer's old quote, invoice or review link shows the website's own plain page: the link has ended,
+  reply to the email or call 812-412-3454. Nobody is passed through to Easy Street, not even behind the
+  website. No customer was ever sent such a link.
+- The build stops if a customer, or any address not listed, is passed on again, however it is done.
+- Meet Darla keeps the phone number and nothing else. The hidden panel for calling from the browser, and
+  everything only it used, is gone. It never showed on the live page, so the page looks the same.
+- The website chat's own notes no longer say a visitor can talk to Darla through the browser.
+
 ## 2.0.0 - not released
 The website on its own. Easy Street is taken out of this repository; it has its own.
 - Every website page, picture, document and form stays, and the published page files are unchanged.
@@ -11,8 +20,7 @@ The website on its own. Easy Street is taken out of this repository; it has its 
   emails the owner each new inquiry.
 - What the site says about the company comes from `lib/site-facts.js`, not from a company record.
 - His own old links (`/owner`, `/admin`) go to their new home, and calls from the phone line, card company
-  and mail service are carried over until each one has the new address. Customers' links are to get the
-  website's own plain page; that part is still to be written (`docs/OLD-LINKS.md`).
+  and mail service are carried over until each one has the new address (`docs/OLD-LINKS.md`).
 - No timed jobs run here any more.
 - `scripts/website-only.mjs` stops the tests and the build if any part of Easy Street comes back.
 - `npm run practice` runs the whole site on made-up records that cannot reach anything live.
