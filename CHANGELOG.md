@@ -37,6 +37,10 @@ emails are unchanged.
   memo is for the owner to copy onto their own site. Book Online takes no payment, so it is
   closed on a client's copy until `CUSTOMER_BOOKING=on`. The texting terms page is open.
 - Book Online says when texts have not started yet.
+- A client with no business number set sees that, not Legacy AI's number, and replies to its
+  monthly report never go to Legacy AI.
+- New test: a client company used from its first day (sign in, company, quote, signature,
+  invoice, payment, every scheduled job), reading every page and email for another company's name.
 - A client's build stops, and publishes nothing, if it would hold any other page, a link to one,
   or Legacy AI's name, and when a setting it cannot run without is missing. `TENANT_SLUG` is the
   one setting that decides it. Legacy AI's own deployment publishes what it did before.
