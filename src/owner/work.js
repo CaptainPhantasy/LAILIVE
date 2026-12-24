@@ -123,7 +123,7 @@ export function renderWork(ctx, container, data, documents = []) {
     for (const invoice of quote.invoices) {
       const kind = invoice.kind === 'deposit' ? 'Deposit request' : invoice.kind === 'difference' ? 'Extra invoice' : 'Invoice';
       const owed = Math.max(0, invoice.amountCents - invoice.paidCents);
-      const state = invoice.status === 'draft' ? STATUS.draft : invoice.invoiceStatus === 'paid' ? 'paid' : invoice.invoiceStatus === 'open' ? `sent, ${money(owed)} owed${invoice.paidCents ? ` (${money(invoice.paidCents)} paid so far)` : ''}` : STATUS[invoice.status] || invoice.status;
+      const state = invoice.status === 'draft' ? STATUS.draft : invoice.invoiceStatus === 'paid' ? 'paid' : invoice.invoiceStatus === 'open' ? `sent, ${money(owed)} owed${invoice.paidCents ? ` (${money(invoice.paidCents)} paid so far)` : ''}` : invoice.invoiceStatus === 'void' ? `closed (void or written off), nothing owed${invoice.paidCents ? `; ${money(invoice.paidCents)} was paid before it closed` : ''}` : STATUS[invoice.status] || invoice.status;
       a.append(ctx.node('p', `${kind}${invoice.reference ? ` ${invoice.reference}` : ''}: ${money(invoice.amountCents)} · ${state}`));
       if (invoice.status === 'draft') {
         const r = ctx.row();

@@ -214,9 +214,13 @@ test('removing a key closes the pay links already sent with it; a revoked key ca
     assert.ok(stripe.calls.some(call => call.method === 'DELETE' && call.auth === 'Bearer rk_test_replacementkey99'), 'the new key tried to remove the old notices');
     // With a working key, remove closes the open links.
     await pg.query(`UPDATE legacy_invoices SET stripe_link_url='https://buy.stripe.com/old'`);
+    // A voided invoice whose link was left open (Stripe down when it was voided) is closed too.
+    await pg.query(`INSERT INTO legacy_invoices VALUES ('bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee', 7500, '2026-12-09', 'void', 'plink_VOID1', 'https://buy.stripe.com/void')`);
     const removed = await (await handler(post({ action: 'remove' }))).json();
     assert.equal(removed.state, 'none');
     assert.ok(stripe.calls.some(call => call.path === '/payment_links/plink_OLD1' && call.body.get('active') === 'false'));
-    assert.equal((await pg.query('SELECT stripe_link_url FROM legacy_invoices')).rows[0].stripe_link_url, null);
+    assert.ok(stripe.calls.some(call => call.path === '/payment_links/plink_VOID1' && call.body.get('active') === 'false'), 'the void invoice\'s link is switched off');
+    assert.deepEqual((await pg.query('SELECT stripe_link_url FROM legacy_invoices')).rows.map(row => row.stripe_link_url), [null, null]);
+    assert.match(removed.result.summary, /2 pay links on invoices were closed\./);
   } finally { await pg.close(); }
 });

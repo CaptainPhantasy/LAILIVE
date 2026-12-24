@@ -199,10 +199,10 @@ test('a deposit is drafted with the acceptance, holds the final invoice while op
   assert.match(deposit.title, /^Deposit for Quote Q-001/); assert.equal(deposit.items[0].unit_price, '500.00');
   assert.equal(await w.work.send(deposit.id).then(result => result.ok), true);
   const held = await w.work.send(final.id);
-  assert.equal(held.status, 409); assert.match(held.error, /The deposit invoice INV-001 is still open \(\$500\.00 owed\)\. Record its payment, or void it/);
+  assert.equal(held.status, 409); assert.match(held.error, /Deposit request INV-001 is still open \(\$500\.00 owed\)\. Record its payment, or void it/);
   // The review page's Approve goes through the same delivery, so it is held too.
   const viaReview = await w.documents.deliverDraft(final.id, final.version);
-  assert.equal(viaReview.status, 409); assert.match((await viaReview.json()).error, /deposit invoice INV-001 is still open/);
+  assert.equal(viaReview.status, 409); assert.match((await viaReview.json()).error, /Deposit request INV-001 is still open/);
   // A part payment first, then the rest: the deposit is paid.
   const part = await w.work.recordPayment({ document: deposit.id, cents: 20000, method: 'check' });
   assert.match(part.text, /Recorded \$200\.00 on INV-001 .*\$300\.00 is still owed\./);
@@ -598,7 +598,7 @@ test('an unsent deposit request holds the final invoice, and a deposit cannot go
   const [final, deposit] = await w.docs('invoice');
   // The deposit request is still a draft: sending the final invoice first would let both ask for $500.
   const held = await w.work.send(final.id);
-  assert.equal(held.status, 409); assert.match(held.error, /The deposit request .* has not been sent\. Send it and record its payment, or discard it, before you send the final invoice/);
+  assert.equal(held.status, 409); assert.match(held.error, /The \$500\.00 deposit request has not been sent yet\. Send it from Accepted quotes and record its payment, or discard it, before you send the final invoice/);
   // Discarding the deposit request lets the final invoice go out for the whole price.
   assert.equal((await w.work.discard('document', deposit.id)).ok, true);
   const sent = await w.work.send(final.id);
@@ -615,6 +615,6 @@ test('a deposit request cannot be sent once the final invoice has gone out', asy
   // An invoice sent before this check existed, as if it had slipped past the hold.
   await w.pg.query(`UPDATE legacy_owner_documents SET status='sent' WHERE id=$1`, [final.id]);
   const refused = await w.work.send(deposit.id);
-  assert.equal(refused.status, 409); assert.match(refused.error, /The final invoice .* has already gone out, so this deposit request would ask for the same money twice/);
+  assert.equal(refused.status, 409); assert.match(refused.error, /The final invoice( INV-\d+)? has already gone out, so this deposit request would ask for the same money twice/);
   assert.equal(w.toCustomer().filter(message => /Deposit/.test(message.subject || '')).length, 0, 'no deposit request reached the customer');
 });
