@@ -229,7 +229,7 @@
     },
     {
       "path": "/api/frontdesk/intake",
-      "schedule": "*/10 * * * *"
+      "schedule": "11,41 * * * *"
     },
     {
       "path": "/api/frontdesk/texting",

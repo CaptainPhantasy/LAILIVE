@@ -65,6 +65,12 @@ customer receives changes, and nothing new can be sent from it.
   carry who booked and why; documents carry the client's name; accepted quotes report what
   was paid this week; `/api/owner/new-document?kind=` opens the form on that kind;
   `/api/owner/preferences` keeps the menu.
+- Darla's check of her own mailbox runs twice an hour (:11 and :41) instead of every ten
+  minutes. New mail still reaches her at once through the mail provider's notice; this check
+  only picks up a message whose first read failed, so such a message now waits up to 30
+  minutes instead of 10. Each check wakes the database for about five minutes, so a check
+  every ten minutes kept it running most of the day for nothing (pull request 107, first
+  numbered 1.3.10).
 
 ## 1.5.0 - 2026-12-24
 Customer texting, ready and switched off. Every company's install works the same way, from
