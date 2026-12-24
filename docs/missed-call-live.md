@@ -19,7 +19,7 @@ service. Initial pilot limits are one attempt per caller per rolling 24 hours an
 
 ## Configuration and routing
 
-Both `MISSED_CALL_DEMO_ENABLED=true` and `FRONTDESK_CUSTOMER_SMS_ENABLED=true` are
+`MISSED_CALL_DEMO_ENABLED=true` and both texting switches (docs/customer-texting.md) are
 required. Leave either unset/false until the owner has allocated a number and the
 registered sender and consent use case are ready.
 

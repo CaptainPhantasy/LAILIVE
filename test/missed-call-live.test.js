@@ -7,7 +7,7 @@ import { createMissedCallLiveHandler, MISSED_CALL_MESSAGE } from '../lib/missed-
 import { createFrontdeskSmsHandler } from '../lib/frontdesk-sms.js';
 
 const env = {
-  MISSED_CALL_DEMO_ENABLED: 'true', FRONTDESK_CUSTOMER_SMS_ENABLED: 'true',
+  MISSED_CALL_DEMO_ENABLED: 'true', FRONTDESK_CUSTOMER_SMS_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true',
   MISSED_CALL_WEBHOOK_URL: 'https://demo.example/api/frontdesk/missed-call',
   MISSED_CALL_DEMO_NUMBER: '+18125550100', FRONTDESK_SMS_FROM: '+18125550200',
   SIGNALWIRE_SPACE_HOST: 'example.signalwire.com', SIGNALWIRE_PROJECT_ID: '00000000-0000-4000-8000-000000000001',
@@ -45,7 +45,7 @@ async function fixture({ fetcher, config = env, inbox = true, time = () => clock
 }
 
 test('disabled or invalid configuration never touches storage or sends; both enable flags are required', async () => {
-  for (const overrides of [{ MISSED_CALL_DEMO_ENABLED: undefined }, { FRONTDESK_CUSTOMER_SMS_ENABLED: undefined },
+  for (const overrides of [{ MISSED_CALL_DEMO_ENABLED: undefined }, { FRONTDESK_CUSTOMER_SMS_ENABLED: undefined }, { TEXTING_REGISTRATION_APPROVED: undefined },
     { SIGNALWIRE_SIGNING_KEY: undefined }, { SIGNALWIRE_SPACE_HOST: 'attacker.example' },
     { MISSED_CALL_WEBHOOK_URL: 'http://demo.example/api/frontdesk/missed-call' }]) {
     const handler = createMissedCallLiveHandler({ env: { ...env, ...overrides },

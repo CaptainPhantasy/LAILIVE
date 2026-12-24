@@ -1037,7 +1037,7 @@ Privacy Policy
 
 Plain words about the information Legacy AI collects through this website, our phone line and the work we do for you: what it is, what we use it for, who helps us handle it, and how you can see, correct or delete it.
 
-Effective December 17, 2026 Legacy AI · Douglas Talley · Brown County, Indiana
+Effective December 24, 2026 Legacy AI · Douglas Talley · Brown County, Indiana
 
 On this page
 
@@ -1109,7 +1109,7 @@ Payments. When you pay us, our payment processor, Stripe, collects your card or 
 
 Phone calls. Calls to 812-412-3454 are answered by Darla, our AI receptionist. We keep your phone number, a written transcript of the conversation, and a short summary of the call, and we send that record to Douglas so he can follow up. If you call again, Darla may use the summary of your last call from the past year so you do not have to repeat yourself.
 
-Text messages. We keep texts you send to our number, with your number and the time, and forward them to Douglas. If you reply STOP, we stop texting you; reply START to allow texts again.
+Text messages. We keep texts you send to our number, with your number and the time, and forward them to Douglas. If you reply STOP, we stop texting you; reply START to allow texts again. We send appointment and service texts only to people who agreed to them, for example by ticking the box beside their phone number when they book online , and we keep a record of that agreement. The texting terms say what we send and how to stop it.
 
 ## Collected automatically
 
@@ -1147,7 +1147,7 @@ To meet legal obligations.
 
 Marketing only with your permission. Sending an inquiry is a separate choice from agreeing to marketing. We send marketing messages only if you agreed to them, and you can withdraw that at any time.
 
-We do not sell your personal information, and we do not share it with other companies for their own advertising.
+We do not sell your personal information, and we do not share it with other companies for their own advertising. That includes your mobile number and your agreement to be texted: they are never sold or shared with third parties or affiliates for marketing.
 
 ## Who helps us handle it
 
