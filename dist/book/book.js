@@ -188,7 +188,7 @@
     state.review = null; confirmError('');
     if (body.booked) {
       $('confirm').hidden = true; $('done').hidden = false; $('change').hidden = true;
-      $('done-text').textContent = `${body.label}.${body.invitationRequested ? ' We asked our calendar to send an invitation to your email.' : ''}${body.text === 'now' ? ' A text with the time is on its way.' : body.text === 'later' ? ' We will text you the time after 9 AM.' : ''}`;
+      $('done-text').textContent = `${body.label}.${body.invitationRequested ? ' We asked our calendar to send an invitation to your email.' : ''}${body.text === 'now' ? ' A text with the time is on its way.' : body.text === 'later' ? ` We will text you the time after ${body.textAfter}.` : ''}`;
       return;
     }
     $('confirm').hidden = true; $('form').hidden = false;

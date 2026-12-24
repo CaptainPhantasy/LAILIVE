@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TEXTS, consentWording, nextTextTime, readablePhone, textKeyword, textLine, textablePhone, textingAllowed, textingSignupShown, withinTextHours, wordingVersion } from '../lib/texting-rules.js';
+import { TEXTS, consentWording, hourLabel, nextTextTime, readablePhone, textHours, textKeyword, textLine, textablePhone, textingAllowed, textingSignupShown, withinTextHours, wordingVersion } from '../lib/texting-rules.js';
 
 test('only a real US or Canadian number is texted; nothing is guessed', () => {
   for (const value of ['812-555-0123', '(812) 555-0123', '812.555.0123', '1 812 555 0123', '+18125550123', ' 8125550123 ']) assert.equal(textablePhone(value), '+18125550123', value);
@@ -16,7 +16,19 @@ test('STOP is understood the way people write it, and ordinary messages are left
   for (const value of ['', 'Yes', 'Can you stop by Tuesday?', 'Please help with my sink', 'I need to cancel Tuesday and book Friday', 'What time do you start?', 'The leak will not stop']) assert.equal(textKeyword(value), '', value);
 });
 
-test('texts go out from 9 AM up to 8 PM Indiana time, in winter and summer', () => {
+test('the owner\'s hours are whole hours of one day, and read the way people say them', () => {
+  assert.deepEqual(textHours({ opens: 6, closes: 21, extra: 1 }), { opens: 6, closes: 21 });
+  assert.deepEqual(textHours({ opens: 0, closes: 24 }), { opens: 0, closes: 24 });
+  for (const bad of [null, 'x', [], {}, { opens: 9, closes: 9 }, { opens: 20, closes: 8 }, { opens: -1, closes: 8 }, { opens: 8, closes: 25 }, { opens: 8.5, closes: 20 }, { opens: '8', closes: '20' }]) assert.equal(textHours(bad), null, JSON.stringify(bad));
+  assert.deepEqual([0, 7, 12, 20, 24].map(hourLabel), ['midnight', '7 AM', 'noon', '8 PM', 'midnight']);
+  const early = { opens: 7, closes: 20 }, all = { opens: 0, closes: 24 };
+  assert.equal(withinTextHours(Date.parse('2026-12-24T12:00:00Z'), early), true);
+  assert.equal(withinTextHours(Date.parse('2026-12-24T11:59:59Z'), early), false);
+  assert.equal(new Date(nextTextTime(Date.parse('2026-12-25T03:07:11Z'), early)).toISOString(), '2026-12-25T12:00:00.000Z');
+  assert.equal(withinTextHours(Date.parse('2026-12-24T08:30:00Z'), all), true);
+});
+
+test('until the owner picks, texts go out from 9 AM up to 8 PM Indiana time, in winter and summer', () => {
   assert.equal(withinTextHours(Date.parse('2026-12-24T13:59:59Z')), false);
   assert.equal(withinTextHours(Date.parse('2026-12-24T14:00:00Z')), true);
   assert.equal(withinTextHours(Date.parse('2026-12-25T00:59:59Z')), true);

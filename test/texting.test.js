@@ -9,7 +9,7 @@ import { LEGACY_BOOKING_CALENDAR_ID } from '../lib/booking-live-provider.js';
 import { createBookingPage } from '../lib/booking-page.js';
 import { createFrontdeskSmsHandler } from '../lib/frontdesk-sms.js';
 import { createJobHandler } from '../lib/jobs.js';
-import { createTexting, createTextingHandler, textingSetup } from '../lib/texting.js';
+import { createTextHoursHandler, createTexting, createTextingHandler, textingSetup } from '../lib/texting.js';
 import { createTextingTermsPage } from '../lib/texting-terms.js';
 import { consentWording, wordingVersion } from '../lib/texting-rules.js';
 
@@ -103,10 +103,9 @@ test('START after a STOP answers a person\'s own texts again, but is no agreemen
   assert.deepEqual(await texting.send(hello), { state: 'skipped', reason: 'no_permission' });
 }));
 
-test('the schedule never touches the database while texting is off or outside texting hours', async () => {
+test('the schedule never touches the database while texting is off', async () => {
   const getDb = () => { throw new Error('the database was touched'); };
   assert.deepEqual(await createTexting({ getDb, env: off, now: () => NOON }).flush(), { on: false, sent: 0 });
-  assert.deepEqual(await createTexting({ getDb, env: on, now: () => NIGHT }).flush(), { on: true, sent: 0 });
 });
 
 test('a STOP kept only with the incoming texts still counts', async () => world(async ({ texting, agree, receive, pg }) => {
@@ -140,9 +139,9 @@ test('a text with only pictures is kept and passed to the owner, with SignalWire
 
 test('a text asked for at night waits for 9 AM, and is dropped when its moment or permission is gone', async () => world(async ({ texting, posts, clock, agree, receive, outbox }) => {
   await agree();
-  assert.deepEqual(await texting.send(hello), { state: 'queued', at: '2026-12-29T14:00:00.000Z' });
+  assert.deepEqual(await texting.send(hello), { state: 'queued', at: '2026-12-29T14:00:00.000Z', hours: { opens: 9, closes: 20 } });
   assert.deepEqual(await texting.send({ ...hello, key: 'late', expiresAt: '2026-12-29T13:30:00Z' }), { state: 'skipped', reason: 'too_late' });
-  assert.deepEqual(await texting.send({ ...hello, key: 'now', sameDay: true }), { state: 'skipped', reason: 'outside_hours' });
+  assert.deepEqual(await texting.send({ ...hello, key: 'now', sameDay: true }), { state: 'skipped', reason: 'outside_hours', hours: { opens: 9, closes: 20 } });
   await texting.send({ ...hello, key: 'short', expiresAt: '2026-12-29T14:05:00Z' });
   assert.deepEqual(await texting.flush(), { on: true, sent: 0 });
   clock.now = Date.parse('2026-12-29T14:10:00Z');
@@ -156,6 +155,32 @@ test('a text asked for at night waits for 9 AM, and is dropped when its moment o
   assert.deepEqual(await texting.flush(), { on: true, sent: 0 });
   assert.equal((await outbox()).find(row => row.dedupe_key === 'stopped').reason, 'no_permission');
 }, { at: NIGHT }));
+
+test('the owner picks the hours, and every text follows them', async () => world(async ({ db, deps, texting, posts, clock, agree }) => {
+  const denied = Object.assign(new Error('Sign in to the owner workspace.'), { status: 401 });
+  const hours = createTextHoursHandler({ getDb: () => db, requireOwner: async request => { if (!request.headers.get('x-owner')) throw denied; } });
+  const ask = async (body, owner = true) => { const response = await hours(new Request(`${site}/api/owner/texting-hours`, { method: body ? 'POST' : 'GET', headers: owner ? { 'x-owner': '1' } : {}, ...(body ? { body: JSON.stringify(body) } : {}) })); return [response.status, await response.json()]; };
+  const terms = async () => (await createTextingTermsPage(deps)(new Request(`${site}/texting-terms/`))).text();
+  assert.equal((await ask(null, false))[0], 401);
+  assert.equal((await ask({ opens: 7, closes: 20 }, false))[0], 401);
+  assert.deepEqual(await ask(), [200, { hours: { opens: 9, closes: 20, label: '9 AM to 8 PM', timezone: 'America/Indiana/Indianapolis' } }]);
+  assert.match(await terms(), /between 9 AM and 8 PM Indiana time/);
+  await agree();
+  const onTheWay = { ...hello, sameDay: true };
+  assert.deepEqual(await texting.send({ ...onTheWay, key: 'early' }), { state: 'skipped', reason: 'outside_hours', hours: { opens: 9, closes: 20 } });
+  assert.equal((await ask({ opens: 20, closes: 7 }))[0], 400);
+  assert.equal((await ask({ opens: 7, closes: 21 }))[1].hours.label, '7 AM to 9 PM');
+  assert.match(await terms(), /between 7 AM and 9 PM Indiana time/);
+  assert.deepEqual(await texting.send({ ...onTheWay, key: 'on-time' }), { state: 'accepted' });
+  clock.now = NIGHT;
+  assert.deepEqual(await texting.send({ ...hello, key: 'night' }), { state: 'queued', at: '2026-12-29T12:00:00.000Z', hours: { opens: 7, closes: 21 } });
+  clock.now = Date.parse('2026-12-29T12:11:00Z');
+  await ask({ opens: 8, closes: 21 });
+  assert.deepEqual(await texting.flush(), { on: true, sent: 0 }, 'a later first hour holds what was already waiting');
+  clock.now = Date.parse('2026-12-29T13:11:00Z');
+  assert.deepEqual(await texting.flush(), { on: true, sent: 1 });
+  assert.equal(posts.length, 2);
+}, { at: Date.parse('2026-12-28T12:30:00Z') }));
 
 test('a waiting text whose moment passes while others go out is dropped', async () => {
   let tick = () => {};
@@ -307,11 +332,11 @@ test('the texting terms page is each company\'s own, reads without scripts and n
   assert.equal(missing.status, 503); assert.doesNotMatch(await missing.text(), /Fixture|Legacy/);
 }));
 
-test('the page is served at /texting-terms/, the morning run is scheduled, and the box starts empty', () => {
+test('the page is served at /texting-terms/, the hourly run is scheduled, and the box starts empty', () => {
   const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
   for (const source of ['/texting-terms', '/texting-terms/']) assert.equal(config.rewrites.find(rule => rule.source === source)?.destination, '/api/texting-terms');
-  // Just after 9 AM Indiana time, winter and summer: the only moment a text ever waits for.
-  assert.deepEqual(config.crons.filter(cron => cron.path === '/api/frontdesk/texting').map(cron => cron.schedule), ['2 13 * * *', '2 14 * * *']);
+  // Once an hour, because the owner picks the hours, in the mailbox check's own minute.
+  assert.deepEqual(config.crons.filter(cron => cron.path === '/api/frontdesk/texting').map(cron => cron.schedule), ['11 * * * *']);
   const html = readFileSync('dist/book/index.html', 'utf8');
   const box = html.match(/<input id="text-ok"[^>]*>/)[0];
   assert.doesNotMatch(box, /checked|required/);
