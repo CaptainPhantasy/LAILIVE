@@ -10,8 +10,9 @@ The website on its own. Easy Street is taken out of this repository; it has its 
 - The website keeps inquiries, bookings, texting agreements and the rest of its records itself, and now
   emails the owner each new inquiry.
 - What the site says about the company comes from `lib/site-facts.js`, not from a company record.
-- Old links (`/owner`, documents, invoices, booking changes, `/admin`) and the addresses the phone line,
-  card company and mail service call are passed on to their new home, unchanged.
+- His own old links (`/owner`, `/admin`) go to their new home, and calls from the phone line, card company
+  and mail service are carried over until each one has the new address. Customers' links are to get the
+  website's own plain page; that part is still to be written (`docs/OLD-LINKS.md`).
 - No timed jobs run here any more.
 - `scripts/website-only.mjs` stops the tests and the build if any part of Easy Street comes back.
 - `npm run practice` runs the whole site on made-up records that cannot reach anything live.
