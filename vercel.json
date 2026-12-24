@@ -201,7 +201,7 @@
     },
     {
       "path": "/api/frontdesk/intake",
-      "schedule": "*/10 * * * *"
+      "schedule": "11,41 * * * *"
     }
   ]
 }
