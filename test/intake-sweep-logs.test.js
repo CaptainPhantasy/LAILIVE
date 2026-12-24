@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
@@ -34,7 +33,7 @@ test('a mailbox check with nothing new logs nothing; real email is logged once p
   const logged = [];
   const intake = createOwnerEmailIntake({ getDb: () => db, documents, mail, env, fetchImpl: mailbox(messages), extract: async () => ({ kind: 'field_report', title: 'Lobby sensor', content: 'Replaced the lobby sensor.' }), log: entry => logged.push(entry) });
   try {
-    // The half-hourly check on an empty mailbox: answered, and silent in the logs.
+    // The ten-minute check on an empty mailbox: answered, and silent in the logs.
     for (let i = 0; i < 3; i++) assert.deepEqual(await (await intake(sweep())).json(), { ok: true, processed: 0, outcomes: [] });
     assert.deepEqual(logged, [], 'an idle check is not a delivery and writes no line');
 
@@ -55,11 +54,4 @@ test('a mailbox check with nothing new logs nothing; real email is logged once p
     await intake(hook());
     assert.deepEqual(logged.map(e => e.event), ['owner_email_intake_delivery']);
   } finally { await pg.close(); }
-});
-
-test('the mailbox check runs twice an hour, one of them beside the hourly monitor, so the database can sleep in between', () => {
-  const { crons } = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  const minutes = path => crons.find(cron => cron.path === path).schedule.split(' ')[0].split(',');
-  assert.deepEqual(minutes('/api/frontdesk/intake'), ['11', '41']);
-  assert.ok(minutes('/api/frontdesk/intake').includes(minutes('/api/owner/monitor')[0]));
 });

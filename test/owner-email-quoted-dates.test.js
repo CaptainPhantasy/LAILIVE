@@ -206,7 +206,7 @@ test('a review email sent on the intake retry, quoted by Outlook with its real S
   try {
     assert.deepEqual(await run(), ['retry']);
     assert.ok(!sent.some(m => m.subject.startsWith('Draft for approval')), 'the first review email did not go out');
-    // The retry comes later; the draft keeps the time it was saved.
+    // The retry comes ten minutes later; the draft keeps the time it was saved.
     await pg.query("UPDATE legacy_owner_documents SET created_at = created_at - interval '10 minutes'");
     await pg.query("UPDATE legacy_owner_email_receipts SET claimed_at = claimed_at - interval '10 minutes'");
     assert.deepEqual(await run(), ['drafted']);
