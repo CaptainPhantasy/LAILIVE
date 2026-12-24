@@ -95,6 +95,20 @@ test('STOP ends texts at once, START brings back only an agreement made before',
   assert.equal(record[2].wording, words);
 }));
 
+test('START after a STOP answers a person\'s own texts again, but is no agreement to be texted', async () => world(async ({ texting, receive }) => {
+  await receive('STOP');
+  assert.doesNotMatch(await (await receive('Hello?')).text(), /<Message>/);
+  assert.match(await (await receive('START')).text(), /no earlier agreement/);
+  assert.match(await (await receive('Hello?')).text(), /<Message>Fixture Plumbing: Thanks/);
+  assert.deepEqual(await texting.send(hello), { state: 'skipped', reason: 'no_permission' });
+}));
+
+test('the schedule never touches the database while texting is off or outside texting hours', async () => {
+  const getDb = () => { throw new Error('the database was touched'); };
+  assert.deepEqual(await createTexting({ getDb, env: off, now: () => NOON }).flush(), { on: false, sent: 0 });
+  assert.deepEqual(await createTexting({ getDb, env: on, now: () => NIGHT }).flush(), { on: true, sent: 0 });
+});
+
 test('a STOP kept only with the incoming texts still counts', async () => world(async ({ texting, agree, receive, pg }) => {
   await receive('Hello');
   await agree();
@@ -228,7 +242,7 @@ test('with sending off the agreement is still kept, and the booking says nothing
 test('words the visitor did not see, or a number that cannot be texted, record no agreement', async () => booked(async ({ shown, book, texting, posts }) => {
   assert.equal((await (await book({ phone: '812-555-0123', textConsent: true, textVersion: 'older-words' })).json()).booked, true);
   assert.equal(await texting.consentState(pat), 'none');
-  assert.equal((await (await book({ slotStart: shown.slots[2].start, phone: '555-0123', textConsent: true, textVersion: shown.texting.version })).json()).booked, true);
+  assert.equal((await (await book({ slotStart: shown.slots[4].start, phone: '555-0123', textConsent: true, textVersion: shown.texting.version })).json()).booked, true);
   assert.equal(posts.length, 0);
 }));
 
@@ -275,7 +289,8 @@ test('the texting terms page is each company\'s own, reads without scripts and n
 test('the page is served at /texting-terms/, the morning run is scheduled, and the box starts empty', () => {
   const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
   for (const source of ['/texting-terms', '/texting-terms/']) assert.equal(config.rewrites.find(rule => rule.source === source)?.destination, '/api/texting-terms');
-  assert.ok(config.crons.some(cron => cron.path === '/api/frontdesk/texting'));
+  // Just after 9 AM Indiana time, winter and summer: the only moment a text ever waits for.
+  assert.deepEqual(config.crons.filter(cron => cron.path === '/api/frontdesk/texting').map(cron => cron.schedule), ['2 13 * * *', '2 14 * * *']);
   const html = readFileSync('dist/book/index.html', 'utf8');
   const box = html.match(/<input id="text-ok"[^>]*>/)[0];
   assert.doesNotMatch(box, /checked|required/);

@@ -216,7 +216,11 @@
     },
     {
       "path": "/api/frontdesk/texting",
-      "schedule": "*/15 * * * *"
+      "schedule": "2 13 * * *"
+    },
+    {
+      "path": "/api/frontdesk/texting",
+      "schedule": "2 14 * * *"
     }
   ]
 }

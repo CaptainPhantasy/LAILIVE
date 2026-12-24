@@ -27,7 +27,9 @@ is sent, or saved up to send, until two switches are both set to `true`:
 - Texts that go out once switched on, only to people who agreed: a confirmation when they
   book online, and "on the way" when a job is marked en route (the job page says whether it
   went, and why not). Customer texts go out from 9 AM to 8 PM Indiana time; a confirmation
-  asked for later waits for 9 AM, and an "on the way" text is not sent late.
+  asked for later waits for 9 AM, and an "on the way" text is not sent late. The schedule
+  that sends the waiting ones runs just after 9 AM only, and never wakes the database while
+  texting is off.
 - The same text is never sent twice, one person gets at most 6 a day and an install at most
   200. SignalWire's report on each text is kept, with its reason code when one is refused.
 - A text with only pictures is no longer turned away: it is kept and the owner is told, with

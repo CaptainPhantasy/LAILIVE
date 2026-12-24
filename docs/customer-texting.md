@@ -15,7 +15,7 @@ between two companies and nothing goes through Zapier.
 | `SIGNALWIRE_SIGNING_KEY` | That project's signing key; reports without its signature are refused. |
 | `TEXTING_REGISTRATION_APPROVED` | `true` once the carriers approved this company's registration and the number is on it. |
 | `FRONTDESK_CUSTOMER_SMS_ENABLED` | `true` when the owner says customer texts may go out. |
-| `CRON_SECRET` | Lets the 15-minute schedule send what waited for 9 AM. |
+| `CRON_SECRET` | Lets the morning schedule send what waited for 9 AM. |
 
 Name and phone come from the company's own record: `business.legal_name` and
 `routing.public_phone` in its settings. Without a public phone, the texting number stands in.
