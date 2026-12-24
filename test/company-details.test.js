@@ -55,6 +55,26 @@ test('an edit made elsewhere in the meantime is not written over', async () => {
   await t.pg.close();
 });
 
+test('once the owner\'s contacts are set only the owner changes them, so nobody keeps a way in after a visit', async () => {
+  const t = setup();
+  const first = await t.save({ details: details(), version: '' }, 'administrator');
+  assert.equal(first.status, 200, 'he can fill them in while setting a company up'); assert.equal(first.contactsLocked, true);
+  for (const owner of [{ ...details().owner, notificationEmails: ['office@example.com', 'someone@else.example'] }, { ...details().owner, signInEmail: 'someone@else.example' }, { ...details().owner, mobile: '' }]) assert.equal((await t.save({ version: first.version, details: details({ owner }) }, 'administrator')).status, 403);
+  assert.equal((await t.save({ version: first.version, details: details({ receptionist: { ...details().receptionist, greeting: 'New words.' } }) }, 'administrator')).status, 200, 'the rest stays open to him');
+  const now = await t.read(); assert.equal(now.contactsLocked, false);
+  assert.equal((await t.save({ version: now.version, details: details({ owner: { ...details().owner, notificationEmails: ['new@example.com'] } }) })).status, 200);
+  await t.pg.close();
+});
+
+test('a saved record that cannot be read is never shown as built-in facts', async () => {
+  const t = setup('legacy-ai');
+  await t.save({ details: details(), version: '' });
+  const flaky = new Proxy(t.db, { get: (target, name) => name === 'execute' ? query => { if (JSON.stringify(query.queryChunks ?? '').includes('SELECT platform, status')) throw new Error('read failed'); return target.execute(query); } : typeof target[name] === 'function' ? target[name].bind(target) : target[name] });
+  const handler = createCompanyDetailsHandler({ getDb: () => flaky, env: t.env, requireOwner: async () => ({ subject: 'owner' }) });
+  assert.equal((await handler(new Request(url))).status, 503);
+  await t.pg.close();
+});
+
 test('signed out sees nothing; a bad field is named; extra parts are refused', async () => {
   const t = setup();
   assert.equal((await t.as('')(new Request(url))).status, 401);

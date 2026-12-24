@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { PASS_MS, VISIT_MS, audienceFor, createConsoleVerifier, createEnterHandler, createInstallStatusHandler, createVisitHandler, createVisitsHandler } from '../lib/administrator-door.js';
-import { doorSettings, endVisit, visitIsOpen } from '../lib/administrator-visits.js';
+import { doorSettings, endVisit, readLink, visitIsOpen } from '../lib/administrator-visits.js';
 import { createOwnerAuth } from '../lib/concierge/auth.js';
+import { createOwnerDocumentsListHandler } from '../lib/owner-documents-list.js';
 import { createCompanyDetailsHandler } from '../lib/company-details.js';
 import { OWNER_COOKIE, createOwnerLogin } from '../lib/owner-login.js';
 import { createInstallCaller, createOpenHandler, cleanStatus } from '../console/lib/installs.js';
@@ -145,6 +147,31 @@ test('an administrator cannot reach the next hour by editing the cookie, and a v
   await assert.rejects(one.requireOwner(get(one.address, `${name}=${encodeURIComponent(`${forged}.${signature}`)}`)), { status: 401 });
   one.state.down = true;
   await assert.rejects(one.requireOwner(get(one.address, cookie)), { status: 503 });
+  await one.pg.close();
+});
+
+test('a link handed out during a visit stops with the visit; the owner\'s own links do not', async () => {
+  const one = install('hilltop', 'hilltop.example.com');
+  const cookie = cookieOf(await one.enter((await (await one.ask(await token(one.mine))).json()).code));
+  const list = createOwnerDocumentsListHandler({ getDb: () => one.db, requireOwner: one.requireOwner, env: one.settings, now: () => one.clock.at });
+  await list(get(`${one.address}/api/owner/documents`, cookie));
+  await one.pg.query("INSERT INTO legacy_owner_documents(id,call_id,kind,title,content,status) VALUES (gen_random_uuid(),'c1','quote','A quote','Words','draft')");
+  const linkFrom = async handler => new URL((await (await handler(get(`${one.address}/api/owner/documents`, cookie))).json()).documents[0].reviewUrl).searchParams.get('token');
+  const his = await linkFrom(list);
+  const owners = await linkFrom(createOwnerDocumentsListHandler({ getDb: () => one.db, requireOwner: async () => ({ subject: 'owner' }), env: one.settings, now: () => one.clock.at }));
+  const read = value => readLink(value, { getDb: () => one.db, env: one.settings, now: () => one.clock.at });
+  assert.equal((await read(his)).scope, 'review'); assert.equal((await read(owners)).scope, 'review');
+  const { visits } = await (await one.visits(get(one.address, cookie))).json();
+  await endVisit(one.db, visits[0].id, 'owner', one.clock.at);
+  assert.equal(await read(his), null); assert.equal((await read(owners)).scope, 'review');
+  for (const file of ['owner-documents', 'invoices', 'signoffs', 'jobs']) assert.ok(!/readOwnerToken\((url\.searchParams|form)\.get\('token'\)/.test(readFileSync(`lib/${file}.js`, 'utf8')), `lib/${file}.js reads its links through readLink`);
+  await one.pg.close();
+});
+
+test('an install that names no sign-in service of its own accepts no outside token', async () => {
+  const one = install('hilltop', 'hilltop.example.com');
+  const auth = createOwnerAuth({ baseURL: '', env: one.settings });
+  await assert.rejects(auth(new Request(one.address, { headers: { authorization: 'Bearer a.b.c' } })), { status: 401, message: 'Sign in to the owner workspace.' });
   await one.pg.close();
 });
 

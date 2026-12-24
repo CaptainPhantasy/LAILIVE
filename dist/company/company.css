@@ -69,6 +69,7 @@ h1[tabindex="-1"]:focus,main:focus{outline:none}
 .req{margin-left:6px;font-size:.75rem;font-weight:500;color:var(--muted)}
 input:not([type="checkbox"]):not([type="color"]),select,textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--control);border-radius:var(--radius);background:var(--white);font-size:1rem;line-height:1.4;transition:border-color 180ms var(--ease),box-shadow 180ms var(--ease)}
 textarea{resize:vertical;min-height:88px}
+input[readonly]{background:var(--surface);border-color:var(--line-strong);color:var(--muted)}
 input:hover,select:hover,textarea:hover{border-color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--deep);box-shadow:0 0 0 3px rgb(49 83 68 / .22)}
 input::placeholder,textarea::placeholder{color:#6b746e;opacity:1}

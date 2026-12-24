@@ -111,6 +111,9 @@ function showErrors(errors) {
   $('summary').hidden = false; say('Not saved yet', 'error'); syncSave(); goTo(list[0][0]);
 }
 function take(data) {
+  const locked = data.contactsLocked;
+  for (const id of ['owner-email', 'owner-mobile', 'notifications']) $(id).readOnly = locked;
+  $('contacts-locked').hidden = !locked;
   state.version = data.version; state.saved = data.saved; state.viewer = data.viewer; state.details = data.details;
   fill(data.details); state.snapshot = JSON.stringify(read());
   $('changes-zone').hidden = !data.changes.length;

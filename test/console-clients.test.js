@@ -15,10 +15,12 @@ async function setup({ signedIn = true } = {}) {
   const pg = new PGlite(), db = drizzle(pg), getDb = () => db;
   await ensureStore(db);
   const requireAdministrator = async () => { if (!signedIn) throw Object.assign(new Error('Sign in to the console.'), { status: 401 }); return { hash: 'h' }; };
-  const handler = createClientsHandler({ getDb, requireAdministrator, env });
+  const touches = [];
+  const confirm = async (body, purpose) => { if (body.confirm !== 'touched') throw Object.assign(new Error('That took too long or was already used. Try again.'), { status: 403 }); touches.push(purpose); };
+  const handler = createClientsHandler({ getDb, requireAdministrator, confirm, env });
   const send = async (body, origin = ORIGIN) => { const response = await handler(new Request(`${ORIGIN}/api/clients`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) })); return { status: response.status, ...(await response.json()) }; };
   const list = async () => (await (await handler(new Request(`${ORIGIN}/api/clients`))).json()).clients;
-  return { pg, db, getDb, requireAdministrator, handler, send, list };
+  return { pg, db, getDb, requireAdministrator, handler, send, list, touches };
 }
 
 test('an address is a plain https site and nothing that points inside a network', () => {
@@ -59,7 +61,9 @@ test('rename moves the client and its crew code together, until its install has 
   assert.equal((await t.send({ action: 'rename', from: 'hiltop', to: 'hilltop' })).status, 200);
   assert.deepEqual((await t.pg.query('SELECT slug FROM flipspeak_access')).rows, [{ slug: 'hilltop' }]);
   const { version, ...record } = (await t.list())[0];
-  await t.send({ action: 'update', slug: 'hilltop', version, record: { ...record, status: 'ready', address: 'https://hilltop.example.com' } });
+  const moved = { action: 'update', slug: 'hilltop', version, record: { ...record, status: 'ready', address: 'https://hilltop.example.com' } };
+  assert.equal((await t.send(moved)).status, 403, 'a new address takes the passkey, not only a signed-in browser');
+  assert.equal((await t.send({ ...moved, confirm: 'touched' })).status, 200); assert.deepEqual(t.touches, ['address:hilltop']);
   assert.equal((await t.send({ action: 'rename', from: 'hilltop', to: 'hill' })).status, 409);
   // FlipSpeak's own question, answered from the console's list.
   const access = createFlipspeakAccessHandler({ getDb: t.getDb, verifyCaller: async () => ({}) });

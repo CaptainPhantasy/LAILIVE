@@ -150,7 +150,7 @@ test('a touch given for one thing never counts for another, nor in another brows
   await t.pg.close();
 });
 
-test('a recovery code only allows a new passkey, once; wrong ones are limited and never lock out a right one', async () => {
+test('a recovery code only allows one new passkey, once; wrong ones never lock out a right one', async () => {
   const t = setup();
   const { codes } = await firstTime(t);
   const lost = t.browser();
@@ -159,11 +159,26 @@ test('a recovery code only allows a new passkey, once; wrong ones are limited an
   await assert.rejects(t.service.requireAdministrator(lost.request()), { status: 401 });
   assert.equal((await enrol(lost, createDevice({ origin: ORIGIN }), 'New phone')).status, 200);
   assert.equal((await t.browser().send('use-recovery-code', { code: codes[2] })).status, 403);
-  const answers = []; for (let i = 0; i < 12; i++) answers.push((await t.browser().send('use-recovery-code', { code: 'AAAA-BBBB-CCCC-DDDD' })).status);
-  assert.deepEqual(answers.slice(-2), [429, 429]);
+  for (let i = 0; i < 12; i++) assert.equal((await t.browser().send('use-recovery-code', { code: 'AAAA-BBBB-CCCC-DDDD' })).status, 403);
+  // Two answers sent together from one code: one passkey, not two.
+  const pair = t.browser(); await pair.send('use-recovery-code', { code: codes[4] });
+  const asked = [await pair.send('add-passkey-options'), await pair.send('add-passkey-options')];
+  const before = (await t.pg.query('SELECT count(*)::int AS n FROM console_passkeys')).rows[0].n;
+  const both = await Promise.all(asked.map(({ id, options }) => pair.send('add-passkey', { id, name: 'Two', response: createDevice({ origin: ORIGIN }).create(options) })));
+  assert.deepEqual(both.map(answer => answer.status).sort(), [200, 409]);
+  assert.equal((await t.pg.query('SELECT count(*)::int AS n FROM console_passkeys')).rows[0].n, before + 1);
   assert.equal((await t.browser().send('use-recovery-code', { code: codes[3] })).status, 200, 'a right code still works');
-  assert.equal((await t.browser().send('use-setup-phrase', { phrase: 'a guess that is long enough' })).status, 429, 'the phrase waits');
-  t.clock.at += 3600_001; assert.equal((await t.browser().send('use-setup-phrase', { phrase: 'a guess that is long enough' })).status, 403);
+
+  await t.pg.close();
+});
+
+test('guessing the set-up phrase stops after ten tries an hour from one address, and does not shut him out', async () => {
+  const t = setup();
+  const guess = async from => (await t.service.handler(new Request(`${ORIGIN}/api/session`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': from }, body: JSON.stringify({ action: 'use-setup-phrase', phrase: 'a guess that is long enough' }) }))).status;
+  const answers = []; for (let i = 0; i < 11; i++) answers.push(await guess('203.0.113.9'));
+  assert.deepEqual([answers[9], answers[10]], [403, 429]);
+  assert.equal((await t.browser().send('use-setup-phrase', { phrase: PHRASE })).status, 200, 'he is at another address');
+  t.clock.at += 3600_001; assert.equal(await guess('203.0.113.9'), 403);
   await t.pg.close();
 });
 

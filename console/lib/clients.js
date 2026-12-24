@@ -60,7 +60,7 @@ export async function clientBySlug(db, slug) {
   return row?.platform ? { ...row.platform, slug: row.slug, version: new Date(row.updated_at).toISOString() } : null;
 }
 
-export function createClientsHandler({ getDb, requireAdministrator, env = process.env } = {}) {
+export function createClientsHandler({ getDb, requireAdministrator, confirm, env = process.env } = {}) {
   const db = () => getDb();
   const write = record => db().execute(sql`UPDATE legacy_tenants SET platform=${JSON.stringify(record)}::jsonb, status=${record.status}, updated_at=now() WHERE slug=${record.slug}`);
   const freeAddress = async record => {
@@ -81,7 +81,7 @@ export function createClientsHandler({ getDb, requireAdministrator, env = proces
       await logEvent(db(), 'client_added', record.company.name);
       return { slug: record.slug };
     },
-    async update(body) {
+    async update(body, current) {
       const before = await clientBySlug(db(), body.slug);
       if (!before) throw gone();
       const record = parse(body.record);
@@ -91,6 +91,8 @@ export function createClientsHandler({ getDb, requireAdministrator, env = proces
       if (before.status === 'archived') { record.status = 'archived'; if (before.archivedFrom) record.archivedFrom = before.archivedFrom; }
       else { if (record.status === 'archived') throw fail(400, 'Use Archive to archive a client.'); delete record.archivedFrom; }
       await freeAddress(record);
+      // Open sends him to this address, so moving it takes the passkey, not just a signed-in browser.
+      if (record.address !== before.address && record.address) await confirm(body, `address:${before.slug}`, current);
       await write(record);
       return { slug: record.slug };
     },
@@ -121,7 +123,7 @@ export function createClientsHandler({ getDb, requireAdministrator, env = proces
   };
 
   return answer('The client list', async request => {
-    await requireAdministrator(request);
+    const current = await requireAdministrator(request);
     await ensureStore(db());
     if (request.method === 'GET') {
       const rows = (await db().execute(sql`SELECT slug, platform, updated_at FROM legacy_tenants WHERE platform IS NOT NULL ORDER BY lower(platform->'company'->>'name')`)).rows;
@@ -131,6 +133,6 @@ export function createClientsHandler({ getDb, requireAdministrator, env = proces
     const body = await readChange(request, env);
     const run = Object.hasOwn(actions, body.action) ? actions[body.action] : null;
     if (!run) throw fail(400, 'Reload the console: this page is out of date.');
-    return json({ ok: true, ...(await run(body)) });
+    return json({ ok: true, ...(await run(body, current)) });
   });
 }

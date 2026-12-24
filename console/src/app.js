@@ -254,7 +254,10 @@ $('client-form').addEventListener('submit', async event => {
   for (const section of document.querySelectorAll('#client-form .sect')) section.inert = true;
   try {
     const addressBefore = clientOf(state.editing.slug)?.address || '';
-    await change(isNew ? { action: 'create', record } : { action: 'update', slug: state.editing.slug, version: state.editing.version, record });
+    const moved = !isNew && record.address && record.address !== addressBefore;
+    if (moved) setStatus('Confirm the new address with your passkey.');
+    const confirm = moved ? { confirm: await door.touch(`address:${record.slug}`) } : {};
+    await change(isNew ? { action: 'create', record } : { action: 'update', slug: state.editing.slug, version: state.editing.version, record, ...confirm });
     await loadClients();
     const client = clientOf(record.slug);
     state.savedSlug = record.slug;

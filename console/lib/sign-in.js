@@ -18,7 +18,8 @@ export const COOKIE = '__Host-easy-street-console';
 export const SESSION_MS = 12 * 3600_000;
 const ENROL_MS = 10 * 60_000;
 const CHALLENGE_MS = 5 * 60_000;
-const MAX_ATTEMPTS_PER_HOUR = 10;
+// Wrong set-up phrases allowed in an hour: from one address, and from everywhere together.
+const MAX_ATTEMPTS = 10, MAX_ATTEMPTS_ANYWHERE = 200;
 const MIN_PHRASE = 16;
 const RECOVERY_CODES = 8;
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -59,11 +60,12 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
   }
 
   // ---------- Guess limits: the set-up phrase is the one thing here a person made up ----------
-  async function reserveAttempt() {
+  async function reserveAttempt(request) {
+    const from = hash(`from:${(request.headers.get('x-forwarded-for') || '').split(',')[0].trim()}`);
     const id = await db().transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(867530902)`);
       await tx.execute(sql`DELETE FROM console_attempts WHERE at < ${stamp(now() - 3600_000)}::timestamptz`);
-      return (await tx.execute(sql`INSERT INTO console_attempts(at) SELECT ${stamp(now())}::timestamptz WHERE (SELECT count(*) FROM console_attempts) < ${MAX_ATTEMPTS_PER_HOUR} RETURNING id`)).rows[0]?.id ?? null;
+      return (await tx.execute(sql`INSERT INTO console_attempts(at,from_hash) SELECT ${stamp(now())}::timestamptz, ${from} WHERE (SELECT count(*) FROM console_attempts WHERE from_hash=${from}) < ${MAX_ATTEMPTS} AND (SELECT count(*) FROM console_attempts) < ${MAX_ATTEMPTS_ANYWHERE} RETURNING id`)).rows[0]?.id ?? null;
     });
     if (id === null) throw fail(429, 'Too many tries. Wait an hour, then try again.');
     return id;
@@ -135,9 +137,9 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
       return json({ ok: true }, 200, { 'Set-Cookie': await startSession('full') });
     },
     // Neither of these signs anyone in. Each only allows a passkey to be added in the next ten minutes.
-    async 'use-setup-phrase'(body) {
+    async 'use-setup-phrase'(body, current, request) {
       if (phrase().length < MIN_PHRASE) throw fail(409, `No set-up phrase is ready. Put one of at least ${MIN_PHRASE} characters in the hosting settings as CONSOLE_SETUP_CODE first.`);
-      const attempt = await reserveAttempt();
+      const attempt = await reserveAttempt(request);
       if (!same(String(body.phrase || '').trim(), phrase())) throw fail(403, 'That is not the set-up phrase.');
       if ((await db().execute(sql`SELECT 1 AS yes FROM console_setup_phrases WHERE phrase_hash=${phraseHash()}`)).rows.length) throw fail(409, 'That set-up phrase has already been used. Put a new one in the hosting settings to add a passkey this way again.');
       await releaseAttempt(attempt);
@@ -145,9 +147,9 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
     },
     async 'use-recovery-code'(body) {
       const used = (await db().execute(sql`UPDATE console_recovery_codes SET used_at=${stamp(now())}::timestamptz WHERE code_hash=${hash(normalize(body.code))} AND used_at IS NULL RETURNING code_hash`)).rows[0];
-      // A right code always works: a stranger typing wrong ones must not be able to lock him out.
-      // Sixteen random characters cannot be guessed; the limit only keeps the noise down.
-      if (!used) { await reserveAttempt(); throw fail(403, 'That recovery code is not right, or it was already used.'); }
+      // No limit on tries: sixteen random characters cannot be guessed, and a limit would let a
+      // stranger lock him out by typing wrong ones.
+      if (!used) throw fail(403, 'That recovery code is not right, or it was already used.');
       await logEvent(db(), 'recovery_code_used');
       return json({ ok: true }, 200, { 'Set-Cookie': await startSession('enrol') });
     },
@@ -169,9 +171,10 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
       // The set-up phrase is spent in the same step that stores the passkey it allowed, so two
       // people holding it cannot both get in.
       await db().transaction(async tx => {
+        // One recovery code or phrase allows one passkey: taking the session away comes first, so a second answer finds none.
+        if (current.kind === 'enrol' && !(await tx.execute(sql`DELETE FROM console_sessions WHERE id_hash=${current.hash} RETURNING id_hash`)).rows.length) throw fail(409, 'A passkey was already added with that code.');
         if (current.setupHash && !(await tx.execute(sql`INSERT INTO console_setup_phrases(phrase_hash) VALUES (${current.setupHash}) ON CONFLICT DO NOTHING RETURNING phrase_hash`)).rows.length) throw fail(409, 'That set-up phrase has already been used.');
         await tx.execute(sql`INSERT INTO console_passkeys(id,public_key,counter,transports,name,synced) VALUES (${credential.id},${Buffer.from(credential.publicKey).toString('base64url')},${credential.counter},${JSON.stringify(credential.transports || [])}::jsonb,${cleanName(body.name) || 'Passkey'},${Boolean(credentialBackedUp)})`);
-        if (current.kind === 'enrol') await tx.execute(sql`DELETE FROM console_sessions WHERE id_hash=${current.hash}`);
       });
       await logEvent(db(), 'passkey_added', cleanName(body.name) || 'Passkey');
       const left = Number((await db().execute(sql`SELECT count(*)::int AS n FROM console_recovery_codes WHERE used_at IS NULL`)).rows[0].n);
@@ -181,7 +184,7 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
     async 'touch-options'(body, current) {
       if (current?.kind !== 'full') throw fail(401, 'Sign in to the console.');
       const purpose = String(body.purpose || '');
-      if (!/^(add-passkey|remove-passkey|new-recovery-codes|open:[a-z0-9-]{2,40})$/.test(purpose)) throw fail(400, 'Bad request.');
+      if (!/^(add-passkey|remove-passkey|new-recovery-codes|(?:open|address):[a-z0-9-]{2,40})$/.test(purpose)) throw fail(400, 'Bad request.');
       return json(await touchOptions(purpose, current.hash));
     },
     async 'remove-passkey'(body, current) {
@@ -221,7 +224,7 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
     const body = await readChange(request, env);
     const run = Object.hasOwn(actions, body.action) ? actions[body.action] : null;
     if (!run) throw fail(400, 'Reload the console: this page is out of date.');
-    return run(body, current);
+    return run(body, current, request);
   });
 
   return { handler, requireAdministrator, confirm };

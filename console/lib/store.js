@@ -12,7 +12,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS console_challenges (id uuid PRIMARY KEY, challenge text NOT NULL, purpose text NOT NULL, session_hash text NOT NULL DEFAULT '', expires_at timestamptz NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS console_recovery_codes (code_hash text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(), used_at timestamptz)`,
   `CREATE TABLE IF NOT EXISTS console_setup_phrases (phrase_hash text PRIMARY KEY, used_at timestamptz NOT NULL DEFAULT now())`,
-  `CREATE TABLE IF NOT EXISTS console_attempts (id bigserial PRIMARY KEY, at timestamptz NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS console_attempts (id bigserial PRIMARY KEY, at timestamptz NOT NULL, from_hash text NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS console_events (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), kind text NOT NULL, detail text NOT NULL DEFAULT '')`,
 ];
 const ready = new WeakMap();
