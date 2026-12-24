@@ -29,7 +29,8 @@ it; `/admin` on a client's install keeps working until the release after it.
 - `/company/`, for the owner on their own install: company, contacts, receptionist wording,
   the monthly report, and every administrator visit with a button that ends an open one.
   Once the owner's contacts are saved, only the owner can change them.
-- Links to documents handed out during an administrator's visit stop working when it ends.
+- Links to documents handed out during an administrator's visit stop working when it ends,
+  the one that opens a draft written during the visit included. The owner's mailed link stays.
 - The older token sign-in works only where an install sets `NEON_AUTH_BASE_URL`; before, it fell
   back to a fixed address.
 - `npm run proving-ground:console` runs the console and two made-up client installs side by

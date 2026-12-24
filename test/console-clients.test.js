@@ -54,6 +54,22 @@ test('two windows do not write over each other; archive and restore bring back w
   await t.pg.close();
 });
 
+test('two saves at the same moment: one is kept, the other is told; a save never undoes an archive', async () => {
+  const t = await setup();
+  await t.send({ action: 'create', record: client('hilltop', 'Hilltop') });
+  const { version, ...record } = (await t.list())[0];
+  const named = name => ({ action: 'update', slug: 'hilltop', version, record: { ...record, company: { name } } });
+  const both = await Promise.all([t.send(named('First')), t.send(named('Second'))]);
+  assert.deepEqual(both.map(answer => answer.status).sort(), [200, 409]);
+  assert.equal((await t.list())[0].company.name, both[0].status === 200 ? 'First' : 'Second');
+  const next = (await t.list())[0], { version: now, ...later } = next;
+  const pair = await Promise.all([t.send({ action: 'update', slug: 'hilltop', version: now, record: { ...later, company: { name: 'Third' } } }), t.send({ action: 'archive', slug: 'hilltop' })]);
+  const after = (await t.list())[0];
+  assert.equal(pair.filter(answer => answer.status === 200).length, 1);
+  assert.equal(after.status === 'archived', pair[1].status === 200);
+  await t.pg.close();
+});
+
 test('rename moves the client and its crew code together, until its install has an address', async () => {
   const t = await setup();
   await t.send({ action: 'create', record: client('hiltop', 'Hilltop') });

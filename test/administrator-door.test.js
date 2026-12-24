@@ -8,6 +8,7 @@ import { PASS_MS, VISIT_MS, audienceFor, createConsoleVerifier, createEnterHandl
 import { doorSettings, endVisit, readLink, visitIsOpen } from '../lib/administrator-visits.js';
 import { createOwnerAuth } from '../lib/concierge/auth.js';
 import { createOwnerDocumentsListHandler } from '../lib/owner-documents-list.js';
+import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createCompanyDetailsHandler } from '../lib/company-details.js';
 import { OWNER_COOKIE, createOwnerLogin } from '../lib/owner-login.js';
 import { createInstallCaller, createOpenHandler, cleanStatus } from '../console/lib/installs.js';
@@ -165,6 +166,24 @@ test('a link handed out during a visit stops with the visit; the owner\'s own li
   await endVisit(one.db, visits[0].id, 'owner', one.clock.at);
   assert.equal(await read(his), null); assert.equal((await read(owners)).scope, 'review');
   for (const file of ['owner-documents', 'invoices', 'signoffs', 'jobs']) assert.ok(!/readOwnerToken\((url\.searchParams|form)\.get\('token'\)/.test(readFileSync(`lib/${file}.js`, 'utf8')), `lib/${file}.js reads its links through readLink`);
+  await one.pg.close();
+});
+
+test('a draft written during a visit opens for the visit only; the link the owner is mailed is the owner\'s own', async () => {
+  const one = install('hilltop', 'hilltop.example.com'), mailed = [];
+  const cookie = cookieOf(await one.enter((await (await one.ask(await token(one.mine))).json()).code));
+  const filled = await one.details(post(`${one.address}/api/company/details`, cookie, { version: '', details: { company: { name: 'Hilltop Plumbing', domain: '', logoUrl: '', brandColor: '#112233', timezone: 'America/Indiana/Indianapolis' }, owner: { signInEmail: 'rosa@example.com', notificationEmails: [], mobile: '' }, receptionist: { name: 'June', enabled: true, greeting: '', hours: '' } } }));
+  assert.equal(filled.status, 200, await filled.clone().text());
+  const papers = createOwnerDocumentHandler({ getDb: () => one.db, env: one.settings, now: () => one.clock.at, requireOwner: one.requireOwner, mail: async message => { mailed.push(message); return { id: 'm1' }; } });
+  const made = await papers.create(new Request(`${one.address}/api/owner/new-document`, { method: 'POST', headers: { cookie, origin: one.address, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ kind: 'quote', title: 'Kitchen drain', content: 'Clear the kitchen drain.', recipient: 'pat@example.com' }) }));
+  assert.equal(made.status, 303, await made.clone().text());
+  const his = made.headers.get('location'), owners = mailed.map(message => /https:\S+document\?token=\S+/.exec(message.body)?.[0]).find(Boolean);
+  assert.ok(owners, 'the owner is mailed a link');
+  const status = async url => (await papers.document(new Request(url))).status;
+  assert.deepEqual([await status(his), await status(owners)], [200, 200]);
+  const { visits } = await (await one.visits(get(one.address, cookie))).json();
+  await endVisit(one.db, visits[0].id, 'owner', one.clock.at);
+  assert.deepEqual([await status(his), await status(owners)], [401, 200]);
   await one.pg.close();
 });
 

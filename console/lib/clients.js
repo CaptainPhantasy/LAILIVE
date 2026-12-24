@@ -62,7 +62,13 @@ export async function clientBySlug(db, slug) {
 
 export function createClientsHandler({ getDb, requireAdministrator, confirm, env = process.env } = {}) {
   const db = () => getDb();
-  const write = record => db().execute(sql`UPDATE legacy_tenants SET platform=${JSON.stringify(record)}::jsonb, status=${record.status}, updated_at=now() WHERE slug=${record.slug}`);
+  const changed = () => fail(409, 'This client was changed in another window while you were editing. Reload to see it, then make your change again.');
+  // The version he was looking at is part of the write itself, so of two saves at the same
+  // moment one is kept and the other is told, and a save never undoes an archive.
+  const same = version => sql`date_trunc('milliseconds', updated_at)=${version}::timestamptz`;
+  const write = async (record, version) => {
+    if (!(await db().execute(sql`UPDATE legacy_tenants SET platform=${JSON.stringify(record)}::jsonb, status=${record.status}, updated_at=greatest(now(), updated_at + interval '1 millisecond') WHERE slug=${record.slug} AND ${same(version)} RETURNING slug`)).rows[0]) throw changed();
+  };
   const freeAddress = async record => {
     if (!record.address) return;
     const other = (await db().execute(sql`SELECT slug, platform->'company'->>'name' AS name FROM legacy_tenants WHERE platform->>'address'=${record.address} AND slug<>${record.slug}`)).rows[0];
@@ -86,14 +92,14 @@ export function createClientsHandler({ getDb, requireAdministrator, confirm, env
       if (!before) throw gone();
       const record = parse(body.record);
       if (record.slug !== before.slug) throw taken('slug', 'Use Rename to change the short name.');
-      if (String(body.version || '') !== before.version) throw fail(409, 'This client was changed in another window while you were editing. Reload to see it, then make your change again.');
+      if (String(body.version || '') !== before.version) throw changed();
       // Archiving has its own button, so an ordinary save never does or undoes it.
       if (before.status === 'archived') { record.status = 'archived'; if (before.archivedFrom) record.archivedFrom = before.archivedFrom; }
       else { if (record.status === 'archived') throw fail(400, 'Use Archive to archive a client.'); delete record.archivedFrom; }
       await freeAddress(record);
       // Open sends him to this address, so moving it takes the passkey, not just a signed-in browser.
       if (record.address !== before.address && record.address) await confirm(body, `address:${before.slug}`, current);
-      await write(record);
+      await write(record, before.version);
       return { slug: record.slug };
     },
     async rename(body) {
@@ -105,19 +111,20 @@ export function createClientsHandler({ getDb, requireAdministrator, confirm, env
       if (before.address) throw fail(409, 'Their install already runs under this short name, so changing it here would lock you out of it. It is fixed once the address is set.');
       if (await clientBySlug(db(), to)) throw taken('slug', 'Another client already uses this short name.');
       // The client and its FlipSpeak code move together or not at all.
-      await db().execute(sql`WITH moved AS (UPDATE legacy_tenants SET slug=${to}, platform=jsonb_set(platform,'{slug}',to_jsonb(${to}::text)), updated_at=now() WHERE slug=${before.slug} RETURNING slug) UPDATE flipspeak_access SET slug=${to}, updated_at=now() WHERE slug=${before.slug} AND EXISTS (SELECT 1 FROM moved)`);
+      const moved = (await db().execute(sql`WITH moved AS (UPDATE legacy_tenants SET slug=${to}, platform=jsonb_set(platform,'{slug}',to_jsonb(${to}::text)), updated_at=now() WHERE slug=${before.slug} AND ${same(before.version)} RETURNING slug), code AS (UPDATE flipspeak_access SET slug=${to}, updated_at=now() WHERE slug=${before.slug} AND EXISTS (SELECT 1 FROM moved)) SELECT slug FROM moved`)).rows[0];
+      if (!moved) throw changed();
       return { slug: to };
     },
     async archive(body) {
       const before = await clientBySlug(db(), body.slug);
       if (!before) throw gone();
-      if (before.status !== 'archived') { await write({ ...stripped(before), status: 'archived', archivedFrom: before.status }); await logEvent(db(), 'client_archived', before.company.name); }
+      if (before.status !== 'archived') { await write({ ...stripped(before), status: 'archived', archivedFrom: before.status }, before.version); await logEvent(db(), 'client_archived', before.company.name); }
       return { slug: before.slug };
     },
     async restore(body) {
       const before = await clientBySlug(db(), body.slug);
       if (!before) throw gone();
-      if (before.status === 'archived') { const { archivedFrom, ...record } = stripped(before); await write({ ...record, status: archivedFrom || 'waiting' }); await logEvent(db(), 'client_restored', before.company.name); }
+      if (before.status === 'archived') { const { archivedFrom, ...record } = stripped(before); await write({ ...record, status: archivedFrom || 'waiting' }, before.version); await logEvent(db(), 'client_restored', before.company.name); }
       return { slug: before.slug };
     },
   };

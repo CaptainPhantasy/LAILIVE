@@ -60,7 +60,12 @@ function setHash(hash, replace) {
   if (replace) history.replaceState(null, '', hash); else location.hash = hash;
   setTimeout(() => { state.quiet = false; }, 0);
 }
-const mayLeave = target => (!isDirty() || sameRecord(target, state.route)) ? true : askDialog({ title: 'Discard unsaved changes?', body: `Your changes to ${$('company-name').value.trim() || 'this client'} have not been saved.`, confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', tone: 'danger' });
+// While a save is on its way its answer belongs to the client on the page, so the page stays there.
+const mayLeave = target => {
+  if (sameRecord(target, state.route)) return true;
+  if (state.saving) { setStatus('Still saving. Try again in a moment.'); return false; }
+  return !isDirty() || askDialog({ title: 'Discard unsaved changes?', body: `Your changes to ${$('company-name').value.trim() || 'this client'} have not been saved.`, confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', tone: 'danger' });
+};
 async function go(hash, { replace = false } = {}) {
   const target = parse(hash);
   if (!(await mayLeave(target))) return;
@@ -70,7 +75,7 @@ async function go(hash, { replace = false } = {}) {
 addEventListener('hashchange', async () => {
   if (state.quiet || !state.loaded) return;
   const target = parse(location.hash);
-  if (isDirty() && !sameRecord(target, state.route)) { setHash(hashOf(state.route), true); if (!(await mayLeave(target))) return; setHash(hashOf(target), true); }
+  if ((state.saving || isDirty()) && !sameRecord(target, state.route)) { setHash(hashOf(state.route), true); if (!(await mayLeave(target))) return; setHash(hashOf(target), true); }
   applyRoute(target);
 });
 addEventListener('beforeunload', event => { if (isDirty()) { event.preventDefault(); event.returnValue = ''; } });
@@ -250,6 +255,7 @@ $('client-form').addEventListener('submit', async event => {
   const errors = checkClient(record, { mobileOk: normalizeMobile($('contact-mobile').value) !== null, taken: isNew && Boolean(clientOf(record.slug)) });
   if (Object.keys(errors).length) { showErrors(errors); return; }
   const button = $('save-client'); button.disabled = true; button.classList.add('is-busy'); $('save-label').textContent = 'Saving…'; setStatus('');
+  state.saving = true;
   // The fields hold still while it saves, so what is marked Saved is what was sent.
   for (const section of document.querySelectorAll('#client-form .sect')) section.inert = true;
   try {
@@ -262,6 +268,7 @@ $('client-form').addEventListener('submit', async event => {
     const client = clientOf(record.slug);
     state.savedSlug = record.slug;
     clearErrors();
+    state.saving = false;
     if (isNew) { state.editing = null; await go(`#/c/${encodeURIComponent(record.slug)}/client`, { replace: true }); state.savedSlug = record.slug; setStatus(`${record.company.name} was added.`, 'good'); }
     else { fill(client); state.editing.version = client.version; state.editing.snapshot = JSON.stringify(read()); dress(client); setStatus('Saved', 'good'); if (client.address !== addressBefore) loadHealth(client); }
   } catch (error) {
@@ -270,6 +277,7 @@ $('client-form').addEventListener('submit', async event => {
     for (const issue of error.issues || []) { const id = fieldForIssue(issue.path); if (id && !found[id]) found[id] = issue.message; }
     if (Object.keys(found).length) showErrors(found); else setStatus(error.message, 'error');
   } finally {
+    state.saving = false;
     for (const section of document.querySelectorAll('#client-form .sect')) section.inert = false;
     button.classList.remove('is-busy');
     if (state.editing) { syncSaveBar(); renderMarks(); renderList(); }
