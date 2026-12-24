@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { VISITOR_NOTICE_VERSION, CAPTURE_LIMIT, publicCapturePage, eligibleCaptureField, explicitIdentifierField, contactCandidate, visitorPayload, recentCaptureAttempts } from '../dist/visitor-contact.js';
 import { visitorInput } from '../lib/concierge/identifiers.js';
 
-test('capture excludes owner and local-only contact health pages and never accepts query context', () => {
-  for(const path of ['/owner','/owner/','/owner/index.html','/contact-health','/contact-health/','/api/visitor','//other.test','/brief/?email=a@example.test','/brief/#name']) assert.equal(publicCapturePage(path),false,path);
+test('capture excludes the local-only contact health page and never accepts query context', () => {
+  for(const path of ['/contact-health','/contact-health/','/api/visitor','//other.test','/brief/?email=a@example.test','/brief/#name']) assert.equal(publicCapturePage(path),false,path);
   for(const path of ['/','/intake/','/solutions/','/board/','/deal/']) assert.equal(publicCapturePage(path),true,path);
 });
 
@@ -52,7 +52,7 @@ test('payload matches real backend schema and includes only allowed context and 
   assert.deepEqual(payload.signals,{collection:'notice-shown',inquiryReply:true,marketing:false});
   assert.deepEqual(Object.keys(payload),['visitorId','page','fieldName','value','noticeVersion','signals']);
   assert.equal(visitorPayload({...payload,visitorId:'not-an-id'}),null);
-  assert.equal(visitorPayload({...payload,page:'/owner/'}),null);
+  assert.equal(visitorPayload({...payload,page:'/contact-health/'}),null);
 });
 
 test('local request budget is bounded to 60 per rolling hour, discarding invalid timestamps', () => {

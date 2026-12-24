@@ -1,7 +1,7 @@
 {
   "name": "legacy-ai-website",
   "private": true,
-  "version": "2.0.1",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "website-only": "node scripts/website-only.mjs",

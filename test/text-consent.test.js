@@ -10,7 +10,7 @@ import { practiceCalendar } from '../lib/practice.js';
 import { consentWording, wordingVersion } from '../lib/texting-rules.js';
 
 const site = 'https://legacyai.space', now = Date.parse('2026-12-28T15:00:00Z'), words = consentWording('Legacy AI');
-async function booked(t, env = { FRONTDESK_SMS_FROM: '+18124123454' }) {
+async function booked(t, env = { SITE_TEXT_NUMBER: '+18124123454' }) {
   const pg = new PGlite(), db = drizzle(pg); t.after(() => pg.close());
   const page = createBookingPage({ getDb: () => db, env, now: () => now, booking: createLiveBooking({ getDb: () => db, env, provider: practiceCalendar(LEGACY_BOOKING_CALENDAR_ID), now: () => now }), mail: async () => true, log: () => {} });
   const shown = await (await page(new Request(`${site}/api/book?from=2026-12-30`))).json();

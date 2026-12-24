@@ -133,45 +133,6 @@ test('a Zapier freeBusy projection of an inserted event stays uncertain until a 
   assert.equal(provider.calls.length, 1);
 }));
 
-test('reconcile confirms a stored uncertain reservation from the calendar without inserting a second event', async () => withBooking(async ({ booking, provider, pg }) => {
-  const original = provider.insert;
-  provider.insert = async event => { await original(event); throw new Error('Response lost'); };
-  blindReads(provider);
-  assert.equal((await booking.reserve(details)).booked, false);
-  const row = (await pg.query('SELECT request_id, event_id FROM legacy_live_bookings')).rows[0];
-  const result = await booking.reconcile({ requestId: row.request_id });
-  assert.equal(result.booked, true); assert.equal(result.reconciled, true); assert.equal(result.status, 'confirmed');
-  assert.equal(result.eventId, row.event_id); assert.equal(result.alreadyConfirmed, false);
-  assert.equal((await pg.query('SELECT status FROM legacy_live_bookings')).rows[0].status, 'confirmed');
-  assert.equal(provider.calls.length, 1);
-  let reads = 0; const read = provider.get;
-  provider.get = async id => { reads++; return read(id); };
-  assert.equal((await booking.reconcile({ requestId: row.request_id })).alreadyConfirmed, true);
-  assert.equal(reads, 0);
-}));
-
-test('reconcile never confirms a cancelled, moved, missing or foreign reservation', async () => withBooking(async ({ booking, provider, pg }) => {
-  const original = provider.insert;
-  provider.insert = async event => { await original(event); throw new Error('Response lost'); };
-  blindReads(provider);
-  await booking.reserve(details);
-  const row = (await pg.query('SELECT request_id, event_id FROM legacy_live_bookings')).rows[0];
-  const event = provider.events.get(row.event_id), status = async () => (await pg.query('SELECT status FROM legacy_live_bookings')).rows[0].status;
-  provider.events.set(event.id, { ...event, status: 'cancelled' });
-  assert.equal((await booking.reconcile({ requestId: row.request_id })).mismatch, true);
-  provider.events.set(event.id, { ...event, extendedProperties: { private: { legacyBooking: 'someone-else' } } });
-  assert.equal((await booking.reconcile({ requestId: row.request_id })).mismatch, true);
-  provider.events.set(event.id, { ...event, start: { dateTime: '2026-10-19T18:00:00Z' } });
-  assert.equal((await booking.reconcile({ requestId: row.request_id })).mismatch, true);
-  provider.events.delete(event.id);
-  const missing = await booking.reconcile({ requestId: row.request_id });
-  assert.equal(missing.booked, false); assert.equal(missing.uncertain, true);
-  assert.equal(await status(), 'uncertain');
-  assert.equal((await booking.reconcile({ requestId: 'no-such-request' })).status, 'not_found');
-  assert.equal((await booking.reconcile({ requestId: 'bad id!' })).status, 'invalid');
-  assert.equal(provider.calls.length, 1);
-}));
-
 test('a pending external write excludes a competing caller before provider completion', async () => withBooking(async ({ booking, provider }) => {
   let release, started;
   const signal = new Promise(resolve => { started = resolve; });
@@ -311,21 +272,3 @@ test('calendar isolation rejects missing, primary and every other calendar befor
   }
 });
 
-test('stage 2 review: a client deployment books on its own dedicated calendar, never Legacy AI\'s or a primary one', async () => {
-  const base = { BOOKING_ZAPIER_MCP_URL: 'https://mcp.zapier.com/api/mcp/test', BOOKING_ZAPIER_GET_TOOL: 'google_get', BOOKING_ZAPIER_WRITE_TOOL: 'google_write', TENANT_SLUG: 'fixture-plumbing' };
-  const own = `${'c'.repeat(64)}@group.calendar.google.com`;
-  const provider = createBookingCalendarProvider({ env: { ...base, BOOKING_CALENDAR_ID: own }, fetcher: async () => { throw new Error('no network in this check'); } });
-  assert.equal(provider.configured, true);
-  assert.equal(provider.calendarId, own);
-  for (const calendarId of [undefined, '', 'primary', 'owner@example.com', LEGACY_BOOKING_CALENDAR_ID, `${own} `]) {
-    let fetches = 0;
-    const refused = createBookingCalendarProvider({ env: { ...base, ...(calendarId === undefined ? {} : { BOOKING_CALENDAR_ID: calendarId }) }, fetcher: async () => { fetches++; throw new Error('No calendar request is permitted.'); } });
-    assert.equal(refused.configured, false);
-    assert.notEqual(refused.calendarId, LEGACY_BOOKING_CALENDAR_ID);
-    await assert.rejects(refused.busy('2026-10-19T16:00:00Z', '2026-10-19T20:00:00Z'), /this company's dedicated booking calendar is not configured/);
-    assert.equal(fetches, 0);
-  }
-  // Legacy AI's own deployment is unchanged: only its dedicated calendar.
-  assert.equal(createBookingCalendarProvider({ env: { ...base, TENANT_SLUG: 'legacy-ai', BOOKING_CALENDAR_ID: own } }).configured, false);
-  assert.equal(createBookingCalendarProvider({ env: { ...base, TENANT_SLUG: 'legacy-ai', BOOKING_CALENDAR_ID: LEGACY_BOOKING_CALENDAR_ID } }).configured, true);
-});

@@ -102,7 +102,7 @@
     const first = state.slots[0];
     state.day = first ? dayKey(first.start) : state.from;
     state.slot = null;
-    // A link the owner got from Darla picks its time when it is still open.
+    // A link that names a time picks it when it is still open.
     if (wanted) {
       const match = state.slots.find(slot => slot.start === wanted);
       if (match) { state.day = dayKey(match.start); state.slot = match; }
@@ -118,7 +118,7 @@
   $('next').addEventListener('click', () => { if (state.checking) return; state.from = addDays(state.from, 7); load(); });
 
   const field = id => $(id).value.trim();
-  // Details a Darla booking link carries in, for the owner to check and confirm.
+  // Details a link carries in, for the visitor to check and confirm.
   const params = new URLSearchParams(location.search);
   for (const id of ['name', 'email', 'phone', 'need']) { const value = (params.get(id) || '').slice(0, id === 'need' ? 500 : id === 'email' ? 254 : 120); if (value) $(id).value = value; }
   $('form').addEventListener('submit', event => {

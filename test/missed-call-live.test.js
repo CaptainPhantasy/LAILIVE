@@ -6,9 +6,9 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { createMissedCallLiveHandler, MISSED_CALL_MESSAGE } from '../lib/missed-call-live.js';
 
 const env = {
-  MISSED_CALL_DEMO_ENABLED: 'true', FRONTDESK_CUSTOMER_SMS_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true',
-  MISSED_CALL_WEBHOOK_URL: 'https://demo.example/api/frontdesk/missed-call',
-  MISSED_CALL_DEMO_NUMBER: '+18125550100', FRONTDESK_SMS_FROM: '+18125550200',
+  MISSED_CALL_DEMO_ENABLED: 'true', SITE_TEXTING_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true',
+  MISSED_CALL_WEBHOOK_URL: 'https://demo.example/api/missed-call',
+  MISSED_CALL_DEMO_NUMBER: '+18125550100', SITE_TEXT_NUMBER: '+18125550200',
   SIGNALWIRE_SPACE_HOST: 'example.signalwire.com', SIGNALWIRE_PROJECT_ID: '00000000-0000-4000-8000-000000000001',
   SIGNALWIRE_API_TOKEN: 'test-api-token', SIGNALWIRE_SIGNING_KEY: 'test-signing-key', RECEPTIONIST_WEBHOOK_SECRET: 'test-inbound-secret',
 };
@@ -40,9 +40,9 @@ async function fixture({ fetcher, config = env, answers = true, time = () => clo
 }
 
 test('disabled or invalid configuration never touches storage or sends; both enable flags are required', async () => {
-  for (const overrides of [{ MISSED_CALL_DEMO_ENABLED: undefined }, { FRONTDESK_CUSTOMER_SMS_ENABLED: undefined }, { TEXTING_REGISTRATION_APPROVED: undefined },
+  for (const overrides of [{ MISSED_CALL_DEMO_ENABLED: undefined }, { SITE_TEXTING_ENABLED: undefined }, { TEXTING_REGISTRATION_APPROVED: undefined },
     { SIGNALWIRE_SIGNING_KEY: undefined }, { SIGNALWIRE_SPACE_HOST: 'attacker.example' },
-    { MISSED_CALL_WEBHOOK_URL: 'http://demo.example/api/frontdesk/missed-call' }]) {
+    { MISSED_CALL_WEBHOOK_URL: 'http://demo.example/api/missed-call' }]) {
     const handler = createMissedCallLiveHandler({ env: { ...env, ...overrides },
       getDb: () => assert.fail('disabled handler accessed storage'), fetcher: () => assert.fail('disabled handler sent SMS') });
     assert.equal((await handler(signed('voice'))).status, 503);
@@ -61,7 +61,7 @@ test('real SDK validates the complete form and canonical URL before any database
       'X-SignalWire-Signature': emptySignature }, body: new URLSearchParams({ AccountSid: env.SIGNALWIRE_PROJECT_ID, Digits: '1' }) }))).status, 401);
     assert.equal((await f.handler(signed('voice', { AccountSid: 'wrong-project' }))).status, 400);
     assert.equal((await f.handler(signed('voice', { To: '+18125550999' }))).status, 400);
-    assert.equal((await f.handler(signed('voice', {}, { url: 'https://wrong.example/api/frontdesk/missed-call?stage=voice' }))).status, 401);
+    assert.equal((await f.handler(signed('voice', {}, { url: 'https://wrong.example/api/missed-call?stage=voice' }))).status, 401);
     assert.equal((await f.handler(new Request(env.MISSED_CALL_WEBHOOK_URL))).status, 405);
     assert.equal(f.sent.length, 0);
     assert.equal((await f.pg.query("SELECT to_regclass('legacy_missed_call_demo') AS name")).rows[0].name, null);
@@ -74,7 +74,7 @@ test('signed consent plus completed call sends exactly one API request to the ac
   const f = await fixture({ fetcher: async (url, init) => {
     requests++; const form = new URLSearchParams(init.body);
     assert.equal(url, `https://${env.SIGNALWIRE_SPACE_HOST}/api/laml/2010-04-01/Accounts/${env.SIGNALWIRE_PROJECT_ID}/Messages.json`);
-    assert.equal(form.get('To'), caller); assert.equal(form.get('From'), env.FRONTDESK_SMS_FROM);
+    assert.equal(form.get('To'), caller); assert.equal(form.get('From'), env.SITE_TEXT_NUMBER);
     assert.equal(form.get('Body'), MISSED_CALL_MESSAGE); assert.equal(form.get('MaxPrice'), '0.02');
     assert.equal(init.redirect, 'error');
     started(); await waiting; return accepted(form);
@@ -140,7 +140,7 @@ test('durable quotas serialize different calls from one caller and cap all calle
     assert.equal((await f.pg.query("SELECT count(*) AS count FROM legacy_missed_call_demo WHERE suppression_reason='caller_limit'")).rows[0].count, 1);
     await f.pg.query(`INSERT INTO legacy_missed_call_demo(call_id,caller,demo_number,sms_from,disclosure_version,created_at,updated_at,attempt_at,dispatch_state)
       SELECT 'seed-' || x, '+1812555' || lpad(x::text,4,'0'), $1, $2, 'test', $3, $3, $3, 'unknown' FROM generate_series(1,19) x`,
-    [env.MISSED_CALL_DEMO_NUMBER, env.FRONTDESK_SMS_FROM, clock.toISOString()]);
+    [env.MISSED_CALL_DEMO_NUMBER, env.SITE_TEXT_NUMBER, clock.toISOString()]);
     const next = { CallSid: 'over-global-limit', From: '+18125550800' };
     await f.prepare(next); await f.ended(next); assert.equal(f.sent.length, 1);
     assert.equal((await f.pg.query("SELECT suppression_reason FROM legacy_missed_call_demo WHERE call_id='over-global-limit'")).rows[0].suppression_reason, 'global_limit');
@@ -155,7 +155,7 @@ test('uncertain POST outcomes are never retried, and a later authenticated deliv
   try {
     await f.prepare(); assert.equal((await f.ended()).status, 200); await f.ended(); assert.equal(requests, 1);
     assert.equal((await f.pg.query('SELECT dispatch_state FROM legacy_missed_call_demo')).rows[0].dispatch_state, 'unknown');
-    const values = { MessageSid: 'actual-message', MessageStatus: 'delivered', From: env.FRONTDESK_SMS_FROM, To: caller };
+    const values = { MessageSid: 'actual-message', MessageStatus: 'delivered', From: env.SITE_TEXT_NUMBER, To: caller };
     const disabled = createMissedCallLiveHandler({ ...f.dependencies, env: { ...env, MISSED_CALL_DEMO_ENABLED: 'false' } });
     assert.equal((await disabled(signed('message-status', { ...values, MessageStatus: 'constructor' }, { url: statusUrl }))).status, 400);
     assert.equal((await disabled(signed('message-status', values, { url: statusUrl }))).status, 200);
@@ -173,7 +173,7 @@ test('delivery callback arriving before the API response is retained without sta
   f = await fixture({ fetcher: async (_url, init) => {
     const form = new URLSearchParams(init.body);
     const result = await f.handler(signed('message-status', { MessageSid: 'message-1', MessageStatus: 'delivered',
-      From: env.FRONTDESK_SMS_FROM, To: caller }, { url: form.get('StatusCallback') }));
+      From: env.SITE_TEXT_NUMBER, To: caller }, { url: form.get('StatusCallback') }));
     assert.equal(result.status, 200); return accepted(form);
   } });
   try {

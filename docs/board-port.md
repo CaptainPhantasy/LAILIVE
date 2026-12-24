@@ -1,4 +1,4 @@
-# Real Board backend port for LAILIVE
+# Real Board backend port for the website
 
 Prepared 25 September 2026. Implemented separately in this folder; not deployed. No model request, credential-value inspection, domain change, or modification to the main site/GitHub checkout occurred.
 
@@ -18,7 +18,7 @@ The existing backend is one AI SDK generation whose system prompt describes five
 
 ## Minimal integration
 
-1. Copy `api/board.js` and `lib/board-handler.js` into the LAILIVE repository root's corresponding directories. Do not copy `node_modules` or provenance into the served static assets.
+1. Copy `api/board.js` and `lib/board-handler.js` into this repository root's corresponding directories. Do not copy `node_modules` or provenance into the served static assets.
 2. Merge this folder's package dependencies and `type: module` into the root package manifest, preserving the parent task's build script. Commit the resulting lockfile. If using this package/lock as the root starting point, add the existing static-site build command and the desired test script deliberately.
 3. Merge `vercel.fragment.json` into the parent's Vercel configuration. The function must be discovered as `/api/board`, separate from `dist` static files. Use the plain/static framework setting, not the former Next.js setting; the parent owns exact build/output configuration.
 4. Keep the existing browser request to `/api/board`; that path must invoke this native function. There is no `legacyai.space` fetch in this port, so the deployment serves its own backend with no proxy loop.
@@ -33,8 +33,8 @@ No Anthropic/OpenAI direct API key, database, Redis, or other endpoint is refere
 
 ## Deliberate compatibility/protection changes
 
-- Added the current LAILIVE proxy's method/Origin protections to the direct backend; cross-origin browser requests are rejected when Origin is supplied. Server requests without Origin remain permitted, preserving the Sites proxy path. This is not authentication or durable abuse prevention.
-- Preserved LAILIVE's 8–500-character visible/input contract, which is stricter than the old standalone backend's 8–2000 limit.
+- Added the existing proxy's method/Origin protections to the direct backend; cross-origin browser requests are rejected when Origin is supplied. Server requests without Origin remain permitted, preserving the Sites proxy path. This is not authentication or durable abuse prevention.
+- Preserved the website's 8–500-character visible/input contract, which is stricter than the old standalone backend's 8–2000 limit.
 - Applied a 4096-byte streaming body limit plus the Content-Length check, so chunked bodies cannot bypass the cap.
 - Disabled SDK-level automatic retries (`maxRetries: 0`) while retaining the original explicit Gateway fallback. This intentionally limits accidental repeated paid calls; the model fallback still has its own Gateway behavior.
 - Omitted raw provider error details from public errors; retained meaningful error category/status. No secret values were read or copied.

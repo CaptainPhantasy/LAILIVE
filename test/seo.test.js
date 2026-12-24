@@ -38,12 +38,8 @@ test('every public page has a unique title, description, canonical, social card 
   }
 });
 
-test('old owner links stay out of search indexes while staying crawlable', () => {
-  const vercel = JSON.parse(read('vercel.json'));
-  const ownerHeaders = vercel.headers.find(h => h.source === '/owner/(.*)');
-  assert(ownerHeaders && ownerHeaders.headers.some(h => h.key === 'X-Robots-Tag' && h.value.includes('noindex')), 'vercel.json must send X-Robots-Tag noindex for /owner/');
+test('robots.txt welcomes crawlers and blocks only the API', () => {
   const robots = read('dist/robots.txt');
-  assert(!/Disallow: \/owner\//.test(robots), 'robots.txt must not block /owner/, or crawlers can never read its noindex directive');
   assert.match(robots, /Disallow: \/api\//);
   for (const bot of ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'PerplexityBot', 'Google-Extended', 'Bingbot', 'Applebot', 'Amazonbot']) assert(robots.includes(`User-agent: ${bot}`), `robots.txt should name ${bot}`);
   assert.match(robots, /Sitemap: https:\/\/legacyai\.space\/sitemap\.xml/);

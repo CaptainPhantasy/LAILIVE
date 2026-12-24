@@ -19,15 +19,15 @@ service. Initial pilot limits are one attempt per caller per rolling 24 hours an
 
 ## Configuration and routing
 
-`MISSED_CALL_DEMO_ENABLED=true` and both texting switches (docs/customer-texting.md) are
-required. Leave either unset/false until the owner has allocated a number and the
+`MISSED_CALL_DEMO_ENABLED=true` and both texting switches (`SITE_TEXTING_ENABLED` and
+`TEXTING_REGISTRATION_APPROVED`) are required. Leave either unset/false until the owner has allocated a number and the
 registered sender and consent use case are ready.
 
 | Setting | Purpose |
 | --- | --- |
 | `MISSED_CALL_DEMO_NUMBER` | E.164 dedicated voice demo number, explicitly allocated by the owner |
-| `FRONTDESK_SMS_FROM` | Approved E.164 SMS sender; replies continue through the existing frontdesk SMS handler |
-| `MISSED_CALL_WEBHOOK_URL` | Exact public HTTPS URL ending `/api/frontdesk/missed-call`, no query string |
+| `SITE_TEXT_NUMBER` | Approved E.164 SMS sender; the website receives no replies |
+| `MISSED_CALL_WEBHOOK_URL` | Exact public HTTPS URL ending `/api/missed-call`, no query string |
 | `SIGNALWIRE_SPACE_HOST` | Existing project host ending `.signalwire.com` |
 | `SIGNALWIRE_PROJECT_ID` | Existing project UUID |
 | `SIGNALWIRE_API_TOKEN` | Existing token with Messaging scope |
@@ -39,13 +39,11 @@ VoiceUrl would be `MISSED_CALL_WEBHOOK_URL?stage=voice` (POST). Its number-level
 StatusCallback would be `MISSED_CALL_WEBHOOK_URL?stage=call-ended` (POST). The
 greeting generates its own `stage=consent` action. Message creation supplies its
 own signed `stage=message-status` callback with a persisted correlation token.
-Do not replace another service's number routing. This code makes no such changes.
+Do not move a number that is already in use. This code makes no such changes.
 
-The existing `legacy_frontdesk_sms` inbox must exist and receive replies to
-`FRONTDESK_SMS_FROM`; unavailable history fails closed. The most recent matching
-STOP/STOPALL/UNSUBSCRIBE/CANCEL/END/QUIT/REVOKE/OPT OUT blocks a send. Only a later
-START or UNSTOP removes that block, and a fresh call still needs DTMF consent.
-This does not itself correct opt-out handling in other outbound SMS code paths.
+The website receives no texts, so it cannot see who replied STOP. Until
+`createMissedCallLiveHandler` is given an `optedOut` answer, every caller counts as
+opted out and nothing is sent. That has to be settled before the demo is switched on.
 
 ## Acceptance and failure handling
 

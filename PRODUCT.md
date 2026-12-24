@@ -5,7 +5,7 @@ Legacy AI's public website, legacyai.space.
 - **Who it is for:** owners of small service businesses, ten or fewer employees down to one person.
 - **What it does:** says what Legacy AI does and what it costs to start, lets a visitor try the working tools, and gets an inquiry, a booked call or a message to Douglas.
 - **Who runs it:** Douglas. He is told by email; the website has no sign-in.
-- **What it is not:** the office software. That is Easy Street, and it lives elsewhere. See the rule in `README.md`.
+- **What belongs here:** only what is on the website's list. See the rule in `README.md`.
 
 ## Look
 

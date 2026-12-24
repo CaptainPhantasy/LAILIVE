@@ -72,7 +72,7 @@ test('a Confirm whose calendar answer was lost after the write is booked on that
   assert.equal(sent.length, 1);
 }));
 
-test('the visitor reads the page\'s own words, never the engine\'s instructions for the phone agent', async () => setup(async ({ slots, post, check, later, provider }) => {
+test('the visitor reads the page\'s own words, never the booking engine\'s own notes', async () => setup(async ({ slots, post, check, later, provider }) => {
   provider.state.drop = true; provider.state.blind = true;
   const requestId = randomUUID();
   const first = await read(await post({ requestId, slotStart: slots[0].start }));
@@ -253,9 +253,9 @@ test('the chat and the phone never correct in place: the same key and time with 
   const db = drizzle(new PGlite());
   const booking = createLiveBooking({ getDb: () => db, env: client, provider, now: () => START });
   const requestId = `closer:session-1:${'a'.repeat(16)}`;
-  const first = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@example.com', approved: true, requestId }, { company: 'Fixture Plumbing', need: 'Leaking water heater', schedule: { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 } });
+  const first = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@example.com', approved: true, requestId }, { need: 'Leaking water heater', schedule: { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 } });
   assert.equal(first.booked, true);
-  const second = await booking.reserve({ slotStart: slots[0].start, name: 'Tom Miller', email: 'tom@example.com', approved: true, requestId }, { company: 'Fixture Plumbing', need: 'Kitchen drain', schedule: { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 } });
+  const second = await booking.reserve({ slotStart: slots[0].start, name: 'Tom Miller', email: 'tom@example.com', approved: true, requestId }, { need: 'Kitchen drain', schedule: { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 } });
   assert.equal(second.booked, false);
   assert.equal(second.conflict, true, 'another person on the same hour is a taken time, not a correction');
   assert.equal(second.detailsChanged, undefined);
@@ -376,8 +376,8 @@ test('in the chat a second call for the same booking, with the need worded diffe
   const schedule = { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 };
   const requestId = `closer:session-1:${'b'.repeat(16)}`;
   const details = { slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@example.com', approved: true, requestId };
-  assert.equal((await booking.reserve(details, { company: 'Fixture Plumbing', need: 'Leaking water heater', schedule })).booked, true);
-  const again = await booking.reserve(details, { company: 'Fixture Plumbing', need: 'Water heater is leaking', schedule });
+  assert.equal((await booking.reserve(details, { need: 'Leaking water heater', schedule })).booked, true);
+  const again = await booking.reserve(details, { need: 'Water heater is leaking', schedule });
   assert.equal(again.booked, true); assert.equal(again.replay, true);
   assert.equal(provider.calls.length, 1); assert.equal(provider.patches.length, 0);
 }));
@@ -445,18 +445,18 @@ test('chat and phone: a corrected retry after a write that never landed books wi
   const schedule = { days: [1, 2, 3, 4, 5], start: 8 * 60, end: 17 * 60 };
   const requestId = `closer:session-1:${'c'.repeat(16)}`;
   provider.state.drop = 1; provider.state.blind = true;
-  const first = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@exmaple.com', approved: true, requestId }, { company: 'Fixture Plumbing', schedule });
+  const first = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@exmaple.com', approved: true, requestId }, { schedule });
   assert.equal(first.booked, false); assert.equal(provider.events.size, 0);
   provider.state.blind = false; clock.now += SETTLED;
-  const fixed = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@example.com', approved: true, requestId }, { company: 'Fixture Plumbing', schedule });
+  const fixed = await booking.reserve({ slotStart: slots[0].start, name: 'Dana Miller', email: 'dana@example.com', approved: true, requestId }, { schedule });
   assert.equal(fixed.booked, true, 'nothing was booked, so the corrected details book');
   assert.equal(provider.events.size, 1);
   assert.deepEqual([...provider.events.values()][0].attendees.map(person => person.email), ['dana@example.com']);
   // While the earlier attempt is still unsettled, other details are not told the hour is taken.
   const other = `closer:session-2:${'d'.repeat(16)}`;
   provider.state.drop = 1; provider.state.blind = true;
-  await booking.reserve({ slotStart: slots.at(-1).start, name: 'Eve Park', email: 'eve@exmaple.com', approved: true, requestId: other }, { company: 'Fixture Plumbing', schedule });
-  const early = await booking.reserve({ slotStart: slots.at(-1).start, name: 'Eve Park', email: 'eve@example.com', approved: true, requestId: other }, { company: 'Fixture Plumbing', schedule });
+  await booking.reserve({ slotStart: slots.at(-1).start, name: 'Eve Park', email: 'eve@exmaple.com', approved: true, requestId: other }, { schedule });
+  const early = await booking.reserve({ slotStart: slots.at(-1).start, name: 'Eve Park', email: 'eve@example.com', approved: true, requestId: other }, { schedule });
   assert.equal(early.booked, false); assert.equal(early.conflict, undefined); assert.equal(early.uncertain, true);
 }));
 

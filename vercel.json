@@ -12,7 +12,7 @@
     "api/concierge.js": {
       "maxDuration": 60
     },
-    "api/frontdesk/missed-call.js": {
+    "api/missed-call.js": {
       "maxDuration": 30
     },
     "api/voice-report.js": {
@@ -26,9 +26,6 @@
       "maxDuration": 60
     },
     "api/book.js": {
-      "maxDuration": 60
-    },
-    "api/moved.js": {
       "maxDuration": 60
     }
   },
@@ -56,54 +53,6 @@
     {
       "source": "/texting-terms/",
       "destination": "/api/texting-terms"
-    },
-    {
-      "source": "/owner",
-      "destination": "/api/moved?moved=/owner"
-    },
-    {
-      "source": "/owner/:path*",
-      "destination": "/api/moved?moved=/owner/:path*"
-    },
-    {
-      "source": "/admin",
-      "destination": "/api/moved?moved=/admin"
-    },
-    {
-      "source": "/admin/:path*",
-      "destination": "/api/moved?moved=/admin/:path*"
-    },
-    {
-      "source": "/api/owner/:path*",
-      "destination": "/api/moved?moved=/api/owner/:path*"
-    },
-    {
-      "source": "/api/admin/:path*",
-      "destination": "/api/moved?moved=/api/admin/:path*"
-    },
-    {
-      "source": "/api/frontdesk/:path*",
-      "destination": "/api/moved?moved=/api/frontdesk/:path*"
-    },
-    {
-      "source": "/api/assistant/:path*",
-      "destination": "/api/moved?moved=/api/assistant/:path*"
-    },
-    {
-      "source": "/api/stripe/:path*",
-      "destination": "/api/moved?moved=/api/stripe/:path*"
-    },
-    {
-      "source": "/api/flipspeak/:path*",
-      "destination": "/api/moved?moved=/api/flipspeak/:path*"
-    },
-    {
-      "source": "/api/receptionist-agent",
-      "destination": "/api/moved?moved=/api/receptionist-agent"
-    },
-    {
-      "source": "/api/receptionist-agent/:path*",
-      "destination": "/api/moved?moved=/api/receptionist-agent/:path*"
     }
   ],
   "headers": [
@@ -113,15 +62,6 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=300, must-revalidate"
-        }
-      ]
-    },
-    {
-      "source": "/owner/(.*)",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow"
         }
       ]
     },

@@ -16,7 +16,7 @@ async function copy(t) {
   const knocks = [], trap = net.createServer(socket => { knocks.push(socket.remotePort); socket.destroy(); });
   await new Promise(resolve => trap.listen(0, '127.0.0.1', resolve));
   const live = `postgres://live:live@127.0.0.1:${trap.address().port}/live`;
-  const child = spawn(process.execPath, ['scripts/practice-copy.mjs'], { env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: '0', DATABASE_URL: live, POSTGRES_URL: live, RESEND_API_KEY: 're_live', OWNER_NOTIFY_WEBHOOK_URL: 'https://hooks.example/live', AI_GATEWAY_API_KEY: 'live', VERCEL_OIDC_TOKEN: 'live', STRIPE_SECRET_KEY: 'sk_live_x', SIGNALWIRE_API_TOKEN: 'live', SIGNALWIRE_PROJECT_ID: '2f9ce47f-c556-4cf2-803c-2b1525b35b34', SIGNALWIRE_SPACE_HOST: 'legacyai.signalwire.com', SIGNALWIRE_RECEPTIONIST_ADDRESS_ID: 'ff610195-c5b4-44f8-ae1e-9cf4e0d77e54', RECEPTIONIST_SIGNALWIRE_ENABLED: 'true', FRONTDESK_SMS_FROM: '+18124123454', FRONTDESK_CUSTOMER_SMS_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true', BOOKING_ZAPIER_MCP_URL: 'https://mcp.zapier.com/api/mcp/live', BOOKING_ZAPIER_GET_TOOL: 'google_get', BOOKING_ZAPIER_WRITE_TOOL: 'google_write', BOOKING_CALENDAR_ID: 'live@example.test' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['scripts/practice-copy.mjs'], { env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: '0', DATABASE_URL: live, POSTGRES_URL: live, RESEND_API_KEY: 're_live', OWNER_NOTIFY_WEBHOOK_URL: 'https://hooks.example/live', AI_GATEWAY_API_KEY: 'live', VERCEL_OIDC_TOKEN: 'live', SIGNALWIRE_API_TOKEN: 'live', SIGNALWIRE_PROJECT_ID: '2f9ce47f-c556-4cf2-803c-2b1525b35b34', SIGNALWIRE_SPACE_HOST: 'legacyai.signalwire.com', SITE_TEXT_NUMBER: '+18124123454', SITE_TEXTING_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true', BOOKING_ZAPIER_MCP_URL: 'https://mcp.zapier.com/api/mcp/live', BOOKING_ZAPIER_GET_TOOL: 'google_get', BOOKING_ZAPIER_WRITE_TOOL: 'google_write', BOOKING_CALENDAR_ID: 'live@example.test' }, stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(async () => { child.kill(); await new Promise(resolve => trap.close(resolve)); });
   let said = '';
   const address = await new Promise((resolve, reject) => {
@@ -72,9 +72,9 @@ test('every page opens and every form sends on the practice copy, and nothing re
   assert.equal(pdf.status, 200); assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
 
   await ok(await get('/api/receptionist-session'), 404);
-  assert.match(await ok(await get('/api/frontdesk/document?token=x'), 410), /This link has ended/);
+  // Addresses the website does not have get the ordinary "not found".
+  for (const gone of ['/api/moved', '/api/unknown?token=x', '/sign-in', '/sign-in/']) await ok(await get(gone), 404);
   assert.equal((await ok(await get('/api/version'))).platform, 'Legacy AI website');
-  assert.match(await ok(await get('/owner'), 503), /This page has moved/);
   await ok(await get('/not-a-page'), 404);
 
   await new Promise(resolve => setTimeout(resolve, 500));

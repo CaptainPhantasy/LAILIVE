@@ -1,5 +1,5 @@
-/* The website chat for a Legacy AI client. Add it with one line:
-   <script src="https://<your deployment>/closer/widget.js" data-name="Your Company" defer></script>
+/* The website chat. A page adds it with one line:
+   <script src="/closer/widget.js" data-name="Legacy AI" defer></script>
    Optional: data-color="#1f4d3a" (your brand color), data-greeting="How can we help?",
    data-side="left" (launcher in the bottom-left corner). A page can open it with
    window.LegacyCloser.open(), and tuck the launcher away while something of its
