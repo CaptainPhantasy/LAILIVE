@@ -3,7 +3,7 @@
    Phone (to 599): one column, tabs as a bar at the thumb. Tablet (600 to 1099): tabs across
    the top, fields in two columns. Computer (1100 up): tabs as a side list, visits as rows.
    Motion, all cubic-bezier(.2,.7,.3,1), reduced motion honoured: tab change 240 ms,
-   press 180 ms, field message 200 ms, new logo 240 ms, sample colors 200 ms, dialog open 240 ms and close 180 ms. */
+   press 180 ms, field message 200 ms, new logo 240 ms, import result 240 ms, sample colors 200 ms, dialog open 240 ms and close 180 ms. */
 :root{
   --paper:#f7f5ef;--sheet:#fbfaf6;--surface:#ecefe8;--select:#e3eae2;--white:#fff;
   --ink:#182721;--muted:#56605a;--moss:#315344;--deep:#193c32;--gold:#d9bf8a;
@@ -82,6 +82,15 @@ input::placeholder,textarea::placeholder{color:#6b746e;opacity:1}
 .swatch input:not([type="color"]){font-family:var(--mono)}
 .label{font-size:.875rem;font-weight:600}
 textarea.short{min-height:64px}
+.import{display:grid;gap:12px;padding:20px;border:1px solid var(--line-strong);border-left:4px solid var(--gold);border-radius:var(--radius);background:var(--sheet)}
+.import h2{margin:0;padding:0;border:0}
+.import-row{display:grid;gap:12px}
+@media (min-width:600px){.import-row{grid-template-columns:minmax(0,1fr) auto;align-items:end}}
+#import-status{display:grid;gap:4px;font-size:.875rem}
+#import-status p{max-width:70ch;animation:rise 240ms var(--ease)}
+#import-status p:first-child{font-weight:600}
+#import-status[data-kind="good"] p:first-child{color:var(--good)}
+#import-status[data-kind="error"]{color:var(--red)}
 .look,.look-set,.grid3{display:grid;gap:20px;min-width:0;align-content:start}
 .logo-row{display:grid;gap:12px}
 .logo-box{display:grid;place-items:center;min-height:112px;padding:16px;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--white);color:var(--muted);font-size:.875rem}

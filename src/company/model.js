@@ -29,3 +29,17 @@ export function visitWords(visit, when) {
   const end = { owner: 'Ended by the owner', administrator: 'The administrator left', time: 'Closed after its hour' }[visit.endedBy] || '';
   return { when: when(visit.enteredAt), length: visit.state === 'open' ? 'Open now' : `${minutes} minute${minutes === 1 ? '' : 's'}`, end: visit.state === 'open' ? 'Open now' : end };
 }
+
+/** What an import may write: only fields the owner has left empty. Returns the details to show, and what was filled or kept. */
+export function mergeImport(details, found, { colorChosen = false } = {}) {
+  const next = structuredClone(details), filled = [], kept = [];
+  for (const [group, values] of Object.entries(found)) for (const [key, value] of Object.entries(values)) {
+    const empty = !next[group][key] || (key === 'brandColor' && !colorChosen);
+    if (empty) { next[group][key] = value; filled.push(`${group}.${key}`); } else if (next[group][key] !== value) kept.push(`${group}.${key}`);
+  }
+  // A role belongs to the name it came with.
+  if (filled.includes('owner.role') && !filled.includes('owner.name') && details.owner.name !== found.owner?.name) { next.owner.role = details.owner.role; filled.splice(filled.indexOf('owner.role'), 1); }
+  return { details: next, filled, kept };
+}
+const NAMES = { 'company.name': 'name', 'company.domain': 'website', 'company.phone': 'phone', 'company.email': 'email', 'company.address': 'address', 'company.brandColor': 'colors', 'company.secondaryColor': 'colors', 'company.tertiaryColor': 'colors', 'company.about': 'what you stand for', 'company.voice': 'how you talk', 'owner.name': 'who signs', 'owner.role': 'who signs', 'receptionist.hours': 'hours', logo: 'logo' };
+export const importWords = paths => { const names = [...new Set(paths.map(path => NAMES[path] || path))]; return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`; };

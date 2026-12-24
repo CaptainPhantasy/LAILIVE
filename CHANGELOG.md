@@ -9,6 +9,17 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.9.0 - 2026-12-24
+
+- Company details fills itself in from the company's own website. The owner types the address
+  and presses Fill it in. Name, phone, email, address, hours, logo, three colors, what the
+  company stands for, how it talks and who runs it are read and saved, with no approval step.
+- What the site does not say stays blank and is listed. What the owner typed is never replaced.
+  Words are kept only when they stand on the site exactly as written.
+- It opens public web addresses only, checked again at every redirect, with size and time
+  limits. Page text is never followed as an instruction. An owner's email is never taken
+  from a website, because it decides whose emails the receptionist obeys.
+
 ## 1.8.0 - 2026-12-24
 A client company's own copy now speaks as that company everywhere. Legacy AI's documents and
 emails are unchanged.

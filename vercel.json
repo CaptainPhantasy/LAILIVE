@@ -17,6 +17,9 @@
     "api/board.js": {
       "maxDuration": 120
     },
+    "api/company/import.js": {
+      "maxDuration": 60
+    },
     "api/concierge.js": {
       "maxDuration": 60
     },

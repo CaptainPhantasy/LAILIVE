@@ -5,7 +5,7 @@ import { TIMEZONES, el, formatMobile, normalizeMobile, when } from '../shared/fo
 import { hydrateIcons, icon } from '../shared/icons.js';
 import { palette } from '../../lib/stationery/colors.js';
 import { toPng } from './picture.js';
-import { checkDetails, fieldForIssue, tabOfField, visitWords } from './model.js';
+import { checkDetails, fieldForIssue, importWords, mergeImport, tabOfField, visitWords } from './model.js';
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -122,7 +122,7 @@ function take(data) {
   for (const id of ['owner-email', 'owner-mobile', 'notifications']) $(id).readOnly = locked;
   $('contacts-locked').hidden = !locked;
   state.version = data.version; state.saved = data.saved; state.viewer = data.viewer; state.details = data.details;
-  $('own-stationery').hidden = !data.ownStationery; showLogo(data.logo);
+  $('own-stationery').hidden = !data.ownStationery; if (!$('import-site').value) $('import-site').value = data.details.company.domain; showLogo(data.logo);
   fill(data.details); state.snapshot = JSON.stringify(read());
   $('changes-zone').hidden = !data.changes.length;
   $('changes').replaceChildren(...data.changes.map(change => el('li', {}, el('b', { text: change.fields.join(', ') }), el('small', { text: `${change.by === 'administrator' ? 'Administrator' : 'Owner'} · ${when(change.at)}` }))));
@@ -130,7 +130,7 @@ function take(data) {
   $('report-to').textContent = to.length ? `It goes to ${to.join(', ')}.` : 'Add an email under Company first, so it has somewhere to go.';
 }
 for (const type of ['input', 'change']) $('details').addEventListener(type, event => {
-  if (event.target.id === 'logo-file') return;
+  if (['logo-file', 'import-site'].includes(event.target.id)) return;
   const swatch = COLORS.find(id => event.target.id === `${id}-swatch`);
   if (swatch) $(`${swatch}-color`).value = event.target.value;
   if (swatch || COLORS.some(id => event.target.id === `${id}-color`) || ['company-name', 'domain'].includes(event.target.id)) showColors();
@@ -193,6 +193,39 @@ $('logo-remove').addEventListener('click', async () => {
   try { await api('/api/company/logo', { method: 'DELETE' }); showLogo(null); logoSays('The logo is removed.'); $('logo-file').focus(); }
   catch (error) { if (!signedOut(error)) logoSays(error.message, 'error'); }
 });
+
+// ---------- From the website ----------
+const importSays = (kind, ...lines) => { $('import-status').dataset.kind = kind; $('import-status').replaceChildren(...lines.filter(Boolean).map(text => el('p', { text }))); };
+async function importSite() {
+  const website = $('import-site').value.trim() || $('domain').value.trim();
+  if (state.busy) return;
+  if (!website) { importSays('error', 'Type your website, like example.com.'); $('import-site').focus(); return; }
+  state.busy = true; $('import-go').disabled = true; $('import').setAttribute('aria-busy', 'true'); syncSave();
+  importSays('', 'Reading your website. This can take up to a minute.');
+  let ready = false;
+  try {
+    const data = await api('/api/company/import', { method: 'POST', body: JSON.stringify({ website }) });
+    // A saved main color is the owner's; the one a new page opens with is not.
+    const { details, filled, kept } = mergeImport(read(), data.found, { colorChosen: state.saved && state.details.company.brandColor !== '#244337' });
+    let logoProblem = '';
+    if (data.logo && $('logo-picture').hidden) { try { await saveLogo(await toPng(data.logo), 'website'); filled.unshift('logo'); logoSays('This logo came from your website.', 'good'); } catch (error) { if (signedOut(error)) return; logoProblem = 'Your logo could not be copied. Choose it as a picture below.'; } }
+    fill(details); clearErrors();
+    $('signer-people').replaceChildren(...data.people.map(person => el('option', { value: person.name, text: person.role })));
+    const choose = !details.owner.name && data.people.length;
+    $('signer-hint').hidden = !choose; if (choose) $('signer-hint').textContent = `Your website names ${importWords(data.people.map(person => person.role ? `${person.name} (${person.role})` : person.name))}.`;
+    // The site's address may still be missing its owner: that one is never taken from a website.
+    ready = isDirty() && !Object.keys(checkDetails(details)).length;
+    importSays('good', filled.length ? `Filled in ${importWords(filled)}.` : 'Everything your website says is already here.',
+      data.missing.length ? `Left blank, because your website doesn't say it: ${data.missing.join(', ')}.` : '',
+      kept.length ? `Kept what you had for ${importWords(kept)}.` : '', logoProblem,
+      data.wordsRead ? '' : 'Your own words could not be read this time. Press Fill it in again later to try.',
+      ready ? '' : isDirty() ? "Add the owner's email under Contacts, then press Save." : '');
+  } catch (error) { if (!signedOut(error)) importSays('error', error.message); }
+  finally { state.busy = false; $('import-go').disabled = false; $('import').removeAttribute('aria-busy'); syncSave(); }
+  if (ready) $('details').requestSubmit();
+}
+$('import-go').addEventListener('click', importSite);
+$('import-site').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); importSite(); } });
 
 // ---------- Monthly report ----------
 const report = (text, kind = '') => { $('report-status').textContent = text; $('report-status').dataset.kind = kind; };

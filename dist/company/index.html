@@ -52,6 +52,15 @@
         <div id="summary" class="summary" role="alert" hidden></div>
         <section id="sect-company" class="sect" role="tabpanel" aria-labelledby="tab-company">
           <header><h1>Company</h1><p>Your documents, emails and receptionist all use these.</p></header>
+          <div class="import" id="import">
+            <h2>Fill this in from your website</h2>
+            <p class="hint">Your logo, colors, phone, address and words come across and are saved. Anything your site doesn't say stays blank. What you already typed stays.</p>
+            <div class="import-row">
+              <div class="field"><label for="import-site">Your website</label><input id="import-site" maxlength="200" placeholder="example.com" inputmode="url" autocapitalize="off" autocomplete="url" spellcheck="false" aria-describedby="import-status"></div>
+              <button id="import-go" class="btn btn-primary" type="button">Fill it in</button>
+            </div>
+            <div id="import-status" role="status" aria-live="polite"></div>
+          </div>
           <div class="grid2">
             <div class="field"><label for="company-name">Company name <span class="req">required</span></label><input id="company-name" maxlength="120" autocomplete="organization" aria-describedby="company-name-error"><p id="company-name-error" class="field-error"></p></div>
             <div class="field"><label for="domain">Website</label><input id="domain" maxlength="200" placeholder="example.com" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="domain-error"><p id="domain-error" class="field-error"></p></div>
@@ -87,7 +96,7 @@
           <div class="grid2">
             <div class="field"><label for="phone">Company phone</label><input id="phone" type="tel" inputmode="tel" placeholder="(812) 555-0100" aria-describedby="phone-error"><p id="phone-error" class="field-error"></p></div>
             <div class="field"><label for="public-email">Company email</label><input id="public-email" type="email" maxlength="254" aria-describedby="public-email-error"><p id="public-email-error" class="field-error"></p></div>
-            <div class="field"><label for="signer">Who signs your letters and emails</label><input id="signer" maxlength="120" autocomplete="name" aria-describedby="signer-error"><p id="signer-error" class="field-error"></p></div>
+            <div class="field"><label for="signer">Who signs your letters and emails</label><input id="signer" maxlength="120" list="signer-people" autocomplete="name" aria-describedby="signer-error"><datalist id="signer-people"></datalist><p id="signer-hint" class="hint" hidden></p><p id="signer-error" class="field-error"></p></div>
             <div class="field"><label for="signer-role">Their role</label><input id="signer-role" maxlength="120" placeholder="Owner" aria-describedby="signer-role-error"><p id="signer-role-error" class="field-error"></p></div>
           </div>
           <div class="field"><label for="address">Address</label><textarea id="address" class="short" maxlength="300" rows="2" aria-describedby="address-error"></textarea><p id="address-error" class="field-error"></p></div>
