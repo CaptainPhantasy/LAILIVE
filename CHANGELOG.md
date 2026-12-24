@@ -34,6 +34,8 @@ it; `/admin` on a client's install keeps working until the release after it.
   back to a fixed address.
 - `npm run proving-ground:console` runs the console and two made-up client installs side by
   side, in memory.
+- GitHub's test run may take 30 minutes instead of 15. The same tests take it anywhere from 9
+  to 15 minutes, and a run where all 1,161 passed was stopped at the old limit.
 
 ## 1.3.9 - 2026-12-24
 - Owner calls: a dictated document saves on the first try when the phone tool sends empty
