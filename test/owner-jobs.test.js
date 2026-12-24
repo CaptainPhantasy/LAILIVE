@@ -44,6 +44,12 @@ test('an authorized owner gets the job list without signed links', async () => {
     assert.equal(first.status, 'done');
     assert.equal(first.technician, 'Alex');
     assert.equal(first.source, 'Google Ads');
+    // A database whose jobs table has no contact columns yet lists its jobs all the same.
+    assert.deepEqual([first.phone, first.email, first.address], ['', '', '']);
+    await pg.query(`ALTER TABLE legacy_jobs ADD COLUMN IF NOT EXISTS customer_phone text, ADD COLUMN IF NOT EXISTS customer_email text, ADD COLUMN IF NOT EXISTS address text`);
+    await pg.query(`UPDATE legacy_jobs SET customer_phone='812-555-0100', customer_email='pat@example.test', address='1 Main St' WHERE job_id='JOB-1'`);
+    const again = (await (await handler(request())).json()).jobs.find(job => job.jobId === 'JOB-1');
+    assert.deepEqual([again.phone, again.email, again.address], ['812-555-0100', 'pat@example.test', '1 Main St']);
     assert.equal(JSON.stringify(body).includes('token='), false);
   } finally { await pg.close(); }
 });
@@ -56,6 +62,12 @@ test('a store failure returns a safe error instead of leaking detail', async () 
 });
 
 test('the owner status surfaces the digest schedule and the assistant connection', async () => {
+  // The workspace is named for its own company, never for another one.
+  const who = async (getDb, env) => (await (await createOwnerStatusHandler({ getDb, requireOwner: async () => ({}), env })(new Request('https://legacyai.space/api/owner/status'))).json()).company;
+  const table = row => () => ({ execute: async () => ({ rows: row ? [row] : [] }) });
+  assert.deepEqual(await who(table({ platform: { company: { name: 'Simple Man' }, receptionist: { name: 'June' } } }), { TENANT_SLUG: 'simple-man' }), { name: 'Simple Man', receptionist: 'June' });
+  assert.deepEqual(await who(table(null), { TENANT_SLUG: 'simple-man' }), { name: '', receptionist: '' }, 'no record yet');
+  assert.deepEqual(await who(() => { throw new Error('down'); }, { TENANT_SLUG: 'simple-man' }), { name: '', receptionist: '' }, 'the record could not be read');
   const handler = createOwnerStatusHandler({ requireOwner: async () => ({}), env: { ElevenLabs_API_Key: 'legacy-key', ELEVENLABS_AGENT_ID: 'agent-1', ASSISTANT_MODEL: 'deepseek/test' } });
   const body = await (await handler(new Request('https://legacyai.space/api/owner/status'))).json();
   assert.deepEqual(body.digest.times, ['12:00', '18:00']);
@@ -91,6 +103,15 @@ test('the owner activity lists calls, bookings, reviews, and follow-ups and surv
     assert.equal(body.bookings.length, 1); assert.equal(body.bookings[0].status, 'pending');
     assert.equal(body.reviews.length, 1); assert.equal(body.reviews[0].rating, 5);
     assert.equal(body.followups.length, 1); assert.equal(body.followups[0].name, 'Dee'); assert.equal(body.followups[0].subject, 'Check in');
+    assert.equal(body.bookings[0].name, undefined, 'a booking with no request on file is listed with its time alone');
+    await pg.query(`CREATE TABLE legacy_book_requests (request_id text PRIMARY KEY, name text, email text, phone text, need text)`);
+    await pg.query(`INSERT INTO legacy_book_requests VALUES ('req-1','Eve','eve@example.test','812-555-0101','Estimate')`);
+    const [named] = (await (await handler(request())).json()).bookings;
+    assert.deepEqual([named.name, named.phone, named.need, named.status], ['Eve', '812-555-0101', 'Estimate', 'pending']);
+    // A booking from the website is kept by the engine as "web:" and the page's own id.
+    await pg.query(`UPDATE legacy_live_bookings SET request_id='web:req-1'`);
+    const [web] = (await (await handler(request())).json()).bookings;
+    assert.deepEqual([web.request_id, web.name], ['web:req-1', 'Eve'], 'the booking keeps its own id');
     const denied = createOwnerActivityHandler({ getDb: () => db, requireOwner: async () => { const error = new Error('Sign in to the owner workspace.'); error.status = 401; throw error; } });
     assert.equal((await denied(request())).status, 401);
   } finally { await pg.close(); }
