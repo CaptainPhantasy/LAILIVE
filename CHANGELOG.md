@@ -9,6 +9,13 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.10 - 2026-12-24
+- Darla's check of her own mailbox runs twice an hour (:11 and :41) instead of every ten
+  minutes. New mail still reaches her at once through the mail provider's notice; this check
+  only picks up a message whose first read failed, so such a message now waits up to 30
+  minutes instead of 10. Each check wakes the database for about five minutes, so a check
+  every ten minutes kept it running most of the day for nothing.
+
 ## 1.3.7 - 2026-12-23
 Fixes from the live $100 test quote run on 1.3.6 (Stripe test mode, Dec 23).
 - Pay links: no invoice that is no longer owed keeps a link a customer can pay.
