@@ -95,7 +95,7 @@ function read(hash) {
   const item = book?.get(name);
   return item ? { screen: item.screen, key: name, tab: tabOf(item) } : { screen: 'today', key: '', tab: 'open', lost: true };
 }
-const LOST = 'That link points to something that isn’t in your recent records. This is Today instead; Search may still find it.';
+const LOST = 'What that link points to isn’t among your recent records, so this is Today instead.';
 function go(to, { replace = false } = {}) {
   const target = `#${to}`; if ($('start').open) $('start').close();
   if (location.hash === target) return arrive();
@@ -275,7 +275,7 @@ function todayPage() {
 /* ---------- One record ---------- */
 function drawDetail(key) {
   const box = $('detail'); shownKey = key;
-  if (!key) return box.replaceChildren(h('p', { class: 'pick', text: 'Pick one from the list to open it here.' }));
+  if (!key) return box.replaceChildren(h('p', { class: 'pick', text: listed(book, under(), route.tab).length ? 'Pick one from the list to open it here.' : '' }));
   const item = book.get(key), view = viewOf(ctx, item, others(book, item)), previous = trail.at(-2), nested = key === route.key && previous && read(`#${previous}`).key;
   box.replaceChildren(h('div', { class: 'detail-top' }, nested ? h('a', { class: 'back', href: `#${previous}` }, icon('back'), 'Back') : h('span'), h('a', { class: 'icon-btn detail-close', href: `#${screenHash(from)}`, 'aria-label': 'Close' }, icon('close'))),
     h('div', { class: 'detail-head' }, h('h2', { tabindex: '-1', text: view.title }), view.state ? h('p', { class: view.bad ? 'state bad' : 'state', text: view.state }) : null),
