@@ -130,7 +130,7 @@ test('the console page is wired to the admin endpoints, with no developer copy',
   assert.doesNotMatch(js, /\/api\/admin\/setup/);
   assert.match(js, /\/api\/owner\/login/);
   assert.match(js, /\/api\/admin\/tenants/);
-  assert.doesNotMatch(js + readFileSync(new URL('../src/admin/flipspeak-panel.js', import.meta.url), 'utf8'), /\bconfirm\(/, 'no native confirm boxes');
+  assert.doesNotMatch(js + readFileSync(new URL('../src/shared/flipspeak-panel.js', import.meta.url), 'utf8'), /\bconfirm\(/, 'no native confirm boxes');
 });
 
 const post = (handler, body) => handler(new Request('https://legacyai.space/api/admin/tenants', { method: 'POST', body: JSON.stringify(body) }));

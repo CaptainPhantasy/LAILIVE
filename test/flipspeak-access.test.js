@@ -150,6 +150,6 @@ test('the console page has a FlipSpeak card wired to its API', () => {
   assert.match(html, /id="flipspeak"/);
   const app = readFileSync(new URL('../src/admin/app.js', import.meta.url), 'utf8');
   assert.match(app, /mountFlipspeakPanel/);
-  const panel = readFileSync(new URL('../src/admin/flipspeak-panel.js', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/shared/flipspeak-panel.js', import.meta.url), 'utf8');
   assert.match(panel, /\/api\/admin\/flipspeak/);
 });

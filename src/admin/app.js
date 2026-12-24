@@ -4,10 +4,10 @@
 // mark shows only what the console can check (see stopsFor). The console opens with
 // the owner's own /owner sign-in; there is no admin password.
 import { mountPaymentsPanel } from '../shared/payments-panel.js';
-import { mountFlipspeakPanel } from './flipspeak-panel.js';
-import { mountHealthPanel } from './health-panel.js';
-import { askDialog } from './dialog.js';
-import { icon, hydrateIcons } from './icons.js';
+import { mountFlipspeakPanel } from '../shared/flipspeak-panel.js';
+import { mountHealthPanel } from '../shared/health-panel.js';
+import { askDialog } from '../shared/dialog.js';
+import { icon, hydrateIcons } from '../shared/icons.js';
 import { SECTIONS, SERVICES, TIMEZONES, defaultRecord, stopsFor, validateRecord, fieldForIssue, sectionOfField, normalizeMobile, formatMobile, parseMoney, slugify, money, planTotal, STATUS_LABEL } from './model.js';
 
 const $ = id => document.getElementById(id);

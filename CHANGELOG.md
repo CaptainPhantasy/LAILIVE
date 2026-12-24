@@ -9,6 +9,28 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.6.0 - 2026-12-24
+The platform console gets its own install, separate from every client's. This release adds
+it; `/admin` on a client's install keeps working until the release after it.
+- `console/` is a separate application in this repository: own hosting project, own address,
+  own database, no scheduled jobs. `build-vercel.mjs` puts none of it in a client's build.
+  - Sign-in is by passkey: Face ID, Touch ID or a FIDO2 security key such as a YubiKey. There
+    is no password. One passkey finishes the set-up; more can be added or removed later.
+    Eight one-time recovery codes are the way back in. Sessions last 12 hours, are kept on
+    the server and can all be ended at once.
+  - It keeps the client list (including a waiting list), plans, setup steps and FlipSpeak
+    crew codes. It keeps no customer of any client and no key to any client.
+- The administrator's door on each install: opening a client asks for the passkey again, then
+  asks that client's install for a pass with a short-lived identity token made out to that one
+  client. The install writes the visit down before it answers. A pass works once, within a
+  minute. The visit lasts an hour at most, and the administrator cannot change the owner's
+  password or phone PIN. The door is closed until an install sets `CONSOLE_PROJECT_ID` and
+  `CONSOLE_ISSUER`.
+- `/company/`, for the owner on their own install: company, contacts, receptionist wording,
+  the monthly report, and every administrator visit with a button that ends an open one.
+- `npm run proving-ground:console` runs the console and two made-up client installs side by
+  side, in memory.
+
 ## 1.3.7 - 2026-12-23
 Fixes from the live $100 test quote run on 1.3.6 (Stripe test mode, Dec 23).
 - Pay links: no invoice that is no longer owed keeps a link a customer can pay.

@@ -17,3 +17,4 @@ tenants/legacy-ai/.internal/
 SSOT.md
 tenants/legacy-ai/.internal/.quarantine/
 .tmp/
+console/.static/

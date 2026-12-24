@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#193c32">
+<title>Company details · Easy Street</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts/fraunces.css">
+<link rel="stylesheet" href="/fonts/inter.css">
+<link rel="stylesheet" href="/fonts/mono.css">
+<link rel="stylesheet" href="/company/company.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to company details</a>
+<header class="bar">
+  <a class="bar-link" href="/owner/"><span data-icon="back"></span><span>Workspace</span></a>
+  <p class="bar-title">Company details</p>
+</header>
+<div id="visit-banner" class="banner" hidden>
+  <p id="visit-text"></p>
+  <button id="leave" class="btn btn-light" type="button">Leave now</button>
+</div>
+
+<main id="main" tabindex="-1">
+  <section id="boot" class="boot" aria-label="Opening company details"><p role="status">Opening company details…</p><span></span><span></span></section>
+
+  <section id="door" class="door" hidden aria-labelledby="door-title">
+    <h1 id="door-title" tabindex="-1">Sign in</h1>
+    <p id="door-note">Use the same password as your workspace.</p>
+    <form id="door-form" novalidate>
+      <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" aria-describedby="door-error"><p id="door-error" class="field-error" role="alert"></p></div>
+      <button id="door-submit" class="btn btn-primary" type="submit">Sign in</button>
+    </form>
+    <a id="door-link" class="btn btn-primary" href="/owner/" hidden>Open the workspace</a>
+    <button id="door-retry" class="btn btn-primary" type="button" hidden>Try again</button>
+  </section>
+
+  <div id="page" class="page" hidden>
+    <nav class="tabs" aria-label="Company details">
+      <div role="tablist" id="tablist">
+        <button type="button" role="tab" id="tab-company" aria-controls="sect-company" data-tab="company"><span data-icon="company"></span><span>Company</span></button>
+        <button type="button" role="tab" id="tab-receptionist" aria-controls="sect-receptionist" data-tab="receptionist"><span data-icon="phone"></span><span>Receptionist</span></button>
+        <button type="button" role="tab" id="tab-report" aria-controls="sect-report" data-tab="report"><span data-icon="report"></span><span>Report</span></button>
+        <button type="button" role="tab" id="tab-visits" aria-controls="sect-visits" data-tab="visits"><span data-icon="visits"></span><span>Visits</span></button>
+      </div>
+    </nav>
+
+    <div class="content">
+      <form id="details" novalidate>
+        <div id="summary" class="summary" role="alert" hidden></div>
+        <section id="sect-company" class="sect" role="tabpanel" aria-labelledby="tab-company">
+          <header><h1>Company</h1><p>Your documents, emails and receptionist all use these.</p></header>
+          <div class="grid2">
+            <div class="field"><label for="company-name">Company name <span class="req">required</span></label><input id="company-name" maxlength="120" autocomplete="organization" aria-describedby="company-name-error"><p id="company-name-error" class="field-error"></p></div>
+            <div class="field"><label for="domain">Website</label><input id="domain" maxlength="200" placeholder="example.com" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="domain-error"><p id="domain-error" class="field-error"></p></div>
+            <div class="field"><label for="timezone">Time zone</label><select id="timezone"></select></div>
+            <div class="field"><label for="brand-color">Brand color</label><div class="swatch"><input id="brand-swatch" type="color" aria-label="Pick the brand color"><input id="brand-color" maxlength="7" autocapitalize="off" spellcheck="false" aria-describedby="brand-color-error"></div><p id="brand-color-error" class="field-error"></p></div>
+          </div>
+          <div class="field"><label for="logo">Logo link</label><input id="logo" maxlength="500" placeholder="https://" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="logo-error"><p id="logo-error" class="field-error"></p></div>
+          <h2>Contacts</h2>
+          <div class="grid2">
+            <div class="field"><label for="owner-email">Owner's email <span class="req">required</span></label><input id="owner-email" type="email" autocomplete="email" aria-describedby="owner-email-hint owner-email-error"><p id="owner-email-hint" class="hint">Your receptionist takes instructions by email only from the owner's addresses.</p><p id="owner-email-error" class="field-error"></p></div>
+            <div class="field"><label for="owner-mobile">Owner's mobile</label><input id="owner-mobile" type="tel" inputmode="tel" autocomplete="tel" placeholder="(812) 555-0100" aria-describedby="owner-mobile-error"><p id="owner-mobile-error" class="field-error"></p></div>
+          </div>
+          <div class="field"><label for="notifications">Who gets the notices</label><input id="notifications" maxlength="600" autocapitalize="off" spellcheck="false" aria-describedby="notifications-hint notifications-error"><p id="notifications-hint" class="hint">Call summaries, new inquiries and the monthly report go to these addresses. Up to five, separated by commas. Leave it empty to use the owner's email.</p><p id="notifications-error" class="field-error"></p></div>
+          <div id="changes-zone" hidden><h2>Recent changes</h2><ul id="changes" class="log"></ul></div>
+        </section>
+
+        <section id="sect-receptionist" class="sect" role="tabpanel" aria-labelledby="tab-receptionist" hidden>
+          <header><h1>Receptionist</h1><p>How your calls are answered.</p></header>
+          <label class="switch" for="receptionist-enabled"><input id="receptionist-enabled" type="checkbox" role="switch"><span class="track" aria-hidden="true"></span><span>Answers the company's calls</span></label>
+          <div class="field"><label for="receptionist-name">Name</label><input id="receptionist-name" maxlength="60" aria-describedby="receptionist-name-error"><p id="receptionist-name-error" class="field-error"></p></div>
+          <div class="field"><label for="receptionist-greeting">Greeting</label><textarea id="receptionist-greeting" maxlength="300" rows="3" placeholder="Thank you for calling…" aria-describedby="receptionist-greeting-hint receptionist-greeting-error"></textarea><p id="receptionist-greeting-hint" class="hint">Leave it empty to use the standard greeting with your company name.</p><p id="receptionist-greeting-error" class="field-error"></p></div>
+          <div class="field"><label for="receptionist-hours">Working hours</label><input id="receptionist-hours" maxlength="200" placeholder="Monday to Friday, 8am to 5pm" aria-describedby="receptionist-hours-hint receptionist-hours-error"><p id="receptionist-hours-hint" class="hint">With your own hours here, callers leave an appointment request for you instead of booking straight onto the calendar.</p><p id="receptionist-hours-error" class="field-error"></p></div>
+        </section>
+
+        <div id="savebar" class="savebar" hidden>
+          <p id="save-status" role="status" aria-live="polite"></p>
+          <button id="undo" class="btn btn-quiet" type="button">Undo changes</button>
+          <button id="save" class="btn btn-primary" type="submit">Save</button>
+        </div>
+      </form>
+
+      <section id="sect-report" class="sect" role="tabpanel" aria-labelledby="tab-report" hidden>
+        <header><h1>Monthly report</h1><p>On the 1st of each month you get an email with what was handled the month before.</p></header>
+        <p id="report-to" class="hint"></p>
+        <div class="actions"><button id="report-preview" class="btn btn-primary" type="button">See last month's</button><button id="report-test" class="btn btn-quiet" type="button">Email me a test copy</button></div>
+        <p id="report-status" class="status" role="status" aria-live="polite"></p>
+        <iframe id="report-frame" class="frame" title="Monthly report preview" sandbox="" hidden></iframe>
+      </section>
+
+      <section id="sect-visits" class="sect" role="tabpanel" aria-labelledby="tab-visits" hidden>
+        <header><h1>Administrator visits</h1><p>Easy Street's administrator can open your workspace to help or fix something. Every visit is listed here, lasts an hour at most, and you can end it.</p></header>
+        <p id="visits-status" class="status" role="status" aria-live="polite"></p>
+        <ul id="visits" class="visits"></ul>
+      </section>
+    </div>
+  </div>
+</main>
+<script type="module" src="/company/app.js"></script>
+</body>
+</html>

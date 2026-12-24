@@ -8,8 +8,9 @@ import { consoleOrigin, passkeyDomain } from './settings.js';
 //
 //   First time     a set-up phrase he made up and typed into the host's settings
 //                  (CONSOLE_SETUP_CODE) allows one passkey to be added. Each phrase works once.
-//   Every day      Face ID, Touch ID or a security key. The session lasts 12 hours, is kept
-//                  here, and can be ended from any other session.
+//   Every day      Face ID, Touch ID or a security key such as a YubiKey, whichever has been
+//                  added. One passkey is enough; a second is a spare he can add any day. The
+//                  session lasts 12 hours, is kept here, and can be ended from any other one.
 //   Lost devices   a one-time recovery code, or a new set-up phrase in the host's settings.
 //                  Either one only allows a new passkey to be added.
 //   Opening a client, and changing how sign-in works, ask for the passkey again.
@@ -57,7 +58,7 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
     return current;
   }
 
-  // ---------- Guess limits: only the phrase and recovery codes can be guessed at ----------
+  // ---------- Guess limits: the set-up phrase is the one thing here a person made up ----------
   async function reserveAttempt() {
     const id = await db().transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(867530902)`);
@@ -143,10 +144,10 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
       return json({ ok: true }, 200, { 'Set-Cookie': await startSession('enrol', phraseHash()) });
     },
     async 'use-recovery-code'(body) {
-      const attempt = await reserveAttempt();
       const used = (await db().execute(sql`UPDATE console_recovery_codes SET used_at=${stamp(now())}::timestamptz WHERE code_hash=${hash(normalize(body.code))} AND used_at IS NULL RETURNING code_hash`)).rows[0];
-      if (!used) throw fail(403, 'That recovery code is not right, or it was already used.');
-      await releaseAttempt(attempt);
+      // A right code always works: a stranger typing wrong ones must not be able to lock him out.
+      // Sixteen random characters cannot be guessed; the limit only keeps the noise down.
+      if (!used) { await reserveAttempt(); throw fail(403, 'That recovery code is not right, or it was already used.'); }
       await logEvent(db(), 'recovery_code_used');
       return json({ ok: true }, 200, { 'Set-Cookie': await startSession('enrol') });
     },
@@ -154,7 +155,7 @@ export function createSignIn({ getDb, env = process.env, now = Date.now, webauth
       if (!current) throw fail(401, 'Sign in to the console.');
       if (current.kind === 'full') await confirm(body, 'add-passkey', current);
       const keys = (await db().execute(sql`SELECT id, transports FROM console_passkeys`)).rows;
-      const options = await webauthn.generateRegistrationOptions({ rpName: 'Easy Street console', rpID: passkeyDomain(env), userID: new Uint8Array(Buffer.from('easy-street-administrator')), userName: 'Easy Street administrator', userDisplayName: 'Easy Street administrator', attestationType: 'none', excludeCredentials: keys.map(key => ({ id: key.id, transports: key.transports || [] })), authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
+      const options = await webauthn.generateRegistrationOptions({ rpName: 'Easy Street console', rpID: passkeyDomain(env), userID: new Uint8Array(Buffer.from('easy-street-administrator')), userName: 'Easy Street administrator', userDisplayName: 'Easy Street administrator', attestationType: 'none', ...(body.securityKey === true ? { preferredAuthenticatorType: 'securityKey' } : {}), excludeCredentials: keys.map(key => ({ id: key.id, transports: key.transports || [] })), authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
       return json({ id: await ask('enrol', current.hash, options.challenge), options });
     },
     async 'add-passkey'(body, current) {

@@ -269,7 +269,7 @@ test('every public page reads the first touch when it loads', () => {
   const root = new URL('../dist/', import.meta.url);
   const pages = []; const walk = dir => { for (const name of readdirSync(new URL(dir, root))) { const rel = `${dir}${name}`; if (statSync(new URL(rel, root)).isDirectory()) walk(`${rel}/`); else if (name.endsWith('.html')) pages.push(rel); } };
   walk('');
-  const publicPages = pages.filter(page => !/^(owner|admin)\//.test(page));
+  const publicPages = pages.filter(page => !/^(owner|admin|company)\//.test(page));
   assert.ok(publicPages.includes('reviews/index.html'));
   for (const page of publicPages) assert.match(readFileSync(new URL(page, root), 'utf8'), /src="\/(lead-source|visitor-contact|concierge)\.js"/, `${page} loads the first-touch reader`);
   assert.match(readFileSync(new URL('../lib/testimonials.js', import.meta.url), 'utf8'), /lead-source\.js/, 'the reviews page generator keeps it');
