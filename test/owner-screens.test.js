@@ -52,7 +52,7 @@ test('jobs stand by the day: how it went, today, needs a day, coming up', () => 
 });
 
 test('a quote is listed once, with the work it became, and a replaced version is out of the way', () => {
-  const b = book({ documents: { documents: [doc('q1', 'quote', 'signed', { items: [] }), doc('q2', 'quote', 'sent', { deliveredAt: days(-9) }), doc('old', 'quote', 'sent'), doc('new', 'quote', 'sent', { revises: 'old' }), doc('d', 'quote', 'draft')] }, work: { accepted: [work('q1')] } });
+  const b = book({ documents: { documents: [doc('q1', 'quote', 'signed', { items: [] }), doc('q2', 'quote', 'sent', { deliveredAt: days(-9) }), doc('old', 'quote', 'sent'), doc('new', 'quote', 'sent', { revises: 'old', createdAt: hours(-3) }), doc('d', 'quote', 'draft')] }, work: { accepted: [work('q1')] } });
   assert.deepEqual(keys(listed(b, 'quotes')).sort(), ['q-d', 'q-new', 'q-q1', 'q-q2']);
   assert.equal(b.get('q-old').aside, 'replaced');
   assert.equal(b.get('q-q1').title, 'Kim Doe'); assert.equal(b.get('q-q1').meta, '$900.00');
@@ -65,6 +65,31 @@ test('an invoice waits for its job before it waits for the owner', () => {
   const early = at('scheduled').get('d-bill'), ready = at('done');
   assert.equal(early.screen, 'invoices'); assert.equal(early.aside, 'when the job is done'); assert.deepEqual(rows(at('scheduled')).filter(row => row.key === 'd-bill'), []);
   assert.equal(rows(ready).find(row => row.key === 'd-bill').why, 'Job done, ready to bill');
+});
+
+test('billed per visit, an invoice waits for its own visit only', () => {
+  const line = (id, visit) => ({ id, visit, kind: 'invoice', amountCents: 5000, paidCents: 0, status: 'draft' });
+  const b = book({ documents: { documents: [doc('one', 'invoice', 'draft'), doc('two', 'invoice', 'draft')] }, work: { accepted: [work('q', { billing: 'visit', visits: 2, jobs: [{ id: 'x', jobId: 'J1', status: 'done', visit: 1 }, { id: 'y', jobId: 'J2', status: 'scheduled', visit: 2 }], invoices: [line('one', 1), line('two', 2)] })] } });
+  assert.equal(b.get('d-one').early, false); assert.equal(b.get('d-two').early, true);
+});
+
+test('a new price on an accepted quote stays open until it is answered', () => {
+  const first = doc('first', 'quote', 'signed', { createdAt: days(-9) }), at = (status, more = {}) => book({ documents: { documents: [first, doc('next', 'quote', status, { revises: 'first', ...more })] }, work: { accepted: [work('first')] } });
+  for (const status of ['draft', 'sent']) assert.deepEqual(keys(listed(at(status), 'quotes')).sort(), ['q-first', 'q-next'], status);
+  const done = book({ documents: { documents: [first, doc('next', 'quote', 'signed', { revises: 'first' })] }, work: { accepted: [work('next', { root: 'first' })] } });
+  assert.deepEqual(keys(listed(done, 'quotes')), ['q-next']); assert.equal(done.get('q-first').aside, 'replaced');
+});
+
+test('an invoice for older work does not count as answering a new message; a quote does', () => {
+  const at = kind => book({ inquiries: { inquiries: [inquiry('kim', 'The pipe burst')], quotes: [] }, documents: { documents: [doc('x', kind, 'sent', { deliveredAt: hours(-1) })] } });
+  assert.ok(rows(at('invoice')).some(row => row.key === 'i-kim' && row.rank === 1));
+  assert.ok(!rows(at('quote')).some(row => row.key === 'i-kim'));
+});
+
+test('a paid invoice whose card link is still open stays in front of the owner until it is closed', () => {
+  const paid = more => book({ invoices: { invoices: [invoice('p', { status: 'paid', owedCents: 0, paidAt: days(-1), ...more })] } }), open = paid({ payLinkOpen: true });
+  assert.deepEqual(keys(listed(open, 'invoices')), ['b-p']); assert.match(rows(open)[0].why, /card link still works/); assert.equal(moneyNow(open).owed, 0);
+  assert.deepEqual(keys(listed(paid({}), 'invoices', 'paid')), ['b-p']);
 });
 
 test('the money line counts what is still owed, and says nothing when invoices did not load', () => {

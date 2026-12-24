@@ -108,6 +108,10 @@ test('the owner activity lists calls, bookings, reviews, and follow-ups and surv
     await pg.query(`INSERT INTO legacy_book_requests VALUES ('req-1','Eve','eve@example.test','812-555-0101','Estimate')`);
     const [named] = (await (await handler(request())).json()).bookings;
     assert.deepEqual([named.name, named.phone, named.need, named.status], ['Eve', '812-555-0101', 'Estimate', 'pending']);
+    // A booking from the website is kept by the engine as "web:" and the page's own id.
+    await pg.query(`UPDATE legacy_live_bookings SET request_id='web:req-1'`);
+    const [web] = (await (await handler(request())).json()).bookings;
+    assert.deepEqual([web.request_id, web.name], ['web:req-1', 'Eve'], 'the booking keeps its own id');
     const denied = createOwnerActivityHandler({ getDb: () => db, requireOwner: async () => { const error = new Error('Sign in to the owner workspace.'); error.status = 401; throw error; } });
     assert.equal((await denied(request())).status, 401);
   } finally { await pg.close(); }

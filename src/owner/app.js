@@ -12,7 +12,7 @@ import { icon } from './icons.js';
 import { $, h, node, phone, desk, still, EASE, status, hush, link, out, fold, row, action, confirmAction, unsaved } from './ui.js';
 
 const NEXT = nextPath(location.search);
-let paHistory = [], doorConfigured, data = {}, failed = [], marks = new Map(), book = null, readAt = 0, prefs = tidy(START), query = '', laterOpen = false;
+let paHistory = [], doorConfigured, data = {}, failed = [], marks = new Map(), book = null, readAt = 0, prefs = tidy(START), query = '', menuWords = '', laterOpen = false;
 const details = new Map();
 
 /* ---------- The door and the server ---------- */
@@ -133,7 +133,8 @@ function draw({ keep = false, before = null } = {}) {
   // On a computer the list always has something open beside it.
   const open = key || (desk.matches && !isPage(screen) ? listed(book, screen, route.tab)[0]?.key || '' : '');
   drawNav(); drawTop();
-  if (!(keep && isPage(screen) && unsaved($('list')))) drawList(screen, open);
+  // Today, More, Search and the menu are drawn from what is kept (the words typed there too).
+  if (!(keep && PAGES.includes(screen) && unsaved($('list')))) drawList(screen, open);
   // What is being typed stays when only the records around it were loaded again.
   if (!(keep && open === shownKey && unsaved($('detail')) && document.activeElement !== document.body && $('detail').contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName))) drawDetail(open);
   $('scrim').hidden = !(key && !phone.matches && (!desk.matches || isPage(screen)));
@@ -307,8 +308,8 @@ function savePrefs(next, text) {
   put(next); status(text, false, () => { put(undo); status('The menu is back the way it was.'); });
 }
 function menuPage() {
-  const words = h('input', { id: 'menu-words', type: 'text', maxlength: '300', autocomplete: 'off', placeholder: 'Put quotes on the bottom bar instead of jobs' });
-  const tell = () => { const text = words.value.trim(); if (!text) return status('Type what you want, like: put invoices first.', true); const r = sayMenu(text, prefs); if (!r.said.length) return status(`I couldn’t tell what to change from “${text}”. Name a screen and where it goes, like: put invoices at the top.`, true); words.value = ''; savePrefs(r.prefs, r.said.join(' ') + (r.missed.length ? ` I didn’t understand “${r.missed.join('”, “')}”, so I left that part alone.` : '')); };
+  const words = h('input', { id: 'menu-words', type: 'text', maxlength: '300', autocomplete: 'off', placeholder: 'Put quotes on the bottom bar instead of jobs', oninput: e => { menuWords = e.target.value; } }); words.value = menuWords;
+  const tell = () => { const text = words.value.trim(); if (!text) return status('Type what you want, like: put invoices first.', true); const r = sayMenu(text, prefs); if (!r.said.length) return status(`I couldn’t tell what to change from “${text}”. Name a screen and where it goes, like: put invoices at the top.`, true); menuWords = ''; savePrefs(r.prefs, r.said.join(' ') + (r.missed.length ? ` I didn’t understand “${r.missed.join('”, “')}”, so I left that part alone.` : '')); };
   const form = h('form', { class: 'inline say', onsubmit: e => { e.preventDefault(); tell(); } }, h('label', { class: 'field' }, h('span', { text: 'Say how you want it, in your own words' }), words), h('button', { type: 'submit', class: 'btn main', text: 'Change it' }));
   const full = prefs.bar.length >= BAR_SIZE, bar = h('p', { class: 'bar-says' }, h('b', { text: 'On your phone’s bottom bar: ' }), `${prefs.bar.map(id => id === 'today' ? 'Today' : screenById(id).short).join(', ')}, and More.${full ? '' : ` There is room for ${BAR_SIZE - prefs.bar.length} more.`}`);
   const shift = (id, by) => { savePrefs(move(prefs, id, prefs.order.indexOf(id) + by), `Moved ${nameOf(id)} ${by < 0 ? 'up' : 'down'}.`); requestAnimationFrame(() => (document.querySelector(`[data-key="menu-${id}"] [data-by="${by}"]:not(:disabled)`) || document.querySelector(`[data-key="menu-${id}"] [data-by="${-by}"]`))?.focus({ preventScroll: true })); };

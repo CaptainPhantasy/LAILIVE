@@ -32,11 +32,11 @@ export const evening = now => hourOf(now) >= 18;
 /* ---------- Every record in one shape ---------- */
 // key is its address on the page; kind and id are what lib/owner-marks.js knows it by.
 export const GROUPS = {
-  inquiries: ['Waiting for your reply', 'You sent them something'],
+  inquiries: ['Waiting for your reply', 'You sent them a quote'],
   activity: ['Calls and messages', 'Reviews', 'Follow-up emails'],
   jobs: ['How did it go?', 'Today', 'Needs a day', 'Coming up'],
   quotes: ['Ready to look over', 'They said yes', 'Waiting for an answer', 'Follow-ups on quotes you sent'],
-  invoices: ['Ready to send', 'Late', 'Not due yet', 'When the job is done'],
+  invoices: ['Paid, but the card link still works', 'Ready to send', 'Late', 'Not due yet', 'When the job is done'],
   documents: ['Ready to look over', 'Sent', 'Signed'],
   contacts: [''],
 };
@@ -57,7 +57,9 @@ export function createBook(data, marks = new Map(), now = Date.now()) {
     items.push({ sub: '', meta: '', aside: '', bad: false, group: '', email: '', phone: '', words: '', at: 0, ...item, mark, state });
   };
   const sentTo = new Map();
-  for (const doc of documents) if (doc.recipient && doc.deliveredAt) sentTo.set(lower(doc.recipient), Math.max(sentTo.get(lower(doc.recipient)) || 0, Date.parse(doc.deliveredAt)));
+  // Only a new quote counts as answering someone: an invoice for older work can go out by itself
+  // and says nothing about what they wrote.
+  for (const doc of documents) if (doc.kind === 'quote' && !doc.revises && doc.recipient && doc.deliveredAt) sentTo.set(lower(doc.recipient), Math.max(sentTo.get(lower(doc.recipient)) || 0, Date.parse(doc.deliveredAt)));
 
   // An invoice may carry only an email address; the name comes from any record of the same address.
   const names = new Map();
@@ -89,12 +91,14 @@ export function createBook(data, marks = new Map(), now = Date.now()) {
   }
 
   /* Quotes: the document, and the work it became once it was accepted */
-  const byQuote = new Map(accepted.map(quote => [quote.quote, quote])), roots = new Set(accepted.map(quote => quote.root));
-  const newer = new Set(documents.filter(doc => doc.revises && ['sent', 'signed'].includes(doc.status)).map(doc => doc.revises));
+  const byQuote = new Map(accepted.map(quote => [quote.quote, quote])), quotes = documents.filter(doc => doc.kind === 'quote');
+  // Every version of a quote points at the first one. A version is replaced once a later one
+  // has gone out or was accepted; a new price still being written or waited on is not.
+  const replacedBy = doc => quotes.some(other => other !== doc && (other.revises || other.id) === (doc.revises || doc.id) && Date.parse(other.createdAt) > Date.parse(doc.createdAt) && (['sent', 'signed'].includes(other.status) || byQuote.has(other.id))) || accepted.some(quote => quote.root === doc.id && quote.quote !== doc.id);
   const quoteItem = (doc, work) => {
     const total = work?.totalCents, sent = doc?.deliveredAt || doc?.createdAt, quiet = sent ? daysBetween(sent, now) : 0;
     const id = doc?.id || work.quote, status = doc?.status || 'signed', ranOut = doc?.until && noon(doc.until) && Date.parse(noon(doc.until)) < now - DAY / 2;
-    const replaced = !work && (newer.has(id) || roots.has(id) || (doc?.revises && [...roots].includes(doc.revises)));
+    const replaced = !work && Boolean(doc) && replacedBy(doc);
     const yes = Boolean(work) || status === 'signed';
     add({ key: `q-${id}`, kind: 'document', id, screen: 'quotes', group: GROUPS.quotes[status === 'draft' ? 0 : yes ? 1 : 2], title: work?.customer || doc?.client || names.get(lower(doc?.recipient)) || doc?.recipient || doc?.title, sub: [doc?.title || work?.title, doc?.reference || work?.reference].filter(Boolean).join(' · '), meta: total != null ? money(total) : '', aside: work?.status === 'awaiting_honour' ? 'after its date' : work ? `yes ${ago(work.acceptedAt, now)}` : status === 'draft' ? 'not sent' : status === 'sending' ? 'going out now' : replaced ? 'replaced' : ranOut ? 'ran out' : status === 'sent' ? `sent ${ago(sent, now)}` : status, over: status === 'cancelled' || replaced, email: lower(doc?.recipient || work?.recipient), words: `${doc?.recipient || work?.recipient || ''} ${(doc?.items || []).map(line => line.description).join(' ')} ${(work?.jobs || []).map(job => job.jobId).join(' ')}`, at: Date.parse(work?.acceptedAt || sent || 0), quiet: status === 'sent' && !yes && !replaced ? quiet : 0, raw: doc, work });
   };
@@ -106,14 +110,15 @@ export function createBook(data, marks = new Map(), now = Date.now()) {
   const billed = new Set(invoices.map(invoice => invoice.documentId));
   for (const x of invoices) {
     const doc = documents.find(d => d.id === x.documentId), from = jobsOf.get(x.documentId), open = x.status === 'open', late = open && x.daysLate > 0;
-    add({ key: `b-${x.documentId}`, kind: 'invoice', id: x.documentId, screen: 'invoices', group: open ? GROUPS.invoices[late ? 1 : 2] : '', title: from?.quote.customer || doc?.client || names.get(lower(x.recipient)) || x.recipient || 'No customer email', sub: [x.title, doc?.reference || from?.invoice.reference].filter(Boolean).join(' · '), meta: money(open ? x.owedCents : x.amountCents), aside: open ? (late ? `${plural(x.daysLate, 'day')} late` : `due ${dayWord(noon(x.dueDate), now)}`) : x.status === 'paid' ? (x.paidAt ? `paid ${ago(x.paidAt, now)}` : 'paid') : x.status === 'void' ? 'nothing owed' : x.status, bad: late || Boolean(x.payLinkOpen), paid: x.status === 'paid', over: !open, email: lower(x.recipient), words: x.recipient, at: Date.parse(open ? noon(x.dueDate) : x.paidAt || noon(x.dueDate)), up: open, raw: x, doc, work: from?.quote });
+    add({ key: `b-${x.documentId}`, kind: 'invoice', id: x.documentId, screen: 'invoices', group: open ? GROUPS.invoices[late ? 2 : 3] : x.payLinkOpen ? GROUPS.invoices[0] : '', title: from?.quote.customer || doc?.client || names.get(lower(x.recipient)) || x.recipient || 'No customer email', sub: [x.title, doc?.reference || from?.invoice.reference].filter(Boolean).join(' · '), meta: money(open ? x.owedCents : x.amountCents), aside: open ? (late ? `${plural(x.daysLate, 'day')} late` : `due ${dayWord(noon(x.dueDate), now)}`) : x.status === 'paid' ? (x.paidAt ? `paid ${ago(x.paidAt, now)}` : 'paid') : x.status === 'void' ? 'nothing owed' : x.status, bad: late || Boolean(x.payLinkOpen), paid: x.status === 'paid', over: !open && !x.payLinkOpen, email: lower(x.recipient), words: x.recipient, at: Date.parse(open ? noon(x.dueDate) : x.paidAt || noon(x.dueDate)), up: open, raw: x, doc, work: from?.quote });
   }
   for (const doc of documents) {
     if (doc.kind === 'quote' || billed.has(doc.id)) continue;
     const from = doc.kind === 'invoice' ? jobsOf.get(doc.id) : null, bill = doc.kind === 'invoice' && doc.status === 'draft';
-    // A drafted invoice whose job is still ahead waits for the job, not for the owner.
-    const early = bill && from && from.invoice.kind === 'invoice' && from.quote.jobs.some(job => !['done', 'cancelled'].includes(job.status));
-    add({ key: `d-${doc.id}`, kind: 'document', id: doc.id, screen: bill ? 'invoices' : 'documents', group: bill ? GROUPS.invoices[early ? 3 : 0] : GROUPS.documents[doc.status === 'draft' ? 0 : doc.status === 'signed' ? 2 : 1], title: bill ? from?.quote.customer || doc.client || doc.recipient || doc.title : doc.title, sub: bill ? [doc.title, doc.reference].filter(Boolean).join(' · ') : [kindName(doc.kind), doc.client || doc.recipient, doc.reference].filter(Boolean).join(' · '), meta: from ? money(from.invoice.amountCents) : cap(ago(doc.deliveredAt || doc.createdAt, now)), aside: doc.status === 'draft' ? (early ? 'when the job is done' : 'not sent') : doc.status === 'sending' ? 'going out now' : doc.status, over: doc.status === 'cancelled', email: lower(doc.recipient), words: doc.recipient, at: Date.parse(doc.deliveredAt || doc.createdAt), early, raw: doc, work: from?.quote, line: from?.invoice });
+    // A drafted invoice whose job is still ahead waits for the job, not for the owner. Billed per
+    // visit, it waits for its own visit only (the same rule as jobDone in lib/quote-work.js).
+    const early = bill && from && from.invoice.kind === 'invoice' && from.quote.jobs.some(job => !['done', 'cancelled'].includes(job.status) && (from.quote.billing !== 'visit' || job.visit === from.invoice.visit));
+    add({ key: `d-${doc.id}`, kind: 'document', id: doc.id, screen: bill ? 'invoices' : 'documents', group: bill ? GROUPS.invoices[early ? 4 : 1] : GROUPS.documents[doc.status === 'draft' ? 0 : doc.status === 'signed' ? 2 : 1], title: bill ? from?.quote.customer || doc.client || doc.recipient || doc.title : doc.title, sub: bill ? [doc.title, doc.reference].filter(Boolean).join(' · ') : [kindName(doc.kind), doc.client || doc.recipient, doc.reference].filter(Boolean).join(' · '), meta: from ? money(from.invoice.amountCents) : cap(ago(doc.deliveredAt || doc.createdAt, now)), aside: doc.status === 'draft' ? (early ? 'when the job is done' : 'not sent') : doc.status === 'sending' ? 'going out now' : doc.status, over: doc.status === 'cancelled', email: lower(doc.recipient), words: doc.recipient, at: Date.parse(doc.deliveredAt || doc.createdAt), early, raw: doc, work: from?.quote, line: from?.invoice });
   }
 
   for (const x of data.contacts?.contacts || []) {

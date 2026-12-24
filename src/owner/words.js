@@ -33,7 +33,7 @@ export const signedOutNotice = configured => configured === false
 // Stripe pay link; when Stripe cannot be reached it answers with a warning, and the
 // owner must be told a customer could still pay through the link already sent.
 export function markPaidNotice(title, result = {}) {
-  if (result.warning) return { text: `${title} is marked paid, but its Stripe pay link is still open, so a customer could still pay through it. Use "Close the pay link" on this invoice to try again. It is under Paid.`, error: true };
+  if (result.warning) return { text: `${title} is marked paid, but its Stripe pay link is still open, so a customer could still pay through it. Use "Close the pay link" on this invoice to try again. It stays at the top of Invoices until the link is closed.`, error: true };
   return { text: `${title} marked paid.`, error: false };
 }
 export function closeLinkNotice(title, result = {}) {
