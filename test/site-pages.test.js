@@ -31,7 +31,7 @@ test('the texting terms are Legacy AI\'s own and need no records', async () => {
   const page = await termsRoute.fetch(new Request('https://legacyai.space/api/texting-terms'));
   assert.equal(page.status, 200);
   const html = await page.text();
-  for (const words of [/<h1>Legacy AI<\/h1>/, /812-412-3454/, /9 AM to 8 PM/, /Reply STOP/, /id="privacy"/]) assert.match(html, words);
+  for (const words of [/<h1>Legacy AI<\/h1>/, /812-412-3454/, /between 9 AM and 8 PM Indiana time/, /Reply STOP/, /id="privacy"/]) assert.match(html, words);
 });
 
 test('the website\'s mail can reach only its owner, and the practice copy sends none', async () => {

@@ -83,7 +83,7 @@ test('inquiry handler rejects absent approval or an old notice before touching t
 });
 
 test('draft identifiers enrich one visitor while equal names and IP addresses never merge visitors or grant consent', async t => {
-  const { client, store } = await database(t);
+  const { client, store, listContacts, contactEvidence } = await database(t);
   const handlers = createHandlers({ getStore: () => store, generation: noGeneration });
   const firstId = randomUUID(), secondId = randomUUID();
   const base = { visitorId: firstId, page: '/intake/', fieldName: 'cg-name', value: 'Test Person', noticeVersion, signals: { collection: 'notice-shown', inquiryReply: false, marketing: false } };
@@ -124,7 +124,7 @@ test('empty or nonidentifying draft text does not create a contact, and invented
 });
 
 test('free text uses self-attribution extraction, retains all grounded self-details, and excludes third parties', async t => {
-  const { store } = await database(t);
+  const { store, listContacts } = await database(t);
   const cases = [
     { text: 'My competitor uses rival@example.test. I am Alex Smith at Oak Street Plumbing.', identifiers: [{kind:'name',value:'Alex Smith'},{kind:'company',value:'Oak Street Plumbing'}] },
     { text: 'My name is Alex Smith, my company is Oak Street Plumbing, and my email is alex@example.test.', identifiers: [{kind:'name',value:'Alex Smith'},{kind:'company',value:'Oak Street Plumbing'},{kind:'email',value:'alex@example.test'}] },
