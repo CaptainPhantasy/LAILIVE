@@ -5,6 +5,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createBooks } from '../lib/books.js';
+import { createFollowupHandler } from '../lib/followups.js';
+import { createOwnerMarksHandler } from '../lib/owner-marks.js';
 import { createQuoteWork, newerAcceptedRevision, quoteMoney, quoteMoneyLine, acceptedTaxCents, splitTax, parseBilling, billingSentence, selectLines, planInvoices, writeBilling, BILLING_DEFAULT } from '../lib/quote-work.js';
 
 const salt = '0123456789abcdef0123456789abcdef';
@@ -617,4 +619,89 @@ test('a deposit request cannot be sent once the final invoice has gone out', asy
   const refused = await w.work.send(deposit.id);
   assert.equal(refused.status, 409); assert.match(refused.error, /The final invoice( INV-\d+)? has already gone out, so this deposit request would ask for the same money twice/);
   assert.equal(w.toCustomer().filter(message => /Deposit/.test(message.subject || '')).length, 0, 'no deposit request reached the customer');
+});
+
+// ---- 1.3.8: a planned follow-up about a quote is held once the customer has answered ----
+
+// A follow-up plan for the quote's customer, approved, and the due run that sends it.
+async function plannedFollowup(w, { email = CUSTOMER, inquiry } = {}) {
+  const followups = createFollowupHandler({ getDb: () => w.db, mail: async message => { w.sent.push(message); return true; }, env, now: () => NOW });
+  const call = body => followups(new Request('https://legacyai.space/api/frontdesk/followups', { method: 'POST', headers: { 'content-type': 'application/json', 'x-frontdesk-secret': env.RECEPTIONIST_WEBHOOK_SECRET }, body: JSON.stringify(body) }));
+  const id = inquiry || (await w.pg.query(`SELECT i.id FROM legacy_inquiries i JOIN legacy_contacts c ON c.id=i.contact_id WHERE c.email=$1 ORDER BY i.created_at DESC LIMIT 1`, [email])).rows[0].id;
+  const planned = await call({ inquiry_id: id, steps: [{ delay_days: 0, subject: 'About your sewer quote', body: 'Just checking whether you had any questions about the quote we sent you.' }] });
+  assert.equal(planned.status, 200, await planned.clone().text());
+  await w.pg.query(`UPDATE legacy_followup_steps SET status='approved', approved_at=now() WHERE inquiry_id=$1`, [id]);
+  return { run: async () => (await call({ action: 'due' })).json(), step: async () => (await w.pg.query(`SELECT status, stop_reason FROM legacy_followup_steps WHERE inquiry_id=$1`, [id])).rows[0] };
+}
+const followupsTo = w => w.toCustomer().filter(message => message.subject === 'About your sewer quote');
+
+test('a follow-up about a quote is not sent once the customer has accepted it, from the workspace or the sign-off page', async t => {
+  for (const via of ['workspace', 'link']) {
+    const w = await world(t);
+    const quote = await w.sendQuote(`q-fu-${via}`);
+    const plan = await plannedFollowup(w);
+    if (via === 'workspace') assert.equal((await w.work.accept(quote, { by: 'owner', via: 'workspace', selection: { choice: 'Option A' } })).ok, true);
+    else assert.equal((await w.work.accept(quote, { by: 'customer', via: 'link', signer: 'Pat Doe', selection: { choice: 'Option A' } })).ok, true);
+    const result = await plan.run();
+    assert.deepEqual([result.sent, result.held], [0, 1], via);
+    assert.equal(followupsTo(w).length, 0, `${via}: nothing went to the customer`);
+    const step = await plan.step();
+    assert.equal(step.status, 'held', 'kept, not deleted');
+    assert.match(step.stop_reason, /^the customer accepted quote Q-001 on [A-Z][a-z]+ \d{1,2}, \d{4}$/);
+    const notice = w.sent.find(message => message.subject === 'Follow-up not sent: Pat Doe');
+    assert.ok(notice && ![notice.to].flat().includes(CUSTOMER), 'the owner is told, the customer is not');
+    assert.match(notice.body, /was not sent, because the customer accepted quote Q-001 on [A-Z][a-z]+ \d{1,2}, \d{4}\./);
+  }
+});
+
+test('a follow-up about a quote is held when the quote is declined, replaced, or the customer wrote back; an open quote still gets it', async t => {
+  // Declined, as the owner marks it.
+  let w = await world(t);
+  let quote = await w.sendQuote('q-fu-declined');
+  let plan = await plannedFollowup(w);
+  const marks = createOwnerMarksHandler({ getDb: () => w.db, requireOwner: async () => ({ subject: 'owner' }) });
+  const marked = await marks(new Request('https://legacyai.space/api/owner/marks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'document', id: quote, action: 'close', mark: 'declined' }) }));
+  assert.equal(marked.status, 200);
+  assert.equal((await plan.run()).held, 1);
+  assert.equal((await plan.step()).stop_reason, 'quote Q-001 is marked declined');
+  assert.equal(followupsTo(w).length, 0);
+  // Replaced by a newer price the customer has not answered yet.
+  w = await world(t);
+  quote = await w.sendQuote('q-fu-replaced', { items: [{ description: 'Panel upgrade', qty: '1', unit_price: '1000' }] });
+  plan = await plannedFollowup(w);
+  await w.work.accept(quote, { by: 'owner', via: 'workspace' });
+  await w.pg.query(`DELETE FROM legacy_quote_acceptances`); // only the replacement is under test here
+  const next = await w.work.changeOrder(quote);
+  assert.equal(await w.documents.deliverDraft(next.id, 1), null);
+  assert.equal((await plan.run()).held, 1);
+  assert.equal((await plan.step()).stop_reason, 'quote Q-001 was replaced by quote Q-002');
+  // The customer wrote back after the plan was made.
+  w = await world(t);
+  await w.sendQuote('q-fu-reply');
+  plan = await plannedFollowup(w);
+  await w.pg.query(`CREATE TABLE IF NOT EXISTS legacy_owner_email_receipts (mailbox text NOT NULL, uid bigint NOT NULL, message_hash text NOT NULL, sender text NOT NULL DEFAULT '', outcome text NOT NULL DEFAULT 'claimed', document uuid, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (mailbox, uid))`);
+  await w.pg.query(`INSERT INTO legacy_owner_email_receipts(mailbox,uid,message_hash,sender,outcome,created_at) VALUES ('INBOX',7,'h','PAT@example.test','customer-reply', now() + interval '1 minute')`);
+  assert.equal((await plan.run()).held, 1);
+  assert.match((await plan.step()).stop_reason, /^the customer wrote back on [A-Z][a-z]+ \d{1,2}, \d{4}$/);
+  // An open quote nobody has answered: the follow-up goes, as before.
+  w = await world(t);
+  await w.sendQuote('q-fu-open');
+  plan = await plannedFollowup(w);
+  const open = await plan.run();
+  assert.deepEqual([open.sent, open.held], [1, 0]);
+  assert.equal(followupsTo(w).length, 1);
+  assert.equal((await plan.step()).status, 'sent');
+});
+
+test('a follow-up for an inquiry that is not a quote is sent as before, even when the same customer accepted a quote', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-fu-other');
+  assert.equal((await w.work.accept(quote, { by: 'owner', via: 'workspace', selection: { choice: 'Option A' } })).ok, true);
+  const contact = (await w.pg.query(`SELECT id FROM legacy_contacts WHERE email=$1`, [CUSTOMER])).rows[0].id;
+  const visitor = '77777777-1111-4222-8333-444444444444';
+  await w.pg.query(`INSERT INTO legacy_inquiries(id,contact_id,message,catalog_version) VALUES ($1,$2,'Water heater question','v1')`, [visitor, contact]);
+  const plan = await plannedFollowup(w, { inquiry: visitor });
+  const result = await plan.run();
+  assert.deepEqual([result.sent, result.held], [1, 0]);
+  assert.equal((await plan.step()).status, 'sent');
 });

@@ -9,6 +9,16 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.8 - 2026-12-24
+- Follow-ups: a planned follow-up email about a quote is checked against that quote on
+  the day it is due. It is not sent, and is kept with the reason, when the customer has
+  accepted or signed the quote, wrote back after the plan was made, or the quote is marked
+  declined, was replaced by a newer quote, was discarded, archived or moved to Trash. The
+  owner gets one email saying which email was held and why, and the workspace's Activity
+  list shows it as "not sent, because ...". Before, an approved follow-up still went out
+  after the customer had said yes. Follow-ups for an inquiry that is not a quote send as
+  before.
+
 ## 1.3.7 - 2026-12-23
 Fixes from the live $100 test quote run on 1.3.6 (Stripe test mode, Dec 23).
 - Pay links: no invoice that is no longer owed keeps a link a customer can pay.
