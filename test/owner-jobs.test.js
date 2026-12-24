@@ -46,7 +46,7 @@ test('an authorized owner gets the job list without signed links', async () => {
     assert.equal(first.source, 'Google Ads');
     // A database whose jobs table has no contact columns yet lists its jobs all the same.
     assert.deepEqual([first.phone, first.email, first.address], ['', '', '']);
-    await pg.query(`ALTER TABLE legacy_jobs ADD COLUMN customer_phone text, ADD COLUMN customer_email text, ADD COLUMN address text`);
+    await pg.query(`ALTER TABLE legacy_jobs ADD COLUMN IF NOT EXISTS customer_phone text, ADD COLUMN IF NOT EXISTS customer_email text, ADD COLUMN IF NOT EXISTS address text`);
     await pg.query(`UPDATE legacy_jobs SET customer_phone='812-555-0100', customer_email='pat@example.test', address='1 Main St' WHERE job_id='JOB-1'`);
     const again = (await (await handler(request())).json()).jobs.find(job => job.jobId === 'JOB-1');
     assert.deepEqual([again.phone, again.email, again.address], ['812-555-0100', 'pat@example.test', '1 Main St']);
