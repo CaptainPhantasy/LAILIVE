@@ -49,6 +49,7 @@ export const stepState = status => ({ draft: 'Waits for your approval', approved
 
 export function createBook(data, marks = new Map(), now = Date.now()) {
   now = Number(now);
+  const answers = data.status?.company?.receptionist || 'your receptionist';
   const items = [], accepted = data.work?.accepted || [], documents = data.documents?.documents || [], invoices = data.invoices?.invoices || [];
   const add = item => {
     const mark = item.kind ? marks.get(`${item.kind}:${item.id}`) : null;
@@ -57,6 +58,10 @@ export function createBook(data, marks = new Map(), now = Date.now()) {
   };
   const sentTo = new Map();
   for (const doc of documents) if (doc.recipient && doc.deliveredAt) sentTo.set(lower(doc.recipient), Math.max(sentTo.get(lower(doc.recipient)) || 0, Date.parse(doc.deliveredAt)));
+
+  // An invoice may carry only an email address; the name comes from any record of the same address.
+  const names = new Map();
+  for (const [email, name] of [...(data.jobs?.jobs || []).map(x => [x.email, x.customer]), ...(data.inquiries?.inquiries || []).map(x => [x.email, x.name]), ...(data.inquiries?.quotes || []).map(x => [x.email, x.name]), ...documents.map(x => [x.recipient, x.client]), ...accepted.map(x => [x.recipient, x.customer])]) if (lower(email) && name && !/@/.test(name) && !names.has(lower(email))) names.set(lower(email), name);
 
   for (const x of data.inquiries?.inquiries || []) {
     const answered = (sentTo.get(lower(x.email)) || 0) > Date.parse(x.createdAt);
@@ -67,7 +72,7 @@ export function createBook(data, marks = new Map(), now = Date.now()) {
   /* Calls, reviews and follow-up emails */
   for (const x of data.activity?.calls || []) {
     const email = /@/.test(x.contact || '') ? lower(x.contact) : '', phone = email ? '' : x.contact || '';
-    add({ key: `k-${x.id}`, kind: 'call', id: String(x.id), screen: 'activity', group: GROUPS.activity[0], title: x.visitor_name || x.contact || (x.channel === 'phone' ? 'Caller' : 'Website visitor'), sub: x.summary || x.question || '', meta: cap(ago(x.created_at, now)), aside: x.kind === 'unanswered_question' ? 'Darla had no answer' : x.channel === 'phone' ? 'by phone' : 'on your website', email, phone, words: `${x.question || ''} ${x.contact || ''}`, at: Date.parse(x.created_at), raw: x });
+    add({ key: `k-${x.id}`, kind: 'call', id: String(x.id), screen: 'activity', group: GROUPS.activity[0], title: x.visitor_name || x.contact || (x.channel === 'phone' ? 'Caller' : 'Website visitor'), sub: x.summary || x.question || '', meta: cap(ago(x.created_at, now)), aside: x.kind === 'unanswered_question' ? `${cap(answers)} had no answer` : x.channel === 'phone' ? 'by phone' : 'on your website', email, phone, words: `${x.question || ''} ${x.contact || ''}`, at: Date.parse(x.created_at), raw: x });
   }
   for (const x of data.activity?.reviews || []) add({ key: `r-${x.id}`, kind: 'review', id: String(x.id), screen: 'activity', group: GROUPS.activity[1], title: x.customer_name, sub: x.feedback || (x.rating ? 'No words with it' : 'No answer yet'), meta: RATING(x), aside: ago(x.created_at, now), bad: x.rating > 0 && x.rating < 4, words: x.job_id || '', at: Date.parse(x.created_at), raw: x });
   for (const x of data.activity?.followups || []) add({ key: `e-${x.id}`, kind: 'followup', id: String(x.id), screen: 'activity', group: GROUPS.activity[2], title: x.name || x.email || 'Follow-up', sub: x.subject, meta: stepState(x.status), aside: ['draft', 'approved'].includes(x.status) ? `due ${dayWord(x.due_at, now)}` : shortDate(x.due_at, now), over: !['draft', 'approved', 'held'].includes(x.status), email: lower(x.email), words: x.email || '', at: Date.parse(x.due_at), raw: x });
@@ -91,7 +96,7 @@ export function createBook(data, marks = new Map(), now = Date.now()) {
     const id = doc?.id || work.quote, status = doc?.status || 'signed', ranOut = doc?.until && noon(doc.until) && Date.parse(noon(doc.until)) < now - DAY / 2;
     const replaced = !work && (newer.has(id) || roots.has(id) || (doc?.revises && [...roots].includes(doc.revises)));
     const yes = Boolean(work) || status === 'signed';
-    add({ key: `q-${id}`, kind: 'document', id, screen: 'quotes', group: GROUPS.quotes[status === 'draft' ? 0 : yes ? 1 : 2], title: work?.customer || doc?.client || doc?.recipient || doc?.title, sub: [doc?.title || work?.title, doc?.reference || work?.reference].filter(Boolean).join(' · '), meta: total != null ? money(total) : '', aside: work?.status === 'awaiting_honour' ? 'after its date' : work ? `yes ${ago(work.acceptedAt, now)}` : status === 'draft' ? 'not sent' : status === 'sending' ? 'going out now' : replaced ? 'replaced' : ranOut ? 'ran out' : status === 'sent' ? `sent ${ago(sent, now)}` : status, over: status === 'cancelled' || replaced, email: lower(doc?.recipient || work?.recipient), words: `${doc?.recipient || work?.recipient || ''} ${(doc?.items || []).map(line => line.description).join(' ')} ${(work?.jobs || []).map(job => job.jobId).join(' ')}`, at: Date.parse(work?.acceptedAt || sent || 0), quiet: status === 'sent' && !yes && !replaced ? quiet : 0, raw: doc, work });
+    add({ key: `q-${id}`, kind: 'document', id, screen: 'quotes', group: GROUPS.quotes[status === 'draft' ? 0 : yes ? 1 : 2], title: work?.customer || doc?.client || names.get(lower(doc?.recipient)) || doc?.recipient || doc?.title, sub: [doc?.title || work?.title, doc?.reference || work?.reference].filter(Boolean).join(' · '), meta: total != null ? money(total) : '', aside: work?.status === 'awaiting_honour' ? 'after its date' : work ? `yes ${ago(work.acceptedAt, now)}` : status === 'draft' ? 'not sent' : status === 'sending' ? 'going out now' : replaced ? 'replaced' : ranOut ? 'ran out' : status === 'sent' ? `sent ${ago(sent, now)}` : status, over: status === 'cancelled' || replaced, email: lower(doc?.recipient || work?.recipient), words: `${doc?.recipient || work?.recipient || ''} ${(doc?.items || []).map(line => line.description).join(' ')} ${(work?.jobs || []).map(job => job.jobId).join(' ')}`, at: Date.parse(work?.acceptedAt || sent || 0), quiet: status === 'sent' && !yes && !replaced ? quiet : 0, raw: doc, work });
   };
   for (const doc of documents) if (doc.kind === 'quote') quoteItem(doc, byQuote.get(doc.id));
   for (const work of accepted) if (!documents.some(doc => doc.id === work.quote)) quoteItem(null, work);
@@ -101,7 +106,7 @@ export function createBook(data, marks = new Map(), now = Date.now()) {
   const billed = new Set(invoices.map(invoice => invoice.documentId));
   for (const x of invoices) {
     const doc = documents.find(d => d.id === x.documentId), from = jobsOf.get(x.documentId), open = x.status === 'open', late = open && x.daysLate > 0;
-    add({ key: `b-${x.documentId}`, kind: 'invoice', id: x.documentId, screen: 'invoices', group: open ? GROUPS.invoices[late ? 1 : 2] : '', title: from?.quote.customer || doc?.client || x.recipient || 'No customer email', sub: [x.title, doc?.reference || from?.invoice.reference].filter(Boolean).join(' · '), meta: money(open ? x.owedCents : x.amountCents), aside: open ? (late ? `${plural(x.daysLate, 'day')} late` : `due ${dayWord(noon(x.dueDate), now)}`) : x.status === 'paid' ? (x.paidAt ? `paid ${ago(x.paidAt, now)}` : 'paid') : x.status === 'void' ? 'nothing owed' : x.status, bad: late || Boolean(x.payLinkOpen), paid: x.status === 'paid', over: !open, email: lower(x.recipient), words: x.recipient, at: Date.parse(open ? noon(x.dueDate) : x.paidAt || noon(x.dueDate)), up: open, raw: x, doc, work: from?.quote });
+    add({ key: `b-${x.documentId}`, kind: 'invoice', id: x.documentId, screen: 'invoices', group: open ? GROUPS.invoices[late ? 1 : 2] : '', title: from?.quote.customer || doc?.client || names.get(lower(x.recipient)) || x.recipient || 'No customer email', sub: [x.title, doc?.reference || from?.invoice.reference].filter(Boolean).join(' · '), meta: money(open ? x.owedCents : x.amountCents), aside: open ? (late ? `${plural(x.daysLate, 'day')} late` : `due ${dayWord(noon(x.dueDate), now)}`) : x.status === 'paid' ? (x.paidAt ? `paid ${ago(x.paidAt, now)}` : 'paid') : x.status === 'void' ? 'nothing owed' : x.status, bad: late || Boolean(x.payLinkOpen), paid: x.status === 'paid', over: !open, email: lower(x.recipient), words: x.recipient, at: Date.parse(open ? noon(x.dueDate) : x.paidAt || noon(x.dueDate)), up: open, raw: x, doc, work: from?.quote });
   }
   for (const doc of documents) {
     if (doc.kind === 'quote' || billed.has(doc.id)) continue;
@@ -117,7 +122,8 @@ export function createBook(data, marks = new Map(), now = Date.now()) {
   }
 
   const byKey = new Map(items.map(item => [item.key, item]));
-  return { items, now, get: key => byKey.get(key) || null, data, evening: evening(now) };
+  // The company's own receptionist, by the name in its record.
+  return { items, now, get: key => byKey.get(key) || null, data, evening: evening(now), answers };
 }
 
 /* ---------- Lists ---------- */
@@ -148,7 +154,7 @@ export function reasons(book) {
       add(item, hot ? 1 : old.rank, hot ? `Sounds urgent: “${found}”` : calm ? 'New inquiry, no rush' : `New inquiry, ${ago(item.at, now)}`, 'reply', { bad: Boolean(hot), about: x.message, waits: old.waits || (calm ? 'No rush, in their own words.' : '') });
     }
     if (item.kind === 'review' && x.rating > 0 && x.rating < 4) { const old = aged(item, 5); add(item, old.rank, `${x.rating} out of 5`, 'review', { bad: true, about: x.feedback || 'They left no words with it.', waits: old.waits }); }
-    if (item.kind === 'call') { const old = aged(item, x.kind === 'unanswered_question' ? 30 : 10); add(item, old.rank, x.kind === 'unanswered_question' ? 'Darla had no answer for them' : x.channel === 'phone' ? `Called, ${ago(item.at, now)}` : `Wants to hear from you, ${ago(item.at, now)}`, item.phone ? 'call' : 'open', { about: item.sub, waits: old.waits }); }
+    if (item.kind === 'call') { const old = aged(item, x.kind === 'unanswered_question' ? 30 : 10); add(item, old.rank, x.kind === 'unanswered_question' ? `${cap(book.answers)} had no answer for them` : x.channel === 'phone' ? `Called, ${ago(item.at, now)}` : `Wants to hear from you, ${ago(item.at, now)}`, item.phone ? 'call' : 'open', { about: item.sub, waits: old.waits }); }
     if (item.kind === 'followup' && x.status === 'draft') add(item, 60, 'A follow-up email waits for your approval', 'open', { about: x.subject, waits: 'Nothing goes out until you approve it from the email about it.' });
     if (item.kind === 'job') {
       if (item.group === GROUPS.jobs[0] && !item.over) { const old = aged(item, 4); add(item, old.rank, `How did it go ${dayWord(item.at, now)}?`, 'settle', { about: x.service, waits: old.waits }); }

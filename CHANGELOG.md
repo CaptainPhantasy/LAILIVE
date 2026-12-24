@@ -27,6 +27,9 @@ customer receives changes, and nothing new can be sent from it.
 - The menu is the owner's: order, the phone's bottom bar and hidden screens, changed with
   buttons or in plain words, kept on the server so every device shows the same.
 - Mark as, snooze and menu changes can be undone from the message that confirms them.
+- The same for every company: the workspace shows that company's own name and receptionist from
+  its record (`/api/owner/status` sends them), and a new workspace with no records says where
+  to begin. The Darla PIN screen is now called Phone PIN.
 - Three layouts (phone, tablet, computer). Old addresses such as `/owner/#s-quote-work`,
   used in emails already sent, open the right screen.
 - Server, for the owner only: jobs carry the customer's phone, email and address; bookings

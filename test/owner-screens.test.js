@@ -111,6 +111,13 @@ test('an empty or half-loaded workspace still draws', () => {
   for (const b of [book({}), book({ inquiries: { inquiries: [], quotes: [] } })]) { assert.equal(headline(b), 'No visits today. Nothing is waiting on you.'); assert.deepEqual(rows(b), []); for (const { id } of SCREENS) assert.deepEqual(listed(b, id), []); }
 });
 
+test('a workspace names its own receptionist, and an invoice names its customer from any record of the same address', () => {
+  const call = { id: 'c', kind: 'unanswered_question', channel: 'website', visitor_name: '', contact: '', question: 'Do you do roofs?', summary: '', created_at: hours(-1) }, activity = { calls: [call], bookings: [], reviews: [], followups: [] };
+  assert.equal(rows(book({ activity, status: { company: { name: 'Simple Man', receptionist: 'June' } } }))[0].why, 'June had no answer for them');
+  assert.equal(rows(book({ activity }))[0].why, 'Your receptionist had no answer for them');
+  assert.equal(book({ invoices: { invoices: [invoice('a')] }, jobs: { jobs: [job('J', 'done', days(-2), { customer: 'Kim Doe', email: 'KIM@example.test' })] } }).get('b-a').title, 'Kim Doe');
+});
+
 test('the menu keeps every screen, whatever was stored', () => {
   assert.deepEqual(tidy({ order: ['pin', 'nonsense', 'pin'], bar: ['today', 'gone'], hidden: ['today', 'research'] }).order.slice().sort(), SCREENS.map(screen => screen.id).filter(id => id !== 'today').sort());
   const saved = tidy({ order: ['pin'], bar: [], hidden: ['research', 'nope'] });

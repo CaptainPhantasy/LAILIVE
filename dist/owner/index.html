@@ -33,6 +33,7 @@
 <div id="workspace" hidden>
   <nav class="side" aria-label="Workspace">
     <a class="brand" href="#today">Easy Street</a>
+    <p class="brand-for" id="company"></p>
     <ul id="side-list"></ul>
     <div class="side-foot">
       <a href="#menu" id="menu-link" class="nav-link quiet"></a>
@@ -74,7 +75,7 @@
     <div id="phone-line"></div>
   </section>
   <section id="s-pin" class="screen narrow">
-    <header class="head"><div class="head-words"><h1 tabindex="-1">Darla PIN</h1><p class="head-note">Choose 6 to 12 digits. Use this on your phone keypad for private owner commands.</p></div></header>
+    <header class="head"><div class="head-words"><h1 tabindex="-1">Phone PIN</h1><p class="head-note">Choose 6 to 12 digits. You enter them on your phone keypad when you call your business number, so only you can give owner commands.</p></div></header>
     <form id="pin-form"><label for="owner-pin">New PIN</label><input id="owner-pin" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{6,12}" minlength="6" maxlength="12" required><label for="owner-pin-confirm">Confirm PIN</label><input id="owner-pin-confirm" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{6,12}" minlength="6" maxlength="12" required><button id="pin-save" class="btn main">Save owner PIN</button><p id="pin-status" role="status"></p></form>
   </section>
 </div>

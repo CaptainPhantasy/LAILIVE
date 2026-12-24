@@ -9,6 +9,7 @@ import { GROUPS, money, plural, cap, longDate, time, shortDate, noon, ago, when,
 
 // Where a lead first came from, in the words lib/lead-source.js gave it.
 export const sourceLine = source => source ? `${source.label}${source.landing ? `, landed on ${source.landing}` : ''}` : 'Not recorded';
+const PURPOSE = { 'inquiry-reply': 'Reply to this inquiry', marketing: 'Marketing emails' };
 const stamp = at => `${shortDate(at)} at ${time(at)}`;
 const acts = (...kids) => h('div', { class: 'item-actions' }, kids);
 const mail = address => address ? h('a', { class: 'text-link', href: `mailto:${encodeURIComponent(address).replaceAll('%40', '@')}`, text: address }) : null;
@@ -51,11 +52,11 @@ const VIEW = {
     return { title: item.title, state: quote ? `Quote you sent ${ago(x.createdAt, ctx.now())}` : `Wrote ${ago(x.createdAt, ctx.now())}`,
       main: [h('p', { class: 'said', text: x.message }), reach({ email: x.email }), acts(action('Prepare a reply draft', () => ctx.draftReply(x), 'main')), drafts, choices(ctx, item)],
       side: [facts([['Email', mail(x.email)], ['Company', x.company], ['Came from', `${sourceLine(x.source)}${x.source?.referrer ? ` · linked from ${x.source.referrer}` : ''}`]]),
-        part('Recorded consent', consent.length ? consent.map(c => node('p', `${c.purpose}: ${c.choice}${c.created_at ? ` · ${stamp(c.created_at)}` : ''}${c.notice_text ? ` · ${c.notice_text}` : ''}`)) : node('p', 'None. You sent this quote; the customer did not submit an inquiry, so no email or marketing choice is on record.'))] };
+        part('Recorded consent', consent.length ? consent.map(c => node('p', `${PURPOSE[c.purpose] || cap(String(c.purpose).replaceAll(/[-_]/g, ' '))}: ${{ granted: 'yes', declined: 'no' }[c.choice] || c.choice}${c.created_at ? ` · ${stamp(c.created_at)}` : ''}${c.notice_text ? `. They were told: “${c.notice_text}”` : ''}`)) : node('p', 'None. You sent this quote; the customer did not submit an inquiry, so no email or marketing choice is on record.'))] };
   },
   call(ctx, item) {
     const x = item.raw;
-    return { title: item.title, state: `${x.kind === 'unanswered_question' ? 'Asked something Darla could not answer' : 'Wants to hear from you'} · ${ago(x.created_at, ctx.now())}`,
+    return { title: item.title, state: `${x.kind === 'unanswered_question' ? `Asked something ${ctx.book().answers} could not answer` : 'Wants to hear from you'} · ${ago(x.created_at, ctx.now())}`,
       main: [x.question ? h('p', { class: 'said', text: x.question }) : null, x.summary ? h('p', { class: x.question ? '' : 'said', text: x.summary }) : null, reach(item), choices(ctx, item)],
       side: [facts([['Phone', call(item.phone)], ['Email', mail(item.email)], ['How', x.channel === 'phone' ? 'By phone' : 'On your website'], ['When', stamp(x.created_at)]])] };
   },
@@ -134,7 +135,7 @@ const VIEW = {
 };
 // When the job is, in Indiana time whatever device the owner is on.
 const jobTime = at => { const time = opts => new Date(at).toLocaleString('en-US', { timeZone: 'America/Indiana/Indianapolis', ...opts }); return `${time({ weekday: 'long', month: 'long', day: 'numeric' })} at ${time({ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} (Indiana time)`; };
-const links = doc => { const list = [['Open review', doc.reviewUrl], ['Download PDF', doc.pdfUrl], ['Sign-off page', doc.signoffUrl], ['Signed PDF', doc.signedPdfUrl]].filter(([, url]) => url); return list.length ? acts(list.map(([label, url], n) => out(label, url, n ? '' : 'main'))) : null; };
+const links = doc => { const list = [['Open review', doc.reviewUrl], ['Download PDF', doc.pdfUrl], ['Sign-off page', doc.signoffUrl], ['Signed PDF', doc.signedPdfUrl]].filter(([, url]) => url); return list.length ? acts(list.map(([label, url]) => out(label, url, label === 'Open review' ? 'main' : ''))) : null; };
 
 const pick = item => item.screen === 'contacts' ? 'contact' : item.screen === 'quotes' && item.kind === 'document' ? 'quoteDocument' : item.kind === 'quote' ? 'inquiry' : item.kind;
 export function viewOf(ctx, item, others) {

@@ -237,7 +237,7 @@ dialog{border:0;padding:0;margin:0;max-width:none;max-height:none;background:var
 /* ---------- Tablet: a rail, the whole list, and an item that slides over it ---------- */
 @media (min-width:744px) and (max-width:1099px){
   #workspace{grid-template-columns:92px minmax(0,1fr)}
-  .side{align-items:stretch;padding:0 0 12px}.brand{font:500 17px/1.05 var(--serif);text-align:center;padding:18px 8px 14px;text-decoration:none}
+  .side{align-items:stretch;padding:0 0 12px}.brand{font:500 17px/1.05 var(--serif);text-align:center;padding:18px 8px 14px;text-decoration:none}.brand-for{display:none}
   .side .nav-link{position:relative;width:100%;flex-direction:column;justify-content:center;gap:4px;min-height:58px;font-size:12px;font-weight:500;color:#c5d0c8;padding:6px 2px}
   .side .nav-link:hover{background:rgb(247 245 239/.08)}
   .side [aria-current]{background:var(--paper)!important;color:var(--deep)}
@@ -252,7 +252,7 @@ dialog{border:0;padding:0;margin:0;max-width:none;max-height:none;background:var
 /* ---------- Computer: menu, list and item side by side ---------- */
 @media (min-width:1100px){
   #workspace{grid-template-columns:248px minmax(0,1fr)}
-  .side{padding:20px 12px 16px}.brand{font:500 25px/1 var(--serif);letter-spacing:-.03em;padding:4px 12px 18px;text-decoration:none}
+  .side{padding:20px 12px 16px}.brand{font:500 25px/1 var(--serif);letter-spacing:-.03em;padding:4px 12px 0;text-decoration:none}.brand-for{padding:4px 12px 0;color:#c5d0c8;font-size:14px;overflow-wrap:anywhere}.brand-for+ul{margin-top:18px}
   kbd{font:500 13px/1 var(--sans);border:1px solid rgb(247 245 239/.35);border-radius:3px;padding:3px 7px}
   .side .nav-link{width:100%;gap:12px;min-height:42px;padding:0 12px;border-radius:var(--r);font-size:15px;font-weight:500;text-align:left}
   .side .nav-name{flex:1}.side .nav-link:hover{background:rgb(247 245 239/.1)}
@@ -267,7 +267,7 @@ dialog{border:0;padding:0;margin:0;max-width:none;max-height:none;background:var
   body[data-shape=page][data-item=no] #detail{display:none}
   .screen.today{padding-top:28px}.today h1{font-size:40px}
   .today-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:56px;align-items:start}
-  .today-side .group:first-child{margin-top:4px}
+  .today-side .chunk:first-child .group{margin-top:4px}
 }
 @media (min-width:1500px){
   .screen{padding:32px 48px}.today .today-grid{grid-template-columns:minmax(0,1fr) 380px;gap:88px}

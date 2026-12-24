@@ -165,6 +165,7 @@ function drawNav() {
   const n = screenCounts(book), now = split(book).first.length, shown = prefs.order.filter(id => !prefs.hidden.includes(id)), short = !desk.matches;
   const label = id => id === 'today' ? 'Today' : short ? screenById(id).short : nameOf(id);
   $('side-list').replaceChildren(...['today', ...shown].map(id => h('li', {}, navLink(id, id === 'today' ? now : n[id], label(id)))));
+  $('company').textContent = data.status?.company?.name || '';
   footText($('menu-link'), 'menu', 'Change the menu', 'Order'); $('menu-link').toggleAttribute('aria-current', route.screen === 'menu');
   footText($('console-link'), 'company', 'Platform console', 'Console'); footText($('site-link'), 'back', 'Back to the site', 'Site'); footText($('sign-out'), 'signout', 'Sign out', 'Sign out');
   const rest = prefs.order.filter(id => !prefs.bar.includes(id)).reduce((sum, id) => sum + (n[id] || 0), 0);
@@ -200,12 +201,12 @@ function openAsk(on = true) {
 /* ---------- Lists ---------- */
 const head = (title, note, ...tools) => h('header', { class: 'head' }, h('div', { class: 'head-words' }, h('h1', { tabindex: '-1', text: title }), note && h('p', { class: 'head-note', text: note })), tools.some(Boolean) ? h('div', { class: 'head-tools' }, tools) : null);
 const NOTES = {
-  inquiries: 'People who wrote to you and want to hear back.', activity: 'Calls and messages Darla took, reviews, and follow-up emails.', quotes: 'Every quote in one place, from draft to yes.', jobs: 'Every job and booked appointment, in time order.',
+  inquiries: 'People who wrote to you and want to hear back.', activity: 'Calls and messages that were taken for you, reviews, and follow-up emails.', quotes: 'Every quote in one place, from draft to yes.', jobs: 'Every job and booked appointment, in time order.',
   invoices: 'What to send, who owes you, and who has paid.', documents: 'Letters, reports and signed copies.', contacts: 'Details people typed on your site. Shared names or IP addresses do not merge people.',
 };
 const NEW = { quotes: ['New quote', '?kind=quote'], invoices: ['New invoice', '?kind=invoice'], documents: ['New document', '?kind=letter'] };
 const EMPTY = {
-  inquiries: ['No open inquiries.', 'When someone writes to you on your site, they show up here and on Today.'], activity: ['Nothing open here.', 'Calls Darla takes and new reviews show up here by themselves.'], quotes: ['No open quotes.', 'Press New quote to write one.'],
+  inquiries: ['No open inquiries.', 'When someone writes to you on your site, they show up here and on Today.'], activity: ['Nothing open here.', 'Calls taken for you and new reviews show up here by themselves.'], quotes: ['No open quotes.', 'Press New quote to write one.'],
   jobs: ['Nothing on the schedule.', 'When a customer says yes to a quote, its job appears here.'], invoices: ['No open invoices.', 'When a job is done, its invoice is ready here.'], documents: ['No documents yet.', 'Letters, reports and signed copies are kept here.'], contacts: ['No identifying visitor details have been saved yet.', 'They show up here when someone types a name, email or phone number on your site.'],
 };
 const rowEnd = (meta, aside, bad) => h('span', { class: 'row-end' }, h('span', { class: 'row-meta', text: meta }), aside ? h('span', { class: bad ? 'row-aside bad' : 'row-aside', text: aside }) : null);
@@ -246,17 +247,20 @@ const STEP = { reply: 'Reply', call: 'Call back', settle: 'Say how', day: 'Pick 
 const needRow = r => h('li', { 'data-key': r.key, class: 'need-row' }, h('a', { class: 'row', href: `#${r.key}` }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: r.title }), h('span', { class: r.bad ? 'row-why bad' : 'row-why', text: r.why }), r.about ? h('span', { class: 'row-sub', text: r.about }) : null, r.also.slice(0, 3).map(a => h('span', { class: 'row-sub', text: `Also: ${a.why[0].toLowerCase()}${a.why.slice(1)}` })))), h('a', { class: 'btn small', href: `#${r.key}`, text: STEP[r.act], 'aria-label': `${STEP[r.act]}, ${r.title}` }));
 function visitRow(item, next) {
   const x = item.raw, number = String(item.phone).replace(/[^\d+]/g, '');
-  return h('li', { class: next ? 'stop next' : 'stop', 'data-key': item.key }, h('a', { class: 'stop-line', href: `#${item.key}` }, h('span', { class: 'stop-time', text: time(item.at) }), h('span', { class: 'stop-what' }, h('b', { text: item.title }), x.address ? h('span', { class: 'stop-where', text: x.address }) : null, h('span', { class: 'muted', text: [item.kind === 'booking' ? x.need || 'Booked by the customer' : x.service, item.aside && item.aside !== 'booked' ? item.aside.toLowerCase() : ''].filter(Boolean).join(' · ') }))),
+  return h('li', { class: next ? 'stop next' : 'stop', 'data-key': item.key }, h('a', { class: 'stop-line', href: `#${item.key}` }, h('span', { class: 'stop-time', text: time(item.at) }), h('span', { class: 'stop-what' }, h('b', { text: item.title }), x.address ? h('span', { class: 'stop-where', text: x.address }) : null, h('span', { class: 'muted', text: [item.kind === 'booking' ? x.need || 'Booked by the customer' : x.service, item.aside && item.aside !== 'booked' && item.aside !== time(item.at) ? item.aside.toLowerCase() : ''].filter(Boolean).join(' · ') }))),
     next && (number || x.address) ? h('div', { class: 'item-actions' }, number ? out('Call', `tel:${number}`, 'small', 'activity') : null, x.address ? out('Directions', `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(x.address)}`, 'small', 'map') : null) : null);
 }
 function todayPage() {
   const { first, later } = split(book), visits = todays(book), ahead = tomorrows(book), night = book.evening, m = moneyNow(book), alone = byItself(book), section = (title, ...kids) => h('section', { class: 'chunk' }, h('h2', { class: 'group', text: title }), kids);
   const next = visits.find(item => item.at > book.now - 30 * 60000) || visits.at(-1);
+  // A brand-new workspace has nothing to list, so it says where to begin.
+  if (!book.items.length && !failed.length) return h('div', { class: 'screen today narrow' }, head('Your workspace is ready.', longDate(book.now)), h('p', { text: 'Inquiries, calls, jobs and invoices show up here by themselves as work comes in, and this page tells you what needs you first. Good places to begin:' }),
+    h('ul', { class: 'more' }, [['quotes', 'Write your first quote', '/api/owner/new-document?kind=quote'], ['payments', 'Let customers pay invoices online', '#s-payments'], ['updates', 'Choose the emails you get', '#s-updates'], ['pin', 'Set the PIN you use on the phone', '#s-pin'], ['menu', 'Put the menu in your own order', '#menu']].map(([glyph, text, href]) => h('li', {}, h('a', { class: 'more-link', href }, icon(glyph, 22), h('span', { text }), icon('next', 18))))));
   const page = h('div', { class: 'screen today' }, head(headline(book), longDate(book.now)));
   const main = [
     visits.length ? section(night ? 'Today’s visits' : 'Your visits', h('ul', { class: 'stops' }, visits.map(item => visitRow(item, item === next)))) : null,
     section('First', first.length ? h('ul', { class: 'rows need' }, first.map(needRow)) : h('p', { class: 'muted', text: later.length ? 'Nothing is pressing right now.' : 'Nothing is waiting on you.' })),
-    later.length ? h('details', { class: 'fold later', id: 'later', open: laterOpen, ontoggle: e => { laterOpen = e.target.open; } }, h('summary', {}, h('span', {}, h('b', { text: `${later.length} more can wait` }), h('span', { class: 'muted names', text: later.slice(0, 8).map(r => r.title.split(' ')[0]).join(', ') + (later.length > 8 ? ' and others' : '') })), icon('down', 18)), h('ul', { class: 'rows need' }, later.map(r => needRow({ ...r, about: whyWait(r) })))) : null,
+    later.length ? h('details', { class: 'fold later', id: 'later', open: laterOpen, ontoggle: e => { laterOpen = e.target.open; } }, h('summary', {}, h('span', {}, h('b', { text: `${later.length} more can wait` }), h('span', { class: 'muted names', text: later.map(r => r.title).join(', ') })), icon('down', 18)), h('ul', { class: 'rows need' }, later.map(r => needRow({ ...r, about: whyWait(r) })))) : null,
   ];
   const side = [
     ahead.length || night ? section('Tomorrow', ahead.length ? h('ul', { class: 'stops' }, ahead.map(item => visitRow(item, false))) : h('p', { class: 'muted', text: 'Nothing is booked tomorrow.' })) : null,
@@ -336,7 +340,7 @@ $('pa-clear').onclick = () => { paHistory = []; try { sessionStorage.removeItem(
 
 /* ---------- Updates, phone line, research, PIN, contact sheet ---------- */
 function drawUpdates() {
-  $('updates').replaceChildren(...(data.status ? [node('p', `Daily update: noon and 6:00 PM, Indiana time, by email only.`), node('p', data.status.assistant.conversationsConnected ? 'Assistant conversations: connected.' : 'Assistant conversations: not connected yet. Legacy AI connects this for you during setup.')] : [node('p', 'Daily updates could not be loaded. Press Load the latest to try again.')]));
+  $('updates').replaceChildren(...(data.status ? [node('p', 'Daily update: noon and 6:00 PM, Indiana time, by email only.'), node('p', data.status.assistant.conversationsConnected ? 'Assistant conversations: connected.' : 'Assistant conversations: not connected yet. This is connected for you during setup.')] : [node('p', 'Daily updates could not be loaded. Press Load the latest to try again.')]));
   const said = $('notify-status'), choices = data.preferences?.choices;
   said.textContent = choices ? '' : 'Your email choices could not be loaded. Press Load the latest to try again.'; said.classList.toggle('error', !choices);
   if (choices) for (const [id, on] of [['notify-digest', choices.digest !== false], ['notify-chase', choices.chase !== false]]) { $(id).checked = on; $(id).defaultChecked = on; }
@@ -347,10 +351,10 @@ $('digest-now').onclick = async () => { $('digest-now').disabled = true; saying(
 // The live phone line, read through the server's own SignalWire token. Read only.
 (() => {
   const report = h('pre', { hidden: true });
-  const show = async mailIt => { const said = await api('/api/owner/phone-line', mailIt ? { method: 'POST', body: '{}' } : {}).then(r => r.json()); report.textContent = said.text; report.hidden = false; const r = said.report, broken = !r.configured || [r.line, r.resources, r.calls].some(part => part && part.error); if (broken) return { text: `Part of the phone line could not be read; the reason is in the report below.${mailIt ? ' ' + said.said : ''}`, error: true }; return mailIt ? said.said : 'Phone line read. Nothing on SignalWire was changed.'; };
-  $('phone-line').append(h('h2', { class: 'group', text: 'Your phone line' }), h('p', { class: 'muted', text: 'See what answers your business number on SignalWire, the agents and scripts set up there, and the latest calls. This only reads; nothing on SignalWire changes.' }), h('div', { class: 'item-actions' }, action('Show the phone line', () => show(false)), action('Email it to me', () => show(true))), report);
+  const show = async mailIt => { const said = await api('/api/owner/phone-line', mailIt ? { method: 'POST', body: '{}' } : {}).then(r => r.json()); report.textContent = said.text; report.hidden = false; const r = said.report, broken = !r.configured || [r.line, r.resources, r.calls].some(part => part && part.error); if (broken) return { text: `Part of the phone line could not be read; the reason is in the report below.${mailIt ? ' ' + said.said : ''}`, error: true }; return mailIt ? said.said : 'Phone line read. Nothing was changed.'; };
+  $('phone-line').append(h('h2', { class: 'group', text: 'Your phone line' }), h('p', { class: 'muted', text: 'See what answers your business number, how it is set up, and the latest calls. This only reads; nothing about your phone line changes.' }), h('div', { class: 'item-actions' }, action('Show the phone line', () => show(false)), action('Email it to me', () => show(true))), report);
 })();
-async function saveSheet() { const r = await api('/api/owner/contacts?format=csv'), url = URL.createObjectURL(await r.blob()); h('a', { href: url, download: 'legacy-visitor-contacts.csv' }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000); return 'Contact sheet prepared: up to 10,000 recent visitor records and 10,000 submitted inquiries, with their separate sources and permissions.'; }
+async function saveSheet() { const r = await api('/api/owner/contacts?format=csv'), url = URL.createObjectURL(await r.blob()); h('a', { href: url, download: 'website-visitors.csv' }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000); return 'Contact sheet prepared: up to 10,000 recent visitor records and 10,000 submitted inquiries, with their separate sources and permissions.'; }
 function showResearch(said) {
   const box = $('competitor-results'); box.replaceChildren();
   if (said.insight) { box.append(node('p', said.insight.summary)); for (const [title, items] of [['Published observations', said.insight.observations], ['Opportunities to consider', said.insight.opportunities]]) box.append(node('h2', title), ...items.map(item => node('p', `${item.text} (Sources: ${item.sourceIds.join(', ')})`))); box.append(node('p', 'Unknowns: ' + said.insight.unknowns.join(' '))); }

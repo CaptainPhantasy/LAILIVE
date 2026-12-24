@@ -62,6 +62,12 @@ test('a store failure returns a safe error instead of leaking detail', async () 
 });
 
 test('the owner status surfaces the digest schedule and the assistant connection', async () => {
+  // The workspace is named for its own company, never for another one.
+  const who = async (getDb, env) => (await (await createOwnerStatusHandler({ getDb, requireOwner: async () => ({}), env })(new Request('https://legacyai.space/api/owner/status'))).json()).company;
+  const table = row => () => ({ execute: async () => ({ rows: row ? [row] : [] }) });
+  assert.deepEqual(await who(table({ platform: { company: { name: 'Simple Man' }, receptionist: { name: 'June' } } }), { TENANT_SLUG: 'simple-man' }), { name: 'Simple Man', receptionist: 'June' });
+  assert.deepEqual(await who(table(null), { TENANT_SLUG: 'simple-man' }), { name: '', receptionist: '' }, 'no record yet');
+  assert.deepEqual(await who(() => { throw new Error('down'); }, { TENANT_SLUG: 'simple-man' }), { name: '', receptionist: '' }, 'the record could not be read');
   const handler = createOwnerStatusHandler({ requireOwner: async () => ({}), env: { ElevenLabs_API_Key: 'legacy-key', ELEVENLABS_AGENT_ID: 'agent-1', ASSISTANT_MODEL: 'deepseek/test' } });
   const body = await (await handler(new Request('https://legacyai.space/api/owner/status'))).json();
   assert.deepEqual(body.digest.times, ['12:00', '18:00']);
