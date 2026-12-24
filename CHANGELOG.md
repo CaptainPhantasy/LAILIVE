@@ -9,6 +9,12 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.5.1 - 2026-12-24
+- The check of the assistant's mailbox runs twice an hour (:11 and :41) instead of every ten
+  minutes, so the database can sleep in between. New mail still arrives at once through the
+  mail provider's notice; only a message whose first read failed waits longer, up to 30
+  minutes instead of 10. (Checked again Dec 24, 5:20 PM Indiana time.)
+
 ## 1.5.0 - 2026-12-24
 Customer texting, ready and switched off. Every company's install works the same way, from
 its own settings, through its own SignalWire project; nothing goes through Zapier. Nothing
