@@ -11,6 +11,7 @@
     "proving-ground:console": "node scripts/proving-ground/with-console.mjs",
     "test": "node --test test/*.test.js && npm run test:proving-ground",
     "test:build": "node --test test/*.test.js",
+    "test:console": "node --test test/console-*.test.js test/administrator-door.test.js test/flipspeak-access.test.js",
     "test:proving-ground": "node --test test/proving-ground/*.test.js"
   },
   "dependencies": {

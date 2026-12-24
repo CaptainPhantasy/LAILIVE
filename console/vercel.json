@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "cd .. && npm ci --ignore-scripts --no-audit --no-fund",
-  "buildCommand": "cd .. && if [ \"$VERCEL_ENV\" = production ]; then npm run test:build; fi && node console/build.mjs",
+  "buildCommand": "cd .. && if [ \"$VERCEL_ENV\" = production ]; then npm run test:console; fi && node console/build.mjs",
   "ignoreCommand": "sh ../scripts/vercel-ignore.sh",
   "outputDirectory": ".static",
   "headers": [
