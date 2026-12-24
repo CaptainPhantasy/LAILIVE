@@ -76,7 +76,7 @@ test('a person who agreed gets a text once; one who did not gets none', async ()
 }));
 
 test('STOP ends texts at once, START brings back only an agreement made before', async () => world(async ({ texting, posts, agree, receive, pg }) => {
-  assert.match(await (await receive('START')).text(), /no earlier agreement/);
+  assert.match(await (await receive('START')).text(), /You can text us and we will answer/);
   assert.equal(await texting.consentState(pat), 'none');
   await agree();
   assert.match(await (await receive('Please stop texting me.')).text(), /<Message>Fixture Plumbing: You are unsubscribed/);
@@ -98,7 +98,7 @@ test('STOP ends texts at once, START brings back only an agreement made before',
 test('START after a STOP answers a person\'s own texts again, but is no agreement to be texted', async () => world(async ({ texting, receive }) => {
   await receive('STOP');
   assert.doesNotMatch(await (await receive('Hello?')).text(), /<Message>/);
-  assert.match(await (await receive('START')).text(), /no earlier agreement/);
+  assert.match(await (await receive('START')).text(), /You can text us and we will answer/);
   assert.match(await (await receive('Hello?')).text(), /<Message>Fixture Plumbing: Thanks/);
   assert.deepEqual(await texting.send(hello), { state: 'skipped', reason: 'no_permission' });
 }));
@@ -156,6 +156,21 @@ test('a text asked for at night waits for 9 AM, and is dropped when its moment o
   assert.deepEqual(await texting.flush(), { on: true, sent: 0 });
   assert.equal((await outbox()).find(row => row.dedupe_key === 'stopped').reason, 'no_permission');
 }, { at: NIGHT }));
+
+test('a waiting text whose moment passes while others go out is dropped', async () => {
+  let tick = () => {};
+  await world(async ({ texting, posts, clock, agree, outbox }) => {
+    await agree();
+    await texting.send({ ...hello, key: 'a' });
+    clock.now += 1000;
+    await texting.send({ ...hello, key: 'b', expiresAt: '2026-12-29T14:03:00Z' });
+    clock.now = Date.parse('2026-12-29T14:02:00Z');
+    tick = () => { clock.now += 120000; };
+    assert.deepEqual(await texting.flush(), { on: true, sent: 1 });
+    assert.equal(posts.length, 1);
+    assert.deepEqual((await outbox()).map(row => [row.dedupe_key, row.state, row.reason]), [['a', 'accepted', ''], ['b', 'skipped', 'too_late']]);
+  }, { at: NIGHT, answer: (form, n) => { tick(); return Response.json({ sid: `SM${n}`, status: 'queued' }, { status: 201 }); } });
+});
 
 test('a refusal is recorded with the carrier\'s code, and a lost answer is never sent again', async () => {
   await world(async ({ texting, posts, agree, outbox, logs }) => {
@@ -252,6 +267,12 @@ test('unticking the box on a corrected booking takes that yes back', async () =>
   assert.equal(await texting.consentState(pat), 'given');
   await book({ requestId, phone: '812-555-0123' });
   assert.equal(await texting.consentState(pat), 'withdrawn');
+  const ticked = { requestId, phone: '812-555-0123', textConsent: true, textVersion: shown.texting.version };
+  await book(ticked);
+  assert.equal(await texting.consentState(pat), 'given', 'ticked again counts again');
+  await texting.takeKeyword({ phone: pat, keyword: 'stop', ref: 'stop-1' });
+  await book(ticked);
+  assert.equal(await texting.consentState(pat), 'withdrawn', 'the same Confirm sent twice cannot undo a STOP');
 }));
 
 test('an install with no texting number shows no texting box', async () => booked(async ({ shown }) => {

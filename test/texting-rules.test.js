@@ -31,7 +31,7 @@ test('texts go out from 9 AM up to 8 PM Indiana time, in winter and summer', () 
 
 test('every text names the company, tells how to stop, and stays plain text', () => {
   const company = 'Simple Man Plumbing', phone = '812-555-0100';
-  const all = [TEXTS.stopped(company), TEXTS.restarted(company), TEXTS.notStarted(company, phone), TEXTS.help(company, phone), TEXTS.received(company), TEXTS.booked(company, 'Monday, December 28 at 12:00 PM', phone), TEXTS.onTheWay(company, 'Dave', phone)];
+  const all = [TEXTS.stopped(company), TEXTS.restarted(company), TEXTS.notStarted(company), TEXTS.help(company, phone), TEXTS.received(company), TEXTS.booked(company, 'Monday, December 28 at 12:00 PM', phone), TEXTS.onTheWay(company, 'Dave', phone)];
   for (const text of all) {
     assert.ok(text.startsWith(company), text);
     assert.match(text, /^[\x20-\x7e]+$/);

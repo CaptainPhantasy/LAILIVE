@@ -52,7 +52,7 @@ test('a retry cannot acknowledge an inbound text while owner notification is sti
 
 test('enabled replies honor persisted STOP, REVOKE and OPT OUT across handlers without blocking other senders', async () => {
  const pg = new PGlite(), db = drizzle(pg), delivered = [];
- const enabled = { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'true' };
+ const enabled = { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true' };
  const create = () => createFrontdeskSmsHandler({ getDb: () => db, env: enabled, mail: async value => delivered.push(value) });
  try {
   let handler = create();
@@ -61,7 +61,7 @@ test('enabled replies honor persisted STOP, REVOKE and OPT OUT across handlers w
   for (const [index, keyword] of [' StOp ', 'REVOKE', 'OPT OUT'].entries()) {
    const from = `+1812555012${index}`;
    const control = await handler(request({ MessageSid: `control-${index}`, From: from, Body: keyword }));
-   assert.equal(control.status, 200); assert.doesNotMatch(await control.text(), /<Message>/);
+   assert.equal(control.status, 200); assert.match(await control.text(), /<Message>Legacy AI: You are unsubscribed/);
    handler = create();
    const later = await handler(request({ MessageSid: `later-${index}`, From: from, Body: 'Please help me with another question' }));
    assert.equal(later.status, 200); assert.doesNotMatch(await later.text(), /<Message>/);
@@ -74,24 +74,24 @@ test('enabled replies honor persisted STOP, REVOKE and OPT OUT across handlers w
 
 test('only later START or UNSTOP restores replies; replaying an old START cannot undo a newer STOP', async () => {
  const pg = new PGlite(), db = drizzle(pg);
- const handler = createFrontdeskSmsHandler({ getDb: () => db, env: { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'true' }, mail: async () => {} });
+ const handler = createFrontdeskSmsHandler({ getDb: () => db, env: { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true' }, mail: async () => {} });
  const receive = (sid, body) => handler(request({ MessageSid: sid, Body: body }));
  try {
   await receive('stop-1', 'STOP');
   const yes = await receive('ordinary-yes', 'Yes'); assert.doesNotMatch(await yes.text(), /<Message>/);
-  const start = await receive('start-1', 'START'); assert.doesNotMatch(await start.text(), /<Message>/);
+  const start = await receive('start-1', 'START'); assert.match(await start.text(), /<Message>Legacy AI: You can text us/);
   const restored = await receive('restored-1', 'Please help'); assert.match(await restored.text(), /<Message>/);
   await receive('stop-2', 'STOP');
   await receive('start-1', 'START'); // Duplicate provider webhook, original receipt time remains.
   const blocked = await receive('still-stopped', 'Please help'); assert.doesNotMatch(await blocked.text(), /<Message>/);
-  const unstop = await receive('unstop-1', 'UNSTOP'); assert.doesNotMatch(await unstop.text(), /<Message>/);
+  const unstop = await receive('unstop-1', 'UNSTOP'); assert.match(await unstop.text(), /<Message>Legacy AI: You can text us/);
   const restoredAgain = await receive('restored-2', 'Another question'); assert.match(await restoredAgain.text(), /<Message>/);
  } finally { await pg.close(); }
 });
 
 test('STOP saved before a failed owner email still suppresses subsequent replies', async () => {
  const pg = new PGlite(), db = drizzle(pg);
- const handler = createFrontdeskSmsHandler({ getDb: () => db, env: { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'true' }, mail: async value => {
+ const handler = createFrontdeskSmsHandler({ getDb: () => db, env: { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true' }, mail: async value => {
   if (value.body.includes('Message id: failed-stop')) throw new Error('owner webhook unavailable');
  } });
  try {
@@ -106,14 +106,24 @@ test('STOP saved before a failed owner email still suppresses subsequent replies
 test('STOP arriving while an earlier message is waiting for owner email suppresses the earlier reply', async () => {
  const pg = new PGlite(), db = drizzle(pg); let release, started;
  const pending = new Promise(resolve => { release = resolve; }), sending = new Promise(resolve => { started = resolve; });
- const handler = createFrontdeskSmsHandler({ getDb: () => db, env: { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'true' }, mail: async value => {
+ const handler = createFrontdeskSmsHandler({ getDb: () => db, env: { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true' }, mail: async value => {
   if (value.body.includes('Message id: slow-message')) { started(); await pending; }
  } });
  try {
   const first = handler(request({ MessageSid: 'slow-message' })); await sending;
   const stop = await handler(request({ MessageSid: 'stop-during-email', Body: 'STOP' }));
-  assert.equal(stop.status, 200); assert.doesNotMatch(await stop.text(), /<Message>/);
+  assert.equal(stop.status, 200); assert.match(await stop.text(), /<Message>Legacy AI: You are unsubscribed/);
   release();
   const response = await first; assert.equal(response.status, 200); assert.doesNotMatch(await response.text(), /<Message>/);
  } finally { release?.(); await pg.close(); }
+});
+
+test('one switch alone answers nobody: the registration must be approved too', async () => {
+ const pg = new PGlite(), db = drizzle(pg);
+ try {
+  for (const [index, switches] of [{ FRONTDESK_CUSTOMER_SMS_ENABLED: 'true' }, { TEXTING_REGISTRATION_APPROVED: 'true' }].entries()) {
+   const handler = createFrontdeskSmsHandler({ getDb: () => db, env: { ...env, ...switches }, mail: async () => {} });
+   for (const [n, body] of ['Please help', 'HELP', 'STOP'].entries()) assert.doesNotMatch(await (await handler(request({ MessageSid: `one-switch-${index}-${n}`, From: `+1812555013${index}`, Body: body }))).text(), /<Message>/);
+  }
+ } finally { await pg.close(); }
 });
