@@ -24,6 +24,12 @@ Each client's install:
 | `CONSOLE_PROJECT_ID` | The console's project id (`prj_…`). Not a secret. |
 | `CONSOLE_ISSUER` | `https://oidc.vercel.com/<team>`. Not a secret. |
 
+Each install also has its own `RECEPTIONIST_SESSION_SECRET` (24 characters or more, a new one
+for every install, never copied). A sign-in made at one install is then worth nothing at another.
+
+`NEON_AUTH_BASE_URL` is only for an install that still uses the older token sign-in. Leave it
+unset on a new install and that way in is off.
+
 With either one missing, the door is closed: every administrator address answers 404, and a
 visit already under way stops at its next request.
 
@@ -41,7 +47,8 @@ visit already under way stops at its next request.
    `/company/#visits` and can end one. Signing out ends it too.
 
 The administrator cannot change the owner's password or phone PIN. Payment settings changed
-during a visit are recorded as changed by the administrator.
+during a visit are recorded as changed by the administrator. Once the owner's contacts are saved, only the owner
+can change them. Links to documents handed out during a visit stop working when it ends.
 
 Whoever holds the hosting and database accounts can reach an install without this door. The
 visits list records use of the door, not of those accounts.
