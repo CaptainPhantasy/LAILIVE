@@ -9,6 +9,14 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.3.9 - 2026-12-24
+- Owner calls: a dictated document saves on the first try when the phone tool sends empty
+  details. On the live line (12:54 AM Dec 24) Darla sent `until: ""` with an invoice and the
+  server refused it three times ("Use a date like 2026-12-31") before she saved without the
+  details. Empty strings, lists and groups now mean "not said" on the phone path, as they
+  already did on the workspace form (one shared `dropBlankFields`). A real date in the wrong
+  form is still refused with its reason. Follows 1.3.8 (pull request 103).
+
 ## 1.3.8 - 2026-12-24
 - Follow-ups: a planned follow-up email about a quote is checked against that quote on
   the day it is due. It is not sent, and is kept with the reason, when the customer has

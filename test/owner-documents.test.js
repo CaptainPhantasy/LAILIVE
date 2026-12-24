@@ -840,3 +840,26 @@ test('the review page sends an analysed Board memo to the named person and refus
   assert.equal(refused.status, 400); assert.match((await refused.json()).error, /only to a person you name/);
  } finally { await pg.close(); }
 });
+
+test('a phone dictation that sends empty detail fields saves, as it did on the live line 2026-12-24', async () => {
+  // The owner call at 12:54 AM Dec 24 sent fields with until: "" three times and was refused
+  // ("Use a date like 2026-12-31") before it saved without them. An empty field means "not said".
+  const pg = new PGlite(); const db = drizzle(pg); const sent = [];
+  const handlers = createOwnerDocumentHandler({ getDb: () => db, env, mail: async value => sent.push(value) });
+  try {
+    const verified = await (await handlers.owner(req({ call: { call_id: 'call-blank', from: '+18123405761' }, vars: { prompt_value: '123456' } }))).json();
+    const tool = verified.sections.main.find(step => step.ai).ai.SWAIG.functions[0];
+    const items = [{ description: 'All prior work', qty: 1, unit_price: 500 }];
+    const blank = { call_id: 'call-blank', arguments: { kind: 'invoice', title: 'January 2027 invoice', content: 'Hey, Dave. This is your invoice for January 2027.', items,
+      fields: { client: { name: 'Dave', company: '', address: [] }, subject: '', until: '', pricing: '', billing: '', revises: '', terms: [], tax: '' } } };
+    const saved = await handlers.owner(req(blank, tool.web_hook_url, false));
+    assert.equal(saved.status, 200);
+    assert.match((await saved.json()).response, /saved/);
+    const [row] = (await pg.query('SELECT fields FROM legacy_owner_documents')).rows;
+    assert.deepEqual(row.fields, { client: { name: 'Dave' } }, 'only what he said is kept');
+    // A real date that is not in the stored form is still refused with the reason.
+    const wrong = await handlers.owner(req({ call_id: 'call-blank', arguments: { kind: 'quote', title: 'Quote', content: 'Quote.', items, fields: { until: 'January 2027' } } }, tool.web_hook_url, false));
+    assert.equal(wrong.status, 400);
+    assert.match((await wrong.json()).response, /Use a date like 2026-12-31/);
+  } finally { await pg.close(); }
+});
