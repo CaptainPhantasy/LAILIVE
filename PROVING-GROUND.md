@@ -17,11 +17,24 @@ addresses and the test owner's password for that run:
 | Address | What it is |
 |---|---|
 | `/owner/` | The owner workspace. Sign in with the password from the terminal. |
-| `/admin/` | The platform console. The same sign-in opens it. |
+| `/company/` | Company details, the monthly report and administrator visits. The same sign-in opens it. |
+| `/admin/` | The older platform console. The same sign-in opens it. |
 | `/__proving/` | Captured mail, scheduled jobs you can run by hand, and the log of outside calls. |
 
 A different port: `node scripts/proving-ground/server.mjs 4391`. Stop it with Ctrl+C;
 everything it held is gone.
+
+## With the console beside it
+
+```
+npm run proving-ground:console
+```
+
+Starts the console (`http://localhost:4400`) and two client installs (`4401`, seeded; `4402`,
+a made-up company with nothing in it yet), each its own process with its own in-memory
+database. The terminal prints the set-up phrase and both owners' passwords for that run. The
+clients' https addresses are answered locally, and the identity token the host would sign is
+signed with a key made for the run. Passkeys work because browsers treat `localhost` as safe.
 
 ## What is real and what is swapped
 

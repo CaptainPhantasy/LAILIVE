@@ -1,4 +1,4 @@
-// One monoline icon set for the platform console: 24 px grid, 1.75 px stroke,
+// One monoline icon set for the console and a company's own details page: 24 px grid, 1.75 px stroke,
 // round caps and joins, drawn in currentColor so every icon takes its control's colour.
 const PATHS = {
   plus: 'M12 5v14M5 12h14',
@@ -18,6 +18,10 @@ const PATHS = {
   pulse: 'M3 12h4l2.5-6 5 12 2.5-6h4',
   pencil: 'M14.5 5.5l4 4M4 20l1-5L15.5 4.5a1.4 1.4 0 0 1 2 0l2 2a1.4 1.4 0 0 1 0 2L9 19z',
   close: 'M6 6l12 12M18 6L6 18',
+  key: 'M14.5 9.5a4 4 0 1 0-3.6 3.98L12 14.5h2V17h2v2.5h3.5V16l-5.2-5.2a4 4 0 0 0 .2-1.3zM9.5 8.5v.01',
+  open: 'M13 5h6v6M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4',
+  report: 'M6 3.5h8l4 4v13H6zM14 3.5v4h4M9 12h6M9 15.5h6',
+  visits: 'M12 5c5 0 8.5 5 9 7-.5 2-4 7-9 7s-8.5-5-9-7c.5-2 4-7 9-7zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
   copy: 'M9 9h10v10H9zM5 15V5h10',
 };
 

@@ -174,9 +174,8 @@ test('the digest and the monthly report say where leads and money came from', as
 });
 
 test('the owner workspace shows the source with each inquiry', () => {
-  const js = readFileSync(new URL('../src/owner/app.js', import.meta.url), 'utf8');
-  assert.match(js, /Came from: \$\{sourceLine\(inquiry\.source\)\}/);
-  assert.match(js, /Came from: \$\{sourceLine\(contact\.source\)\}/);
+  const js = readFileSync(new URL('../src/owner/views.js', import.meta.url), 'utf8');
+  assert.equal(js.match(/\['Came from', (`\$\{)?sourceLine\(x\.source\)/g)?.length, 2, 'on an inquiry and on a website visitor');
   assert.match(readFileSync(new URL('../dist/areas/index.html', import.meta.url), 'utf8'), /<script type="module" src="\/lead-source\.js"><\/script>/, 'a town landing page reads the first touch too');
   for (const page of ['concierge-core.js', 'visitor-contact.js']) assert.match(readFileSync(new URL(`../dist/${page}`, import.meta.url), 'utf8'), /firstTouch\(/, `${page} sends the first touch`);
 });
@@ -269,7 +268,7 @@ test('every public page reads the first touch when it loads', () => {
   const root = new URL('../dist/', import.meta.url);
   const pages = []; const walk = dir => { for (const name of readdirSync(new URL(dir, root))) { const rel = `${dir}${name}`; if (statSync(new URL(rel, root)).isDirectory()) walk(`${rel}/`); else if (name.endsWith('.html')) pages.push(rel); } };
   walk('');
-  const publicPages = pages.filter(page => !/^(owner|admin)\//.test(page));
+  const publicPages = pages.filter(page => !/^(owner|admin|company)\//.test(page));
   assert.ok(publicPages.includes('reviews/index.html'));
   for (const page of publicPages) assert.match(readFileSync(new URL(page, root), 'utf8'), /src="\/(lead-source|visitor-contact|concierge)\.js"/, `${page} loads the first-touch reader`);
   assert.match(readFileSync(new URL('../lib/testimonials.js', import.meta.url), 'utf8'), /lead-source\.js/, 'the reviews page generator keeps it');

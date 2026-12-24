@@ -93,6 +93,8 @@
       if (state.texting?.version !== body.texting.version) $('text-ok').checked = false;
       state.texting = body.texting;
       $('consent-words').textContent = body.texting.wording;
+      // An older answer without the field says nothing either way, so the note stays hidden.
+      $('consent-note').hidden = body.texting.started !== false;
       if (/^\/[^/]/.test(body.texting.terms || '')) $('terms-link').href = body.texting.terms;
       if (/^\/[^/]/.test(body.texting.privacy || '')) $('privacy-link').href = body.texting.privacy;
       $('consent').hidden = false;

@@ -14,7 +14,6 @@ const el = (tag, attrs = {}, ...children) => {
   return node;
 };
 const when = value => value ? new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never';
-const ENDPOINT = '/api/admin/flipspeak';
 
 function stateOf(t) {
   if (!t.hasCode) return ['No code yet', 'idle'];
@@ -22,7 +21,7 @@ function stateOf(t) {
   return t.enabled ? ['On', 'good'] : ['Off', 'idle'];
 }
 
-export function mountFlipspeakPanel(root, { onSignedOut = () => {}, slug = '', onChange = () => {} } = {}) {
+export function mountFlipspeakPanel(root, { onSignedOut = () => {}, slug = '', onChange = () => {}, endpoint = '/api/admin/flipspeak' } = {}) {
   root.classList.add('fs');
   const live = el('p', { class: 'fs-live', role: 'status', 'aria-live': 'polite' });
   const reveal = el('div', { class: 'fs-reveal', hidden: true });
@@ -34,7 +33,7 @@ export function mountFlipspeakPanel(root, { onSignedOut = () => {}, slug = '', o
   let busy = false;
 
   async function call(options) {
-    const response = await fetch(ENDPOINT, { credentials: 'same-origin', cache: 'no-store', ...options, headers: { Accept: 'application/json', ...(options?.body ? { 'Content-Type': 'application/json' } : {}) } });
+    const response = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store', ...options, headers: { Accept: 'application/json', ...(options?.body ? { 'Content-Type': 'application/json' } : {}) } });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) { onSignedOut(); throw Error(data.error || 'Sign in to the platform console.'); }
     if (!response.ok) throw Error(data.error || 'That did not go through.');

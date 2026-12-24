@@ -35,7 +35,9 @@ const bare = host => String(host || 'localhost').toLowerCase().replace(/^\[|\]$/
 const isLoopback = host => { const name = bare(host); return name === 'localhost' || name.endsWith('.localhost') || name === '::1' || name === '::ffff:127.0.0.1' || /^127(\.\d{1,3}){3}$/.test(name) || name === '0.0.0.0' || name === '::'; };
 const DNS_QUERIES = ['resolve', 'resolve4', 'resolve6', 'resolveAny', 'resolveCaa', 'resolveCname', 'resolveMx', 'resolveNaptr', 'resolveNs', 'resolvePtr', 'resolveSoa', 'resolveSrv', 'resolveTlsa', 'resolveTxt', 'reverse'];
 
-export function createOutside({ realFetch = globalThis.fetch, localOrigin, env = process.env, log = console.log } = {}) {
+// `answers` lets a second local install stand in for one named address (with-console.mjs):
+// it gets the address and the request, and returns a Response, or null to fall through.
+export function createOutside({ realFetch = globalThis.fetch, localOrigin, env = process.env, log = console.log, answers = null } = {}) {
   const mail = [];
   const calls = [];
   const idempotent = new Map();
@@ -52,6 +54,8 @@ export function createOutside({ realFetch = globalThis.fetch, localOrigin, env =
     const bodyText = async () => { const body = init.body ?? (request ? await request.clone().text() : ''); return typeof body === 'string' ? body : body ? await new Response(body).text() : ''; };
     const header = name => new Headers(init.headers || request?.headers || {}).get(name) || '';
 
+    const local = answers ? await answers(url, { method, headers: init.headers || request?.headers || {}, body: ['GET', 'HEAD'].includes(method) ? undefined : await bodyText(), realFetch }) : null;
+    if (local) { note({ service: 'local install', method, url: shown, outcome: 'answered locally' }); return local; }
     if (localOrigin && (url.origin === PUBLIC_ORIGIN || url.origin === new URL(localOrigin).origin)) {
       note({ service: 'this app', method, url: shown, outcome: 'answered locally' });
       return realFetch(`${localOrigin}${url.pathname}${url.search}`, { ...init, ...(request && !init.method ? { method: request.method, headers: request.headers, body: ['GET', 'HEAD'].includes(method) ? undefined : await bodyText() } : {}) });

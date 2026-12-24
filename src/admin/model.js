@@ -1,6 +1,9 @@
 // Pure helpers for the platform console: sections, the route stops, validation in
 // plain words, and value formatting. No DOM here, so the tests can run them in Node.
 
+import { normalizeMobile, parseMoney } from '../shared/format.js';
+export { TIMEZONES, slugify, normalizeMobile, formatMobile, parseMoney, money, planTotal } from '../shared/format.js';
+
 export const SECTIONS = [
   { id: 'profile', label: 'Company', short: 'Company' },
   { id: 'receptionist', label: 'Receptionist', short: 'Reception' },
@@ -13,14 +16,6 @@ export const SECTIONS = [
 export const SERVICES = [['service-receptionist', 'receptionist'], ['service-personal-assistant', 'personal_assistant'], ['service-calendar-booking', 'calendar_booking'], ['service-invoicing-assistant', 'invoicing_assistant'], ['service-media-content', 'media_content']];
 export const STATUS_LABEL = { provisioning: 'Setting up', ready: 'Live', suspended: 'Paused', archived: 'Archived' };
 
-// US zones a small trade business is likely to be in. America/Indianapolis stays the
-// stored value for Indiana so existing records keep matching.
-export const TIMEZONES = [
-  ['America/Indianapolis', 'Indiana (Eastern)'], ['America/New_York', 'Eastern'], ['America/Chicago', 'Central'],
-  ['America/Denver', 'Mountain'], ['America/Phoenix', 'Arizona'], ['America/Los_Angeles', 'Pacific'],
-  ['America/Anchorage', 'Alaska'], ['Pacific/Honolulu', 'Hawaii'],
-];
-
 // Pricing on record: $100 a month per service; any six services for $499.99.
 export const defaultRecord = () => ({
   slug: '', status: 'provisioning',
@@ -31,35 +26,6 @@ export const defaultRecord = () => ({
   plan: { mode: 'per_service', perServiceCents: 10000, bundleCents: 49999 },
   readiness: { record: false, database: false, deployment: false, domain: false, phone: false, calendar: false, notes: '' },
 });
-
-export const slugify = name => String(name || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
-
-// Accepts (812) 555-0100, 812.555.0100, +1 812 555 0100. Returns +1XXXXXXXXXX, '' for
-// empty, or null when it cannot be read as a US number.
-export function normalizeMobile(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length === 10) return `+1${digits}`;
-  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
-  return null;
-}
-export const formatMobile = value => /^\+1\d{10}$/.test(value || '') ? `(${value.slice(2, 5)}) ${value.slice(5, 8)}-${value.slice(8)}` : value || '';
-
-export function parseMoney(value) {
-  const cleaned = String(value ?? '').replace(/[$,\s]/g, '');
-  if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return NaN;
-  return Math.round(Number(cleaned) * 100);
-}
-export const money = cents => `$${(Number(cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-export function planTotal(record) {
-  const count = record.services?.enabled?.length || 0;
-  const p = record.plan || {};
-  if (p.mode === 'bundle_six') return Number.isFinite(p.bundleCents) ? `${money(p.bundleCents)} a month for up to six services (${count} switched on here).` : '';
-  if (!Number.isFinite(p.perServiceCents)) return '';
-  return count ? `${money(p.perServiceCents * count)} a month for ${count} service${count === 1 ? '' : 's'} at ${money(p.perServiceCents)} each.` : 'No services switched on, so nothing is billed.';
-}
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

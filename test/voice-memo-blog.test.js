@@ -362,7 +362,7 @@ test('a figure he did not say is pointed out in the email and on the review page
   } finally { await s.pg.close(); }
 });
 
-test('a client company gets its own name, its own owner and its own addresses on its blog', async () => {
+test('a client company voice memo becomes a post in its own name, for its owner to copy; nothing is published', async () => {
   const client = 'owner@simple-man.example.test';
   const extraEnv = { TENANT_SLUG: 'simple-man', FRONTDESK_PUBLIC_ORIGIN: 'https://simplemanplumbing.example.test', OWNER_INTAKE_ADDRESS: 'darla@simplemanplumbing.example.test' };
   const s = await setup({ messages: [memoMessage(81, { from: client })], extraEnv });
@@ -376,21 +376,23 @@ test('a client company gets its own name, its own owner and its own addresses on
     assert.equal(s.sent[0].to, client);
     assert.equal(seen.company.name, 'Simple Man Plumbing');
     assert.equal(seen.company.trade, 'a plumbing company');
-    assert.match(s.sent[0].body, /https:\/\/simplemanplumbing\.example\.test\/blog\/a-leaking-water-heater/);
+    // Easy Street is separate from the client's website, so it writes the post and publishes nowhere.
+    assert.match(s.sent[0].subject, /^Blog post written: /);
+    assert.match(s.sent[0].body, /copy it here:[\s\S]*Nothing is published\. Easy Street is separate from your website/);
+    assert.doesNotMatch(s.sent[0].body, /\/blog\/|APPROVE/);
     const url = new URL(/https:\/\/\S+blog-post\?token=\S+/.exec(s.sent[0].body)[0]);
-    const done = await memo.review(new Request(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: url.searchParams.get('token'), version: '1', action: 'approve', title: POST.title, summary: POST.summary, body: POST.body }) }));
-    assert.equal(done.status, 200);
-    assert.equal(s.sent.at(-1).to, client);
-    const live = await (await memo.site(new Request('https://x/api/blog?slug=a-leaking-water-heater-on-maple-street'))).text();
-    assert.match(live, /\| Simple Man Plumbing<\/title>/);
-    assert.match(live, /--accent:#1f4e79/);
-    assert.match(live, /href="tel:3175550142">Call 317-555-0142/);
-    assert.doesNotMatch(live, /Legacy AI|LEGACY|812-412-3454|\/solutions\//);
-    // The next post is written with his earlier one as the voice to match.
+    const page = await (await memo.review(new Request(url))).text();
+    assert.doesNotMatch(page, /Approve and publish|Legacy AI|LEGACY/);
+    assert.match(page, /Copy it onto your website/);
+    await memo.review(new Request(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: url.searchParams.get('token'), version: '1', action: 'approve', title: POST.title, summary: POST.summary, body: POST.body }) }));
+    assert.equal((await s.pg.query(`SELECT count(*)::int AS n FROM legacy_blog_posts WHERE status = 'published'`)).rows[0].n, 0);
+    // His edited post is the voice the next one is written to match.
+    const { version } = (await s.pg.query('SELECT version FROM legacy_blog_posts')).rows[0];
+    await memo.review(new Request(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: url.searchParams.get('token'), version: String(version), action: 'save', title: POST.title, summary: POST.summary, body: `${POST.body}\n\nCall us if yours is that old.` }) }));
     await memo.transcript({ key: 'e'.repeat(64), audio: { filename: 'n.m4a', bytes: 9, base64: 'AAAA' } });
     await memo.draftFromMemo({ owner: { addresses: [client] }, key: 'e'.repeat(64), subject: 'n' });
     assert.equal(seen.examples.length, 1);
-    assert.match(seen.examples[0], /^Dana called us this morning/);
+    assert.match(seen.examples[0], /Call us if yours is that old\.$/);
   } finally { await s.pg.close(); }
 });
 

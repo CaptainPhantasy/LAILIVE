@@ -122,7 +122,7 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
     el('p', { class: 'pay-muted', text: 'Best: a restricted key with Payment Links, Prices, Products and Webhook Endpoints set to Write. Find it in Stripe under Developers, then API keys. It is stored encrypted and never shown again.' }),
     el('div', { class: 'pay-actions' }, save, test));
   test.addEventListener('click', () => call({ action: 'test' }, 'Testing the key with Stripe…'));
-  on.addEventListener('click', () => call({ action: 'enable' }, 'Registering payment notices with Stripe…', root.dataset.mode === 'test' ? 'Test payments are on. Make the $1 test payment below. Customer invoices carry no pay link until you replace this with a live key.' : 'Payments are on. New invoices carry a pay link, and LAILIVE hears each payment.'));
+  on.addEventListener('click', () => call({ action: 'enable' }, 'Registering payment notices with Stripe…', root.dataset.mode === 'test' ? 'Test payments are on. Make the $1 test payment below. Customer invoices carry no pay link until you replace this with a live key.' : 'Payments are on. New invoices carry a pay link, and Easy Street hears each payment.'));
   off.addEventListener('click', () => call({ action: 'disable' }, 'Switching payments off…', 'Payments are off for new invoices. Invoices already sent can still be paid, and those payments are still recorded.'));
   check.addEventListener('click', () => call({ action: 'test_link' }, 'Making a $1 test payment link…'));
   remove.addEventListener('click', () => { if (confirmRemove()) call({ action: 'remove' }, 'Removing the key…', 'The key is removed. Its ending stays in the log.'); });
@@ -141,8 +141,8 @@ export function mountPaymentsPanel(root, { endpoint, who = 'you' }) {
       el('div', { class: 'pay-steps' },
         el('ol', { class: 'pay-flow' },
           el('li', {}, el('b', { text: 'Add the key' }), el('span', { text: 'Paste it once. It is encrypted at once.' })),
-          el('li', {}, el('b', { text: 'Test it' }), el('span', { text: 'LAILIVE asks Stripe what the key may do.' })),
-          el('li', {}, el('b', { text: 'Switch on' }), el('span', { text: 'LAILIVE registers its own payment notices.' }))),
+          el('li', {}, el('b', { text: 'Test it' }), el('span', { text: 'Easy Street asks Stripe what the key may do.' })),
+          el('li', {}, el('b', { text: 'Switch on' }), el('span', { text: 'Easy Street registers its own payment notices.' }))),
         form,
         stateRow,
         checkOut,

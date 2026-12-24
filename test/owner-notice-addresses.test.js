@@ -154,7 +154,8 @@ test('an address saved twice is told once', async t => {
 test('a carrier text gateway on the list never blocks the ordinary mailboxes', async t => {
   const calls = [];
   const fetcher = fail => async (url, init) => { const payload = JSON.parse(init.body); calls.push(payload); return fail?.(payload) ? new Response('{"name":"validation_error"}', { status: 422 }) : Response.json({ id: 'x' }); };
-  const mailerEnv = { RESEND_API_KEY: 'test-capture-only', TENANT_SLUG: 'mixed-co' };
+  // A client sends from its own address; with none set nothing goes out (test/client-brand.test.js).
+  const mailerEnv = { RESEND_API_KEY: 'test-capture-only', RESEND_FROM: 'office@mixed.example.test', TENANT_SLUG: 'mixed-co' };
   const to = ['office@mixed.example.test', '5550100000@vtext.com', 'owner@mixed.example.test'];
   assert.equal(await createOwnerMailer({ env: mailerEnv, fetcher: fetcher() })({ to, subject: 'Noon update', body: 'Two calls.', html: '<p>Two calls.</p>' }), true);
   assert.deepEqual(calls.map(call => call.to), [['office@mixed.example.test', 'owner@mixed.example.test'], ['5550100000@vtext.com']], 'the mailboxes share one email; the gateway gets its own');
@@ -173,7 +174,7 @@ test('a carrier text gateway on the list never blocks the ordinary mailboxes', a
   // End to end: the forced digest for a record with a mailbox and a gateway is sent.
   const mixed = await provisioned(t, company('mixed-co', 'Mixed Co', ['office@mixed.example.test', '5550100000@vtext.com']));
   calls.length = 0;
-  const assistant = createAssistantHandlers({ getDb: mixed.getDb, getStore: () => ({ consumeLimits: async () => {} }), mail: createOwnerMailer({ env: { ...mixed.env, RESEND_API_KEY: 'test-capture-only' }, fetcher: fetcher() }), env: mixed.env, fetcher: async () => new Response('{}', { status: 503 }) });
+  const assistant = createAssistantHandlers({ getDb: mixed.getDb, getStore: () => ({ consumeLimits: async () => {} }), mail: createOwnerMailer({ env: { ...mixed.env, RESEND_API_KEY: 'test-capture-only', RESEND_FROM: 'office@mixed.example.test' }, fetcher: fetcher() }), env: mixed.env, fetcher: async () => new Response('{}', { status: 503 }) });
   const digest = await assistant.digest(new Request('https://example.test/api/owner/digest?force=1&slot=noon', { headers: { authorization: 'Bearer cron-secret' } }));
   assert.equal(digest.status, 200); assert.equal((await digest.json()).sent, true);
   assert.deepEqual(calls.map(call => call.to), [['office@mixed.example.test'], ['5550100000@vtext.com']]);
