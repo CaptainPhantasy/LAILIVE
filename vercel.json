@@ -80,6 +80,9 @@
     },
     "api/book.js": {
       "maxDuration": 60
+    },
+    "api/frontdesk/texting.js": {
+      "maxDuration": 300
     }
   },
   "rewrites": [
@@ -98,6 +101,14 @@
     {
       "source": "/blog/:slug/",
       "destination": "/api/blog?slug=:slug"
+    },
+    {
+      "source": "/texting-terms",
+      "destination": "/api/texting-terms"
+    },
+    {
+      "source": "/texting-terms/",
+      "destination": "/api/texting-terms"
     }
   ],
   "headers": [
@@ -202,6 +213,10 @@
     {
       "path": "/api/frontdesk/intake",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/frontdesk/texting",
+      "schedule": "*/15 * * * *"
     }
   ]
 }

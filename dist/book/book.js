@@ -11,7 +11,7 @@
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 
   let wanted = (() => { const value = new URLSearchParams(location.search).get('slot') || ''; return Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : ''; })();
-  const state = { from: wanted && dayKey(wanted) > today ? dayKey(wanted) : today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false, phone: '', review: null };
+  const state = { from: wanted && dayKey(wanted) > today ? dayKey(wanted) : today, slots: [], day: '', slot: null, requestId: uuid(), bookingOn: false, phone: '', review: null, texting: null };
   const main = document.querySelector('main');
 
   const closedText = () => state.phone ? `Online booking is not open right now. Call ${state.phone}, or leave a message and we will get back to you.` : 'Online booking is not open right now. Leave a message and we will get back to you.';
@@ -87,6 +87,16 @@
       state.phone = typeof body.company.phone === 'string' ? body.company.phone : '';
       if (!body.bookingOn) $('sub').textContent = closedText();
     }
+    // The words come from the server, which keeps them with the yes. No words, no box. Words
+    // that changed since the page was opened clear the box, so a yes is always to what is shown.
+    if (body.texting?.wording && body.texting.version) {
+      if (state.texting?.version !== body.texting.version) $('text-ok').checked = false;
+      state.texting = body.texting;
+      $('consent-words').textContent = body.texting.wording;
+      if (/^\/[^/]/.test(body.texting.terms || '')) $('terms-link').href = body.texting.terms;
+      if (/^\/[^/]/.test(body.texting.privacy || '')) $('privacy-link').href = body.texting.privacy;
+      $('consent').hidden = false;
+    }
     state.bookingOn = Boolean(body.bookingOn);
     state.slots = Array.isArray(body.slots) ? body.slots : [];
     const first = state.slots[0];
@@ -116,11 +126,13 @@
     if (!state.slot) return;
     if (field('name').length < 2) return showError('Please enter your full name.'), $('name').focus();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(field('email'))) return showError('Please enter a full email address.'), $('email').focus();
+    const texts = Boolean(state.texting) && $('text-ok').checked;
+    if (texts && !/^(?:\+?1)?[2-9]\d{2}[2-9]\d{6}$/.test(field('phone').replace(/[\s().-]/g, ''))) return showError('To get texts, enter a 10-digit phone number, or untick the texts box.'), $('phone').focus();
     showError('');
-    state.review = { requestId: state.requestId, slotStart: state.slot.start, label: state.slot.label, name: field('name'), email: field('email'), phone: field('phone'), need: field('need') };
+    state.review = { requestId: state.requestId, slotStart: state.slot.start, label: state.slot.label, name: field('name'), email: field('email'), phone: field('phone'), need: field('need'), textConsent: texts, textVersion: texts ? state.texting.version : '' };
     const review = state.review;
     const summary = $('summary'); summary.textContent = '';
-    for (const [term, value] of [['When', review.label], ['Name', review.name], ['Email', review.email], ['Phone', review.phone], ['Need', review.need]]) {
+    for (const [term, value] of [['When', review.label], ['Name', review.name], ['Email', review.email], ['Phone', review.phone], ['Texts', review.textConsent ? 'Yes, text me about this appointment' : ''], ['Need', review.need]]) {
       if (!value) continue;
       const dt = document.createElement('dt'); dt.textContent = term;
       const dd = document.createElement('dd'); dd.textContent = value;
@@ -153,7 +165,7 @@
     // second key is never started beside it.
     state.checking = true;
     button.disabled = true; back.disabled = true; button.textContent = 'Booking';
-    let result = await read(fetch('/api/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: review.requestId, slotStart: review.slotStart, name: review.name, email: review.email, phone: review.phone, need: review.need, confirmed: true }) }));
+    let result = await read(fetch('/api/book', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: review.requestId, slotStart: review.slotStart, name: review.name, email: review.email, phone: review.phone, need: review.need, ...(review.textConsent ? { textConsent: true, textVersion: review.textVersion } : {}), confirmed: true }) }));
     for (let tries = 0; unsettled(result) && state.review === review && tries < 24; tries++) {
       button.textContent = 'Checking';
       confirmError('Checking that booking with the calendar. This can take a minute; please keep this page open.');
@@ -176,7 +188,7 @@
     state.review = null; confirmError('');
     if (body.booked) {
       $('confirm').hidden = true; $('done').hidden = false; $('change').hidden = true;
-      $('done-text').textContent = `${body.label}.${body.invitationRequested ? ' We asked our calendar to send an invitation to your email.' : ''}`;
+      $('done-text').textContent = `${body.label}.${body.invitationRequested ? ' We asked our calendar to send an invitation to your email.' : ''}${body.text === 'now' ? ' A text with the time is on its way.' : body.text === 'later' ? ' We will text you the time after 9 AM.' : ''}`;
       return;
     }
     $('confirm').hidden = true; $('form').hidden = false;
