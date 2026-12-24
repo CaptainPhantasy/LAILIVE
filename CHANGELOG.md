@@ -14,10 +14,17 @@ email and AI usage log lines.
   the day it is due. It is not sent, and is kept with the reason, when the customer has
   accepted or signed the quote, wrote back after the plan was made, or the quote is marked
   declined, was replaced by a newer quote, was discarded, archived or moved to Trash. The
-  owner gets one email saying which email was held and why, and the workspace's Activity
-  list shows it as "not sent, because ...". Before, an approved follow-up still went out
-  after the customer had said yes. Follow-ups for an inquiry that is not a quote send as
-  before.
+  owner gets one email saying which email was held and why, with the link to send it
+  anyway, and the workspace's Activity list shows it as "not sent, because ...". Before,
+  an approved follow-up still went out after the customer had said yes.
+- A follow-up planned on the customer's earlier inquiry (website, call or email) counts
+  as being about the first quote sent to them after that inquiry. A plan on an inquiry
+  that came in after every quote is about something else and sends as before.
+- If that check cannot be made (the database does not answer), the email is not sent on
+  a guess: the step goes back to approved and is tried on the next run.
+- A held follow-up can be reopened as a draft, from Activity or from its follow-up page.
+  Once the owner approves it again it goes out, unless the customer answers again after
+  that approval.
 
 ## 1.3.7 - 2026-12-23
 Fixes from the live $100 test quote run on 1.3.6 (Stripe test mode, Dec 23).

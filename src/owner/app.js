@@ -228,7 +228,7 @@ async function refresh(){
     data.activity.followups.forEach(f=>{const a=node('article','');a.append(node('p',`${f.name||f.email||'Inquiry'} · step ${f.step} · ${f.status==='cancelled'?'stopped':f.status==='held'?`not sent, because ${f.stop_reason||'the quote was already answered'}`:f.status} · due ${new Date(f.due_at).toLocaleString()} — ${f.subject}`));
       const stop=choicesFor('followup',f)[0], held=markOf('followup',f.id);
       if(stop)a.append(action(stop.label,()=>choose('followup',f.id,{action:'close',mark:stop.mark})));
-      else if(held?.mark==='stopped'&&f.status==='cancelled')a.append(action('Reopen as a draft',()=>choose('followup',f.id,{action:'reopen'})));
+      else if((held?.mark==='stopped'&&f.status==='cancelled')||f.status==='held')a.append(action('Reopen as a draft',()=>choose('followup',f.id,{action:'reopen'})));
       $('activity').append(a);});
   } else fail('activity','Activity');
   if(data.status){
