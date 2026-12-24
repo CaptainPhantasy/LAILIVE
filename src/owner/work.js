@@ -1,5 +1,5 @@
-// Accepted quotes in the Private workspace (lib/quote-work.js): the billing sentence and
-// its plain-words box, each accepted quote with its drafted jobs and invoices, and the
+// Accepted quotes in the workspace (lib/quote-work.js): the billing sentence and its
+// plain-words box, what an accepted quote became (its drafted jobs and invoices), and the
 // forms that accept a sent quote and record a payment. The page's own helpers are passed
 // in (ctx), so these use the same buttons, status line and refresh as everything else.
 
@@ -88,83 +88,83 @@ export function renderBilling(ctx, container, data) {
   container.append(said, r, help);
 }
 
-export function renderWork(ctx, container, data, documents = []) {
-  container.replaceChildren();
-  const accepted = data?.accepted || [];
-  if (!accepted.length) { container.append(ctx.node('p', 'No accepted quotes yet. When a customer signs a quote, or you accept one under Documents, it shows here.')); return 0; }
-  const review = id => documents.find(doc => doc.id === id)?.reviewUrl;
-  for (const quote of accepted) {
-    const a = ctx.node('article', '');
-    a.append(ctx.node('h3', `${quote.reference || 'Quote'}${quote.revision > 1 ? ` (revision ${quote.revision})` : ''} · ${quote.customer || quote.recipient}`));
-    const by = quote.acceptedBy === 'customer' ? `accepted by ${quote.signer || 'the customer'} on the sign-off link` : `accepted by you (${quote.via})`;
-    a.append(ctx.node('p', `${money(quote.totalCents)} · ${by}, ${when(quote.acceptedAt)}${quote.choice ? ` · ${quote.choice}` : ''}${quote.extrasChosen.length ? ` · with ${quote.extrasChosen.join(', ')}` : ''} · ${quote.pricing === 'time_and_materials' ? 'time and materials' : 'fixed price'}${quote.visits > 1 ? ` · ${quote.visits} visits, billed ${quote.billing === 'visit' ? 'per visit' : quote.billing === 'stage' ? 'per stage' : 'at the end'}` : ''}`));
-    const actions = ctx.node('div', ''); actions.className = 'item-actions';
-    if (quote.status === 'awaiting_honour') {
-      a.append(ctx.node('p', `The customer accepted after the quote's date${quote.validThrough ? ` (valid through ${quote.validThrough})` : ''}. Nothing is drafted until you choose.`));
-      actions.append(ctx.action('Honour the old price', () => work(ctx, { action: 'honour', id: quote.quote })), ctx.action('Send an updated price', () => work(ctx, { action: 'revise', id: quote.quote })));
-      a.append(actions); container.append(a); continue;
-    }
-    // Jobs: a draft is scheduled (it then goes to the dispatcher) or discarded.
-    for (const job of quote.jobs) {
-      const line = ctx.node('p', `Job ${job.jobId}${quote.visits > 1 && job.visit ? ` (visit ${job.visit})` : ''}: ${job.status === 'draft' ? 'draft, not on the schedule' : job.status.replace('_', ' ')}${job.scheduledAt ? ` · ${when(job.scheduledAt)}` : ''}`);
-      a.append(line);
-      if (job.status === 'draft') {
-        const r = ctx.row();
-        const at = document.createElement('input'); at.type = 'datetime-local'; at.setAttribute('aria-label', `When ${job.jobId} is`);
-        r.append(at, ctx.action('Schedule job', () => {
-          if (!at.value) return { text: 'Pick the day and time first, then press Schedule job.', error: true };
-          // The picker gives a local time without a zone; it is read as Indiana time.
-          return work(ctx, { action: 'schedule', id: job.id, at: indianaIso(at.value) });
-        }), ctx.action('Discard', () => work(ctx, { action: 'discard', kind: 'job', id: job.id })));
-        a.append(r);
-      }
-    }
-    // Invoices: drafts are reviewed, edited, sent or discarded; sent ones take payments.
-    for (const invoice of quote.invoices) {
-      const kind = invoice.kind === 'deposit' ? 'Deposit request' : invoice.kind === 'difference' ? 'Extra invoice' : 'Invoice';
-      const owed = Math.max(0, invoice.amountCents - invoice.paidCents);
-      const state = invoice.status === 'draft' ? STATUS.draft : invoice.invoiceStatus === 'paid' ? 'paid' : invoice.invoiceStatus === 'open' ? `sent, ${money(owed)} owed${invoice.paidCents ? ` (${money(invoice.paidCents)} paid so far)` : ''}` : invoice.invoiceStatus === 'void' ? `closed (void or written off), nothing owed${invoice.paidCents ? `; ${money(invoice.paidCents)} was paid before it closed` : ''}` : STATUS[invoice.status] || invoice.status;
-      a.append(ctx.node('p', `${kind}${invoice.reference ? ` ${invoice.reference}` : ''}: ${money(invoice.amountCents)} · ${state}`));
-      if (invoice.status === 'draft') {
-        const r = ctx.row();
-        const url = review(invoice.id);
-        if (url) { const open = ctx.node('a', 'Review or edit'); open.href = url; open.target = '_blank'; open.rel = 'noopener noreferrer'; r.append(open); }
-        r.append(ctx.confirmAction('Send', `Press again: email it to ${quote.recipient}`, () => work(ctx, { action: 'send', id: invoice.id })), ctx.action('Discard', () => work(ctx, { action: 'discard', kind: 'document', id: invoice.id })));
-        a.append(r);
-      } else if (invoice.invoiceStatus === 'open') a.append(paymentForm(ctx, { ...invoice, owedCents: owed }));
-    }
-    // Extra work a technician found on a fixed price waits here for the owner.
-    for (const extra of quote.extras) {
-      a.append(ctx.node('p', `Extra on ${extra.jobId}: ${extra.description}, ${money(extra.cents)} · ${extra.status === 'pending' ? 'waiting for you' : extra.status}${extra.addedBy === 'technician' ? ' (added by the technician)' : ''}`));
-      if (extra.status === 'pending') { const r = ctx.row(); r.append(ctx.action('Approve and bill it', () => work(ctx, { action: 'approve-extra', id: extra.id })), ctx.action('Decline', () => work(ctx, { action: 'decline-extra', id: extra.id }))); a.append(r); }
-    }
-    for (const credit of quote.credits) {
-      a.append(ctx.node('p', `A revision lowered the price by ${money(credit.cents)} after the invoice went out.`));
-      const r = ctx.row(); r.append(ctx.confirmAction(`Give a ${money(credit.cents)} credit`, `Press again: credit ${money(credit.cents)}`, () => work(ctx, { action: 'credit', id: credit.document, amount: credit.cents / 100 }))); a.append(r);
-    }
-    // Add work, change the price, or undo the acceptance.
-    const more = ctx.fold('More', 'choices'), r = ctx.row();
-    const live = quote.jobs.filter(job => !['cancelled', 'done'].includes(job.status));
-    if (live.length) {
-      const what = field(ctx, 'Extra work', 'text', { maxLength: 200, placeholder: 'What it is' });
-      const qty = field(ctx, 'How many', 'text', { inputMode: 'decimal', value: '1' });
-      const price = field(ctx, 'Price each', 'text', { inputMode: 'decimal', placeholder: '0.00' });
-      r.append(what.wrap, qty.wrap, price.wrap, ctx.action(`Add to ${live[0].jobId}`, () => what.input.value.trim() ? work(ctx, { action: 'extra', id: live[0].id, description: what.input.value, qty: qty.input.value, unitPrice: String(price.input.value).replace(/[$,\s]/g, '') }) : { text: 'Say what the extra work is first.', error: true }));
-    }
-    const r2 = ctx.row();
-    r2.append(ctx.action('Change the price (new revision)', () => work(ctx, { action: 'revise', id: quote.quote })));
-    let confirm = false;
-    const reopen = ctx.action('Reopen (undo the acceptance)', async () => {
-      try { return await work(ctx, { action: 'reopen', id: quote.quote, confirm }); }
-      catch (error) { if (error.data?.needsConfirm) { confirm = true; reopen.textContent = 'Press again: reopen and cancel'; reopen.classList.add('armed'); } throw error; }
-    });
-    r2.append(reopen);
-    more.append(r, r2);
-    actions.append(more);
-    a.append(actions);
-    container.append(a);
+// A drafted job: the day and time that put it on the schedule, or Discard.
+export function scheduleRow(ctx, job) {
+  const r = ctx.row(), at = document.createElement('input');
+  at.type = 'datetime-local'; at.setAttribute('aria-label', `When ${job.jobId} is`);
+  r.append(at, ctx.action('Schedule job', () => {
+    if (!at.value) return { text: 'Pick the day and time first, then press Schedule job.', error: true };
+    // The picker gives a local time without a zone; it is read as Indiana time.
+    return work(ctx, { action: 'schedule', id: job.id, at: indianaIso(at.value) });
+  }), ctx.action('Discard', () => work(ctx, { action: 'discard', kind: 'job', id: job.id })));
+  return r;
+}
+
+// A drafted invoice from an accepted quote: read it, send it (a second press), or discard it.
+export function sendRow(ctx, quote, invoice, url) {
+  const r = ctx.row();
+  if (url) { const open = ctx.node('a', 'Review or edit'); open.href = url; open.target = '_blank'; open.rel = 'noopener noreferrer'; r.append(open); }
+  r.append(ctx.confirmAction('Send', `Press again: email it to ${quote.recipient}`, () => work(ctx, { action: 'send', id: invoice.id })), ctx.action('Discard', () => work(ctx, { action: 'discard', kind: 'document', id: invoice.id })));
+  return r;
+}
+
+// What one accepted quote became, for the quote's own page. `review(id)` finds a draft
+// invoice's review page.
+export function renderWork(ctx, quote, review = () => '') {
+  const a = ctx.node('div', ''); a.className = 'work';
+  const by = quote.acceptedBy === 'customer' ? `accepted by ${quote.signer || 'the customer'} on the sign-off link` : `accepted by you (${quote.via})`;
+  a.append(ctx.node('p', `${money(quote.totalCents)} · ${by}, ${when(quote.acceptedAt)}${quote.choice ? ` · ${quote.choice}` : ''}${quote.extrasChosen.length ? ` · with ${quote.extrasChosen.join(', ')}` : ''} · ${quote.pricing === 'time_and_materials' ? 'time and materials' : 'fixed price'}${quote.visits > 1 ? ` · ${quote.visits} visits, billed ${quote.billing === 'visit' ? 'per visit' : quote.billing === 'stage' ? 'per stage' : 'at the end'}` : ''}`));
+  const actions = ctx.node('div', ''); actions.className = 'item-actions';
+  if (quote.status === 'awaiting_honour') {
+    a.append(ctx.node('p', `The customer accepted after the quote's date${quote.validThrough ? ` (valid through ${quote.validThrough})` : ''}. Nothing is drafted until you choose.`));
+    actions.append(ctx.action('Honour the old price', () => work(ctx, { action: 'honour', id: quote.quote })), ctx.action('Send an updated price', () => work(ctx, { action: 'revise', id: quote.quote })));
+    a.append(actions); return a;
   }
-  return accepted.length;
+  // Jobs: a draft is scheduled (it then goes to the dispatcher) or discarded.
+  for (const job of quote.jobs) {
+    const line = ctx.node('p', `Job ${job.jobId}${quote.visits > 1 && job.visit ? ` (visit ${job.visit})` : ''}: ${job.status === 'draft' ? 'draft, not on the schedule' : job.status.replace('_', ' ')}${job.scheduledAt ? ` · ${when(job.scheduledAt)}` : ''}`);
+    a.append(line);
+    if (job.status === 'draft') a.append(scheduleRow(ctx, job));
+  }
+  // Invoices: drafts are reviewed, edited, sent or discarded; sent ones take payments.
+  for (const invoice of quote.invoices) {
+    const kind = invoice.kind === 'deposit' ? 'Deposit request' : invoice.kind === 'difference' ? 'Extra invoice' : 'Invoice';
+    const owed = Math.max(0, invoice.amountCents - invoice.paidCents);
+    const state = invoice.status === 'draft' ? STATUS.draft : invoice.invoiceStatus === 'paid' ? 'paid' : invoice.invoiceStatus === 'open' ? `sent, ${money(owed)} owed${invoice.paidCents ? ` (${money(invoice.paidCents)} paid so far)` : ''}` : invoice.invoiceStatus === 'void' ? `closed (void or written off), nothing owed${invoice.paidCents ? `; ${money(invoice.paidCents)} was paid before it closed` : ''}` : STATUS[invoice.status] || invoice.status;
+    a.append(ctx.node('p', `${kind}${invoice.reference ? ` ${invoice.reference}` : ''}: ${money(invoice.amountCents)} · ${state}`));
+    if (invoice.status === 'draft') a.append(sendRow(ctx, quote, invoice, review(invoice.id)));
+    else if (invoice.invoiceStatus === 'open') a.append(paymentForm(ctx, { ...invoice, owedCents: owed }));
+  }
+  // Extra work a technician found on a fixed price waits here for the owner.
+  for (const extra of quote.extras) {
+    a.append(ctx.node('p', `Extra on ${extra.jobId}: ${extra.description}, ${money(extra.cents)} · ${extra.status === 'pending' ? 'waiting for you' : extra.status}${extra.addedBy === 'technician' ? ' (added by the technician)' : ''}`));
+    if (extra.status === 'pending') { const r = ctx.row(); r.append(ctx.action('Approve and bill it', () => work(ctx, { action: 'approve-extra', id: extra.id })), ctx.action('Decline', () => work(ctx, { action: 'decline-extra', id: extra.id }))); a.append(r); }
+  }
+  for (const credit of quote.credits) {
+    a.append(ctx.node('p', `A revision lowered the price by ${money(credit.cents)} after the invoice went out.`));
+    const r = ctx.row(); r.append(ctx.confirmAction(`Give a ${money(credit.cents)} credit`, `Press again: credit ${money(credit.cents)}`, () => work(ctx, { action: 'credit', id: credit.document, amount: credit.cents / 100 }))); a.append(r);
+  }
+  // Add work, change the price, or undo the acceptance.
+  const more = ctx.fold('Add work, change the price or reopen', 'choices'), r = ctx.row();
+  const live = quote.jobs.filter(job => !['cancelled', 'done'].includes(job.status));
+  if (live.length) {
+    const what = field(ctx, 'Extra work', 'text', { maxLength: 200, placeholder: 'What it is' });
+    const qty = field(ctx, 'How many', 'text', { inputMode: 'decimal', defaultValue: '1' });
+    const price = field(ctx, 'Price each', 'text', { inputMode: 'decimal', placeholder: '0.00' });
+    r.append(what.wrap, qty.wrap, price.wrap, ctx.action(`Add to ${live[0].jobId}`, () => what.input.value.trim() ? work(ctx, { action: 'extra', id: live[0].id, description: what.input.value, qty: qty.input.value, unitPrice: String(price.input.value).replace(/[$,\s]/g, '') }) : { text: 'Say what the extra work is first.', error: true }));
+  }
+  const r2 = ctx.row();
+  r2.append(ctx.action('Change the price (new revision)', () => work(ctx, { action: 'revise', id: quote.quote })));
+  let confirm = false;
+  const reopen = ctx.action('Reopen (undo the acceptance)', async () => {
+    try { return await work(ctx, { action: 'reopen', id: quote.quote, confirm }); }
+    catch (error) { if (error.data?.needsConfirm) { confirm = true; reopen.textContent = 'Press again: reopen and cancel'; reopen.classList.add('armed'); } throw error; }
+  });
+  r2.append(reopen);
+  more.append(r, r2);
+  actions.append(more);
+  a.append(actions);
+  return a;
 }
 
 // A datetime-local value ("2026-12-22T10:00") read as Indiana time, as an ISO instant.

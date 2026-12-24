@@ -107,13 +107,10 @@ test('a quote the owner sent can still be opened from the workspace for a follow
   const reopened = (await (await get(`/api/owner/inquiries?id=${quote.id}`)).json()).inquiry;
   assert.deepEqual(reopened.drafts.map(draft => draft.subject), ['Checking in on your quote'], 'the saved draft is there when the quote is reopened');
 
-  // The workspace page has the section and the button that opens that view.
-  const html = await readFile(new URL('../dist/owner/index.html', import.meta.url), 'utf8');
-  const app = await readFile(new URL('../src/owner/app.js', import.meta.url), 'utf8');
-  assert.match(html, /<h2>Quotes you sent<\/h2>.*<div id="quote-records"><\/div>/);
-  assert.match(app, /data\.inquiries\.quotes/);
-  // Each open quote is listed with its follow-up button and its choices (test/owner-marks.test.js).
-  assert.match(app, /buttons\.append\(action\('Open quote follow-up',\(\)=>detail\(quote\.id\)\),\.\.\.controls\('quote',quote,quote\.id\)\);[^\n]*\$\('quote-records'\)\.append\(a\)/);
+  // The workspace lists it on the Quotes screen, under its own heading, never with the inquiries.
+  const { createBook, GROUPS } = await import('../src/owner/records.js');
+  const item = createBook({ inquiries: { inquiries: [], quotes: [{ id: quote.id, name: 'Sam', email: 'sam@example.test', company: '', message: 'Quote', createdAt: new Date().toISOString() }] } }).get(`f-${quote.id}`);
+  assert.equal(item.screen, 'quotes'); assert.equal(item.kind, 'quote'); assert.equal(item.group, GROUPS.quotes[3]);
 });
 
 // Review of PR #66: a photo quote sent during the digest window used to appear

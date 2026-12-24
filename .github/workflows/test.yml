@@ -1,9 +1,9 @@
 name: test
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "rehearse/**"]
   push:
-    branches: [main]
+    branches: [main, "rehearse/**"]
 permissions:
   contents: read
 jobs:
