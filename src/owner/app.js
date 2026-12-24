@@ -48,7 +48,8 @@ async function refresh({ quiet = false } = {}) {
   drawUpdates();
   if (first) begin(); else draw({ keep: true });
   if (failed.length) status(`Some parts could not be loaded: ${failed.map(key => PART[key]).join(', ')}. Everything else is here. Press Load the latest to try again.`, true);
-  else if (!quiet) status('');
+  // An old link that points to nothing says so on arrival; clearing the "Loading" line must not take that away.
+  else if (first && route.lost) status(LOST, true); else if (!quiet) status('');
   return true;
 }
 const reload = async () => { if (await refresh() && !failed.length) { const closed = (kind, id) => { const m = marks.get(`${kind}:${id}`); return Boolean(m?.mark || m?.snoozedUntil); }; const said = loadedNotice(data, failed, closed); status(said.text, said.error); } };
@@ -117,7 +118,6 @@ function arrive() {
 function begin() {
   route = read(location.hash); from = route.key ? route.screen : route.screen; trail = [location.hash.slice(1) || 'today'];
   draw(); document.body.dataset.ready = 'yes';
-  if (route.lost) status(LOST, true);
 }
 
 /* ---------- Drawing ---------- */

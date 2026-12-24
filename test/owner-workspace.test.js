@@ -29,6 +29,8 @@ test('the result of a button is shown where the owner is looking', () => {
   // One line at the top of an 8,000 px page was the only place results appeared.
   assert.match(html, /<div id="status" role="status" aria-live="polite"><\/div>/);
   assert.match(css, /#status\{position:fixed/, 'the result stays in view at any scroll position');
+  assert.match(js, /else if \(first && route\.lost\) status\(LOST, true\); else if \(!quiet\) status\(''\);/, 'a link to a record that is gone says so when the page opens');
+  assert.match(css, /body:has\(#login\[hidden\]\)\{padding-bottom/, 'the sign-in page keeps no room for a menu it does not have');
   assert.match(ui, /export function status\(text, error = false, undo = null\)/);
 });
 
