@@ -5,8 +5,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { createOwnerMarksHandler } from '../lib/owner-marks.js';
 import { choicesFor, snoozeUntil } from '../lib/owner-choices.js';
 import { createJobHandler } from '../lib/jobs.js';
-import { loadedNotice } from '../src/owner/words.js';
-import { createBook, screenCounts, listed } from '../src/owner/records.js';
+import { sectionCounts, loadedNotice } from '../src/owner/words.js';
 import { moneyBySource } from '../lib/lead-source.js';
 import { ensureReviewSchema } from '../lib/review-requests.js';
 import { createReviewLadder } from '../lib/review-ladder.js';
@@ -166,21 +165,18 @@ test('each kind of item offers the choices a person expects for where it stands'
   assert.deepEqual(labels('followup', { status: 'sent' }), []);
 });
 
-test('the counts beside each screen and the loaded line count open items only', () => {
+test('the counts beside each section and the loaded line count open items only', () => {
   const data = {
     inquiries: { inquiries: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], quotes: [{ id: 'q' }] },
     documents: { documents: [{ id: 'd1', status: 'draft' }, { id: 'd2', status: 'draft' }] },
     jobs: { jobs: [{ jobId: 'J1', status: 'scheduled' }, { jobId: 'J2', status: 'cancelled' }] },
   };
   const closed = (kind, id) => ['inquiry:a', 'quote:q', 'document:d2', 'job:J2'].includes(`${kind}:${id}`);
-  const now = Date.parse('2026-12-24T17:00:00Z'), at = '2026-12-24T14:00:00Z';
-  const full = { inquiries: { inquiries: data.inquiries.inquiries.map(x => ({ ...x, name: x.id, email: `${x.id}@example.test`, message: 'Hello', createdAt: at })), quotes: [] }, documents: { documents: data.documents.documents.map(x => ({ ...x, kind: 'letter', title: x.id, createdAt: at })) }, jobs: { jobs: data.jobs.jobs.map(x => ({ ...x, customer: 'Kim' })) } };
-  const book = createBook(full, new Map(['inquiry:a', 'document:d2'].map(key => [key, { mark: 'done', said: 'Done' }])), now), counts = screenCounts(book);
+  const counts = sectionCounts(data, closed);
   assert.equal(counts.inquiries, 2);
   assert.equal(counts.documents, 1);
   assert.equal(counts.jobs, 1);
-  assert.deepEqual([listed(book, 'inquiries').length, listed(book, 'inquiries', 'closed').length], [2, 1], 'the closed one is on its own tab');
-  assert.equal(loadedNotice(data, [], closed).text, 'Loaded 2 inquiries, 1 document, 1 job, plus 4 snoozed, closed or in Trash (under their own tabs).');
+  assert.equal(loadedNotice(data, [], closed).text, 'Loaded 2 inquiries, 1 document, 1 job, plus 4 snoozed, closed or in Trash (listed under each section).');
   assert.equal(loadedNotice(data).text, 'Loaded 3 inquiries, 2 documents, 2 jobs.');
 });
 

@@ -110,10 +110,6 @@ test('two payments at once cannot overpay an invoice', async t => {
   const results = await Promise.all([w.work.recordPayment({ document: invoice.id, cents: 60000, method: 'check' }), w.work.recordPayment({ document: invoice.id, cents: 60000, method: 'check' })]);
   assert.deepEqual(results.map(result => result.ok).sort(), [false, true]);
   assert.equal((await w.pg.query(`SELECT paid_cents FROM legacy_invoices WHERE document=$1`, [invoice.id])).rows[0].paid_cents, 60000);
-  // The workspace's money line reads what came in since Monday, Indiana time.
-  const page = async paidAt => { await w.pg.query('UPDATE legacy_invoice_payments SET paid_at=$1', [paidAt]); return (await (await w.work.handler({ requireOwner: async () => ({ subject: 'owner' }) })(new Request('https://legacyai.space/api/owner/quote-work'))).json()).paidThisWeekCents; };
-  assert.equal(await page('2026-12-14T05:30:00Z'), 60000, 'half past midnight on Monday');
-  assert.equal(await page('2026-12-14T04:30:00Z'), 0, 'half an hour before it');
 });
 
 async function world(t, { nowMs = NOW } = {}) {

@@ -9,34 +9,6 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
-## 1.4.0 - 2026-12-24
-The owner workspace (`/owner/`) is a set of screens instead of one long page. Nothing a
-customer receives changes, and nothing new can be sent from it.
-- Today opens first: today's visits in time order, the three things to do first, everything
-  else that can wait, tomorrow, the money, and what goes out by itself.
-- Each kind of record has its own screen with its own list and tabs (Open, Paid, For later,
-  Finished, Trash): Inquiries, Calls and reviews, Jobs, Quotes, Invoices, Documents and
-  Website visitors. The assistant, competitor research, payments, updates and phone line,
-  and the PIN each have a screen too. A quote is in one place from draft to yes, with the job
-  and invoices it became.
-- A record opens on its own page (phone), over the list (tablet) or beside it (computer),
-  with the customer's phone, email and address, every action the old page had, and
-  everything else kept about the same person, matched by email or phone only.
-- Search finds any record by name, phone number typed any way, quote, invoice or job number,
-  address or private note, finished and Trash items included. Press / on a keyboard.
-- The menu is the owner's: order, the phone's bottom bar and hidden screens, changed with
-  buttons or in plain words, kept on the server so every device shows the same.
-- Mark as, snooze and menu changes can be undone from the message that confirms them.
-- The same for every company: the workspace shows that company's own name and receptionist from
-  its record (`/api/owner/status` sends them), and a new workspace with no records says where
-  to begin. The Darla PIN screen is now called Phone PIN.
-- Three layouts (phone, tablet, computer). Old addresses such as `/owner/#s-quote-work`,
-  used in emails already sent, open the right screen.
-- Server, for the owner only: jobs carry the customer's phone, email and address; bookings
-  carry who booked and why; documents carry the client's name; accepted quotes report what
-  was paid this week; `/api/owner/new-document?kind=` opens the form on that kind;
-  `/api/owner/preferences` keeps the menu.
-
 ## 1.3.10 - 2026-12-24
 - Darla's check of her own mailbox runs twice an hour (:11 and :41) instead of every ten
   minutes. New mail still reaches her at once through the mail provider's notice; this check

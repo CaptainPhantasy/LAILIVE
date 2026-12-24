@@ -618,10 +618,6 @@ test('the owner document list requires a session and links review, download, and
   assert.match(sent.signoffUrl, /\/api\/frontdesk\/signoff\?token=/);
   const signed = body.documents.find(doc => doc.status === 'signed');
   assert.match(signed.signedPdfUrl, /&pdf=1/);
-  assert.equal('client' in sent, false);
-  await pg.query(`UPDATE legacy_owner_documents SET fields='{"client":{"name":"Kim Doe"},"revises":"aaaaaaaa-0000-4000-8000-000000000000"}'::jsonb WHERE id=$1::uuid`, [ids[1]]);
-  const named = (await (await handler(new Request('https://legacyai.space/api/owner/documents'))).json()).documents.find(doc => doc.status === 'sent');
-  assert.equal(named.client, 'Kim Doe'); assert.equal(named.revises, 'aaaaaaaa-0000-4000-8000-000000000000');
   const denied = createOwnerDocumentsListHandler({ getDb: () => db, requireOwner: async () => { const error = new Error('Sign in to the owner workspace.'); error.status = 401; throw error; }, env, now });
   assert.equal((await denied(new Request('https://legacyai.space/api/owner/documents'))).status, 401);
  } finally { await pg.close(); }
@@ -719,9 +715,6 @@ test('the workspace form saves the same draft the phone does, for the owner only
     assert.match(anonymous.headers.get('location'), /\/owner\/$/);
     signedIn = true;
     assert.match(await (await handlers.create(new Request(url))).text(), /Save draft and open review/);
-    // Start something in the workspace opens the form on the kind picked there; anything else is a quote.
-    const picked = async query => (await (await handlers.create(new Request(url + query))).text()).match(/<option value="([a-z_]+)" selected/)?.[1];
-    assert.deepEqual([await picked('?kind=letter'), await picked('?kind=field_report'), await picked('?kind=nonsense'), await picked('')], ['letter', 'field_report', 'quote', 'quote']);
     // No dead end: the form and the review page both lead back to the workspace.
     assert.match(await (await handlers.create(new Request(url))).text(), /<a href="\/owner\/">Back to your workspace<\/a>/);
     const form = new FormData();

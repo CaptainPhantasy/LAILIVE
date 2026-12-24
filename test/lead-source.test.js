@@ -174,8 +174,9 @@ test('the digest and the monthly report say where leads and money came from', as
 });
 
 test('the owner workspace shows the source with each inquiry', () => {
-  const js = readFileSync(new URL('../src/owner/views.js', import.meta.url), 'utf8');
-  assert.equal(js.match(/\['Came from', (`\$\{)?sourceLine\(x\.source\)/g)?.length, 2, 'on an inquiry and on a website visitor');
+  const js = readFileSync(new URL('../src/owner/app.js', import.meta.url), 'utf8');
+  assert.match(js, /Came from: \$\{sourceLine\(inquiry\.source\)\}/);
+  assert.match(js, /Came from: \$\{sourceLine\(contact\.source\)\}/);
   assert.match(readFileSync(new URL('../dist/areas/index.html', import.meta.url), 'utf8'), /<script type="module" src="\/lead-source\.js"><\/script>/, 'a town landing page reads the first touch too');
   for (const page of ['concierge-core.js', 'visitor-contact.js']) assert.match(readFileSync(new URL(`../dist/${page}`, import.meta.url), 'utf8'), /firstTouch\(/, `${page} sends the first touch`);
 });

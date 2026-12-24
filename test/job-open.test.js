@@ -84,16 +84,17 @@ test('the two 1:30 AM hours on the night the clocks go back can be told apart', 
     assert.match(await pageFor('JOB-A'), /1:30 AM EDT \(Indiana time\)/);
     assert.match(await pageFor('JOB-B'), /1:30 AM EST \(Indiana time\)/);
     // The workspace formats the same way.
-    assert.match(readFileSync('src/owner/views.js', 'utf8'), /time\(\{ hour: 'numeric', minute: '2-digit', timeZoneName: 'short' \}\)/);
+    assert.match(readFileSync('src/owner/app.js', 'utf8'), /time\(\{hour:'numeric',minute:'2-digit',timeZoneName:'short'\}\)/);
   } finally { await w.close(); }
 });
 
 test('the workspace page draws the time, the notes and an Open job link for each job', () => {
-  const app = readFileSync('src/owner/views.js', 'utf8');
-  assert.match(app, /\/api\/owner\/jobs\?open=\$\{encodeURIComponent\(x\.jobId\)\}/);
+  const app = readFileSync('src/owner/app.js', 'utf8');
+  assert.match(app, /\/api\/owner\/jobs\?open=\$\{encodeURIComponent\(job\.jobId\)\}/);
   assert.match(app, /'Open job'/);
-  assert.match(app, /item\.at \? jobTime\(item\.at\) : 'Time not set'/);
-  assert.match(app, /x\.notes \? part\('Notes'/);
-  assert.doesNotMatch(app, /Technician links are sent by email, so no signed link is stored here/);
-  assert.match(app, /Open job takes you to the page the technician uses/);
+  assert.match(app, /job\.scheduledAt/);
+  assert.match(app, /job\.notes/);
+  const html = readFileSync('dist/owner/index.html', 'utf8');
+  assert.doesNotMatch(html, /Technician links are sent by email, so no signed link is stored here/);
+  assert.match(html, /Open job takes you to the page the technician uses/);
 });
