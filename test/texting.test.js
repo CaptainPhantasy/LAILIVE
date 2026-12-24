@@ -256,7 +256,7 @@ async function booked(fn, options) {
 }
 
 test('the booking page shows the agreement, and booking never needs it', async () => booked(async ({ shown, book, texting, posts, pg }) => {
-  assert.deepEqual(shown.texting, { wording: words, version: wordingVersion(words), terms: '/texting-terms/', privacy: '/texting-terms/#privacy' });
+  assert.deepEqual(shown.texting, { wording: words, version: wordingVersion(words), terms: '/texting-terms/', privacy: '/texting-terms/#privacy', started: true });
   const answer = await (await book({ phone: '812-555-0123' })).json();
   assert.equal(answer.booked, true); assert.equal('text' in answer, false);
   assert.equal(await texting.consentState(pat), 'none'); assert.equal(posts.length, 0);
@@ -274,6 +274,7 @@ test('a ticked box is kept word for word and brings one confirmation text', asyn
 }));
 
 test('with sending off the agreement is still kept, and the booking says nothing about a text', async () => booked(async ({ shown, book, texting, posts }) => {
+  assert.equal(shown.texting.started, false);
   const answer = await (await book({ phone: '812-555-0123', textConsent: true, textVersion: shown.texting.version })).json();
   assert.equal(answer.booked, true); assert.equal('text' in answer, false);
   assert.equal(await texting.consentState(pat), 'given'); assert.equal(posts.length, 0);

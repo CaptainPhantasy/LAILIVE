@@ -30,7 +30,7 @@ const shim = pathToFileURL(path.join(here, 'pg-shim.mjs')).href;
 
 // Settings that would let application code reach a real account. They are removed
 // before any application module loads, whatever the shell that started this had set.
-const SCRUBBED = ['DATABASE_URL', 'RESEND_API_KEY', 'RESEND_FROM', 'OWNER_NOTIFY_WEBHOOK_URL', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'SIGNALWIRE_API_TOKEN', 'SIGNALWIRE_PROJECT_ID', 'SIGNALWIRE_SPACE_HOST', 'SIGNALWIRE_SIGNING_KEY', 'SIGNALWIRE_RECEPTIONIST_ADDRESS_ID', 'RECEPTIONIST_SIGNALWIRE_ENABLED', 'HOSTINGER_MAIL_API_TOKEN', 'HOSTINGER_MAIL_WEBHOOK_SECRET', 'OWNER_INTAKE_MAILBOX_ID', 'ELEVENLABS_API_KEY', 'ELEVENLABS_AGENT_ID', 'ZAPIER_MCP_URL', 'BOOKING_ZAPIER_MCP_URL', 'MISSED_CALL_WEBHOOK_URL', 'VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_OIDC_TOKEN', 'NEON_AUTH_BASE_URL', 'FRONTDESK_OWNER_PIN_HASH', 'FRONTDESK_PIN_SETUP_HASH', 'PAYMENT_CREDENTIALS_KEY', 'PLATFORM_ADMIN_SUBJECTS', 'MONITOR_SITE', 'VALUE_REPORT_TEST_TO', 'FRONTDESK_CUSTOMER_SMS_ENABLED', 'FRONTDESK_VTEXT_ENABLED', 'DARLA_LIVE_AGENT_ENABLED', 'MISSED_CALL_DEMO_ENABLED'];
+const SCRUBBED = ['DATABASE_URL', 'RESEND_API_KEY', 'RESEND_FROM', 'OWNER_NOTIFY_WEBHOOK_URL', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'SIGNALWIRE_API_TOKEN', 'SIGNALWIRE_PROJECT_ID', 'SIGNALWIRE_SPACE_HOST', 'SIGNALWIRE_SIGNING_KEY', 'SIGNALWIRE_RECEPTIONIST_ADDRESS_ID', 'RECEPTIONIST_SIGNALWIRE_ENABLED', 'HOSTINGER_MAIL_API_TOKEN', 'HOSTINGER_MAIL_WEBHOOK_SECRET', 'OWNER_INTAKE_MAILBOX_ID', 'ELEVENLABS_API_KEY', 'ELEVENLABS_AGENT_ID', 'ZAPIER_MCP_URL', 'BOOKING_ZAPIER_MCP_URL', 'MISSED_CALL_WEBHOOK_URL', 'VERCEL', 'VERCEL_ENV', 'VERCEL_URL', 'VERCEL_OIDC_TOKEN', 'NEON_AUTH_BASE_URL', 'FRONTDESK_OWNER_PIN_HASH', 'FRONTDESK_PIN_SETUP_HASH', 'PAYMENT_CREDENTIALS_KEY', 'PLATFORM_ADMIN_SUBJECTS', 'MONITOR_SITE', 'VALUE_REPORT_TEST_TO', 'FRONTDESK_CUSTOMER_SMS_ENABLED', 'FRONTDESK_VTEXT_ENABLED', 'DARLA_LIVE_AGENT_ENABLED', 'MISSED_CALL_DEMO_ENABLED', 'CONSOLE_PROJECT_ID', 'CONSOLE_ISSUER', 'CONSOLE_ORIGIN', 'CONSOLE_SETUP_CODE', 'VERCEL_PROJECT_PRODUCTION_URL'];
 const secret = () => randomBytes(24).toString('hex');
 // Not a credential: an unsigned token in the shape the AI SDK expects, used only when no
 // AI key was supplied. It lets each AI route get as far as its Gateway request, which
@@ -39,7 +39,8 @@ const secret = () => randomBytes(24).toString('hex');
 const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const notConnectedToken = () => `${part({ alg: 'none' })}.${part({ sub: 'proving-ground-not-connected', exp: Math.floor(Date.now() / 1000) + 10 * 365 * 86400 })}.proving-ground`;
 
-export async function start({ port = 4390, log = console.log, seed = true } = {}) {
+// `settings` are applied after the scrub: with-console.mjs uses them to name a made-up company.
+export async function start({ port = 4390, log = console.log, seed = true, settings = {}, answers = null } = {}) {
   for (const name of SCRUBBED) delete process.env[name];
   for (const name of Object.keys(process.env)) if (/_SECRET$/.test(name)) delete process.env[name];
   const secrets = { session: secret(), webhook: secret(), cron: secret(), mailWebhook: secret() };
@@ -56,6 +57,7 @@ export async function start({ port = 4390, log = console.log, seed = true } = {}
     OWNER_NOTIFY_WEBHOOK_URL: OWNER_WEBHOOK,
     // The hourly monitor checks this copy, not the production site.
     MONITOR_SITE: PUBLIC_ORIGIN,
+    ...settings,
   });
   const aiConnected = Boolean(process.env.AI_GATEWAY_API_KEY);
   if (!aiConnected) process.env.VERCEL_OIDC_TOKEN = notConnectedToken();
@@ -64,7 +66,7 @@ export async function start({ port = 4390, log = console.log, seed = true } = {}
   const server = http.createServer();
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   const localOrigin = `http://127.0.0.1:${server.address().port}`;
-  const outside = createOutside({ localOrigin, log });
+  const outside = createOutside({ localOrigin, log, answers });
   globalThis.fetch = outside.fetch;
   const unguard = outside.guard();
   // Vercel keeps a function alive for work handed to waitUntil(); so does this.
@@ -75,9 +77,9 @@ export async function start({ port = 4390, log = console.log, seed = true } = {}
   const routes = apiRoutes(root);
   const dist = path.join(root, 'dist');
   const { build } = await import('esbuild');
-  // The same three bundles build-vercel.mjs writes into the deployment.
+  // The same bundles build-vercel.mjs writes into the deployment.
   const bundles = {};
-  for (const [served, entry] of [['/owner/app.js', 'src/owner/app.js'], ['/admin/app.js', 'src/admin/app.js'], ['/receptionist/signalwire-browser.js', 'dist/receptionist/signalwire-browser.js']]) {
+  for (const [served, entry] of [['/owner/app.js', 'src/owner/app.js'], ['/admin/app.js', 'src/admin/app.js'], ['/company/app.js', 'src/company/app.js'], ['/receptionist/signalwire-browser.js', 'dist/receptionist/signalwire-browser.js']]) {
     bundles[served] = Buffer.from((await build({ entryPoints: [path.join(root, entry)], bundle: true, minify: true, write: false, format: 'esm', platform: 'browser', target: 'es2022', logLevel: 'silent' })).outputFiles[0].contents);
   }
   const loaded = new Map();
@@ -230,6 +232,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   console.log('');
   console.log('Proving ground is up. Test data only; nothing here reaches production or a real inbox.');
   console.log(`  Owner workspace   ${ground.origin}/owner/`);
+  console.log(`  Company details   ${ground.origin}/company/`);
   console.log(`  Platform console  ${ground.origin}/admin/`);
   console.log(`  Captured mail     ${ground.origin}/__proving/`);
   console.log(`  Test owner password (this run only): ${ground.password}`);
