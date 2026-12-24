@@ -7,7 +7,7 @@ import { createOwnerDocumentHandler } from '../lib/owner-documents.js';
 import { createBooks } from '../lib/books.js';
 import { createFollowupHandler } from '../lib/followups.js';
 import { createOwnerMarksHandler } from '../lib/owner-marks.js';
-import { ensureRecordSchema } from '../lib/document-records.js';
+import { ensureRecordSchema, quoteInquiryId as quoteInquiryIdFor } from '../lib/document-records.js';
 import { signOwnerToken } from '../lib/owner-documents-core.js';
 import { createQuoteWork, newerAcceptedRevision, quoteMoney, quoteMoneyLine, acceptedTaxCents, splitTax, parseBilling, billingSentence, selectLines, planInvoices, writeBilling, BILLING_DEFAULT } from '../lib/quote-work.js';
 
@@ -787,4 +787,31 @@ test('a follow-up planned on the customer\'s earlier inquiry is held once the qu
   assert.deepEqual([result.sent, result.held], [0, 1]);
   assert.match((await plan.step()).stop_reason, /^the customer accepted quote Q-001/);
   assert.equal(followupsTo(w).length, 0);
+});
+
+test('a follow-up about a revised quote waits for that revision\'s own answer, and a reply about another document does not hold it', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-fu-revision', { items: [{ description: 'Panel upgrade', qty: '1', unit_price: '1000' }] });
+  assert.equal((await w.work.accept(quote, { by: 'owner', via: 'workspace' })).ok, true);
+  const next = await w.work.changeOrder(quote);
+  assert.equal(await w.documents.deliverDraft(next.id, 1), null);
+  // The plan is for the revision, which the customer has not answered yet.
+  const plan = await plannedFollowup(w, { inquiry: (await w.pg.query(`SELECT id FROM legacy_inquiries WHERE id=$1`, [quoteInquiryIdFor(next.id)])).rows[0].id });
+  // The customer writes back about some other document (another job's invoice).
+  await w.pg.query(`CREATE TABLE IF NOT EXISTS legacy_owner_email_receipts (mailbox text NOT NULL, uid bigint NOT NULL, message_hash text NOT NULL, sender text NOT NULL DEFAULT '', outcome text NOT NULL DEFAULT 'claimed', document uuid, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (mailbox, uid))`);
+  await w.pg.query(`INSERT INTO legacy_owner_email_receipts(mailbox,uid,message_hash,sender,outcome,document,created_at) VALUES ('INBOX',11,'h','pat@example.test','customer-reply','12121212-3434-4565-8787-909090909090', now() + interval '1 minute')`);
+  const open = await plan.run();
+  assert.deepEqual([open.sent, open.held], [1, 0], 'the first quote\'s acceptance and an unrelated reply do not count for the revision');
+  assert.equal(followupsTo(w).length, 1);
+});
+
+test('a follow-up about a quote whose acceptance the owner undid is sent again as an open quote', async t => {
+  const w = await world(t);
+  const quote = await w.sendQuote('q-fu-undone');
+  const plan = await plannedFollowup(w);
+  assert.equal((await w.work.accept(quote, { by: 'owner', via: 'workspace', selection: { choice: 'Option A' } })).ok, true);
+  assert.equal((await w.work.reopen(quote)).ok, true);
+  const result = await plan.run();
+  assert.deepEqual([result.sent, result.held], [1, 0]);
+  assert.equal(followupsTo(w).length, 1);
 });

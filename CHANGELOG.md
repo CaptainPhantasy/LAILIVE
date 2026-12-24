@@ -20,6 +20,9 @@ email and AI usage log lines.
 - A follow-up planned on the customer's earlier inquiry (website, call or email) counts
   as being about the first quote sent to them after that inquiry. A plan on an inquiry
   that came in after every quote is about something else and sends as before.
+- Only this quote's own acceptance counts: a revised quote waits for its own yes, and an
+  acceptance the owner undid no longer holds anything. A customer reply holds the email
+  unless the intake tied it to some other document, such as another job's invoice.
 - If that check cannot be made (the database does not answer), the email is not sent on
   a guess: the step goes back to approved and is tried on the next run.
 - A held follow-up can be reopened as a draft, from Activity or from its follow-up page.
