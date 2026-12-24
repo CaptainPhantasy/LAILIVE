@@ -9,6 +9,69 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.7.0 - 2026-12-24
+The platform console gets its own install, separate from every client's. This release adds
+it; `/admin` on a client's install keeps working until the release after it.
+- `console/` is a separate application in this repository: own hosting project, own address,
+  own database, no scheduled jobs. `build-vercel.mjs` puts none of it in a client's build.
+  - Sign-in is by passkey: Face ID, Touch ID or a FIDO2 security key such as a YubiKey. There
+    is no password. One passkey finishes the set-up; more can be added or removed later.
+    Eight one-time recovery codes are the way back in. Sessions last 12 hours, are kept on
+    the server and can all be ended at once.
+  - It keeps the client list (including a waiting list), plans, setup steps and FlipSpeak
+    crew codes. It keeps no customer of any client and no key to any client.
+- The administrator's door on each install: opening a client asks for the passkey again, then
+  asks that client's install for a pass with a short-lived identity token made out to that one
+  client. The install writes the visit down before it answers. A pass works once, within a
+  minute. The visit lasts an hour at most, and the administrator cannot change the owner's
+  password or phone PIN. The door is closed until an install sets `CONSOLE_PROJECT_ID` and
+  `CONSOLE_ISSUER`.
+- `/company/`, for the owner on their own install: company, contacts, receptionist wording,
+  the monthly report, and every administrator visit with a button that ends an open one.
+  Once the owner's contacts are saved, only the owner can change them.
+- Links to documents handed out during an administrator's visit stop working when it ends,
+  the one that opens a draft written during the visit included. The owner's mailed link stays.
+- The older token sign-in works only where an install sets `NEON_AUTH_BASE_URL`; before, it fell
+  back to a fixed address.
+- `npm run proving-ground:console` runs the console and two made-up client installs side by
+  side, in memory.
+- GitHub's test run may take 30 minutes instead of 15. The same tests take it anywhere from 9
+  to 15 minutes, and a run where all 1,161 passed was stopped at the old limit.
+
+## 1.6.0 - 2026-12-24
+The owner workspace (`/owner/`) is a set of screens instead of one long page. Nothing a
+customer receives changes, and nothing new can be sent from it.
+- Today opens first: today's visits in time order, the three things to do first, everything
+  else that can wait, tomorrow, the money, and what goes out by itself.
+- Each kind of record has its own screen with its own list and tabs (Open, Paid, For later,
+  Finished, Trash): Inquiries, Calls and reviews, Jobs, Quotes, Invoices, Documents and
+  Website visitors. The assistant, competitor research, payments, updates and phone line,
+  and the PIN each have a screen too. A quote is in one place from draft to yes, with the job
+  and invoices it became.
+- A record opens on its own page (phone), over the list (tablet) or beside it (computer),
+  with the customer's phone, email and address, every action the old page had, and
+  everything else kept about the same person, matched by email or phone only.
+- Search finds any record by name, phone number typed any way, quote, invoice or job number,
+  address or private note, finished and Trash items included. Press / on a keyboard.
+- The menu is the owner's: order, the phone's bottom bar and hidden screens, changed with
+  buttons or in plain words, kept on the server so every device shows the same.
+- Mark as, snooze and menu changes can be undone from the message that confirms them.
+- The same for every company: the workspace shows that company's own name and receptionist from
+  its record (`/api/owner/status` sends them), and a new workspace with no records says where
+  to begin. The Darla PIN screen is now called Phone PIN.
+- Three layouts (phone, tablet, computer). Old addresses such as `/owner/#s-quote-work`,
+  used in emails already sent, open the right screen.
+- Server, for the owner only: jobs carry the customer's phone, email and address; bookings
+  carry who booked and why; documents carry the client's name; accepted quotes report what
+  was paid this week; `/api/owner/new-document?kind=` opens the form on that kind;
+  `/api/owner/preferences` keeps the menu.
+- Darla's check of her own mailbox runs twice an hour (:11 and :41) instead of every ten
+  minutes. New mail still reaches her at once through the mail provider's notice; this check
+  only picks up a message whose first read failed, so such a message now waits up to 30
+  minutes instead of 10. Each check wakes the database for about five minutes, so a check
+  every ten minutes kept it running most of the day for nothing (pull request 107, first
+  numbered 1.3.10).
+
 ## 1.5.0 - 2026-12-24
 Customer texting, ready and switched off. Every company's install works the same way, from
 its own settings, through its own SignalWire project; nothing goes through Zapier. Nothing

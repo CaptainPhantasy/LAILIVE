@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#193c32">
+<title>Easy Street console</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/fonts/fraunces.css">
+<link rel="stylesheet" href="/fonts/inter.css">
+<link rel="stylesheet" href="/fonts/mono.css">
+<link rel="stylesheet" href="/console.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the console</a>
+<header class="bar">
+  <button id="back" class="bar-back" type="button" hidden><span data-icon="back"></span><span>Clients</span></button>
+  <a class="mark-word" href="#/" aria-label="Easy Street console, home">Easy Street<span>Console</span></a>
+  <div class="bar-end">
+    <a id="security-link" class="bar-quiet" href="#/sign-in" aria-label="Sign-in and security" hidden><span data-icon="key"></span><span>Sign-in</span></a>
+    <button id="sign-out" class="bar-quiet" type="button" aria-label="Sign out" hidden><span data-icon="signout"></span><span>Sign out</span></button>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section id="boot" class="boot" aria-label="Opening the console">
+    <p class="boot-note" role="status">Opening the console…</p>
+    <div class="boot-rows" aria-hidden="true"><span></span><span></span><span></span></div>
+  </section>
+
+  <section id="door" class="door" hidden aria-labelledby="door-title">
+    <span class="door-icon" data-icon="key" data-size="28"></span>
+    <h1 id="door-title" tabindex="-1">Sign in</h1>
+    <p id="door-note"></p>
+    <div id="door-body"></div>
+    <p id="door-status" class="form-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section id="codes" class="door" hidden aria-labelledby="codes-title">
+    <span class="door-icon" data-icon="check" data-size="28"></span>
+    <h1 id="codes-title" tabindex="-1">Save your recovery codes</h1>
+    <p>If you ever lose the devices that hold your passkeys, one of these gets you back in. Each works once. They are shown only now, so save them somewhere that is not on this device alone.</p>
+    <ol id="codes-list" class="code-list"></ol>
+    <div class="door-actions">
+      <button id="codes-copy" class="btn btn-quiet" type="button"><span data-icon="copy"></span><span>Copy all</span></button>
+      <button id="codes-done" class="btn btn-primary" type="button">I have saved them</button>
+    </div>
+  </section>
+
+  <section id="security" class="security" hidden aria-labelledby="security-title">
+    <div class="security-head"><h1 id="security-title" tabindex="-1">Sign-in and security</h1><p id="security-status" class="form-status" role="status" aria-live="polite"></p></div>
+    <div class="security-grid">
+      <section class="card" aria-labelledby="keys-title">
+        <h2 id="keys-title">Your passkeys</h2>
+        <p class="hint">Each one signs you in and opens clients. One is enough. A second, on another device or a security key like a YubiKey, is a spare in case you lose the first.</p>
+        <ul id="keys-list" class="plain-list"></ul>
+        <div class="door-actions"><button id="add-key" class="btn btn-primary" type="button"><span data-icon="plus"></span><span>Add this device</span></button><button id="add-security-key" class="btn btn-quiet" type="button"><span data-icon="key"></span><span>Add a security key (YubiKey)</span></button></div>
+      </section>
+      <section class="card" aria-labelledby="recovery-title">
+        <h2 id="recovery-title">Recovery codes</h2>
+        <p id="recovery-note" class="hint"></p>
+        <button id="new-codes" class="btn btn-quiet" type="button">Make new codes</button>
+      </section>
+      <section class="card" aria-labelledby="sessions-title">
+        <h2 id="sessions-title">Where you are signed in</h2>
+        <p id="sessions-note" class="hint"></p>
+        <button id="end-others" class="btn btn-danger-quiet" type="button">Sign out everywhere else</button>
+      </section>
+      <section class="card card-log" aria-labelledby="log-title">
+        <h2 id="log-title">What happened lately</h2>
+        <ul id="event-log" class="plain-list"></ul>
+      </section>
+    </div>
+  </section>
+
+  <div id="console" class="console" data-view="list" hidden>
+    <aside id="list-pane" class="pane list-pane" aria-labelledby="list-title">
+      <div class="list-head">
+        <h1 id="list-title">Clients</h1>
+        <button id="new-client" class="btn btn-primary" type="button"><span data-icon="plus"></span><span>Add client</span></button>
+      </div>
+      <div id="list-state" class="list-state" hidden></div>
+      <div id="client-groups"></div>
+      <details id="archived-group" class="archived-group" hidden>
+        <summary>Archived <span id="archived-count"></span></summary>
+        <ul id="archived-list" class="tenant-list" aria-label="Archived clients"></ul>
+      </details>
+    </aside>
+
+    <section id="detail" class="pane detail" aria-labelledby="form-title">
+      <div class="detail-head">
+        <div>
+          <h2 id="form-title" tabindex="-1">Client</h2>
+          <p id="detail-meta" class="detail-meta"></p>
+        </div>
+        <button id="open-client" class="btn btn-primary btn-open" type="button" hidden><span data-icon="open"></span><span>Open</span></button>
+      </div>
+      <p id="open-status" class="form-status open-status" role="status" aria-live="polite"></p>
+      <nav class="sections" aria-label="Client sections">
+        <ol id="section-nav" class="route route-nav" role="tablist" aria-orientation="vertical"></ol>
+      </nav>
+
+      <form id="client-form" class="sheet" novalidate>
+        <div id="form-summary" class="form-summary" role="alert" tabindex="-1" hidden></div>
+
+        <section class="sect" id="sect-client" data-section="client" role="tabpanel" aria-labelledby="tab-client">
+          <h3 class="sect-title">Client</h3>
+          <div class="grid2">
+            <div class="field"><label for="company-name">Company name <span class="req">required</span></label><input id="company-name" maxlength="120" autocomplete="off" required aria-describedby="company-name-error"><p id="company-name-error" class="field-error"></p></div>
+            <div class="field">
+              <label for="slug">Short name <span class="req">required</span></label>
+              <div class="slug-row"><input id="slug" maxlength="40" autocapitalize="off" spellcheck="false" required aria-describedby="slug-hint slug-error"><button id="rename" class="btn btn-quiet" type="button" hidden><span data-icon="pencil"></span><span>Rename</span></button></div>
+              <p id="slug-hint" class="hint"></p>
+              <p id="slug-error" class="field-error"></p>
+            </div>
+          </div>
+          <div class="field"><label for="address">Address of their install</label><input id="address" maxlength="260" placeholder="https://" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="address-hint address-error"><p id="address-hint" class="hint">Where their own copy of Easy Street runs. Leave it empty until it is set up.</p><p id="address-error" class="field-error"></p></div>
+          <div class="options options-3" role="radiogroup" aria-label="Where this client stands">
+            <label class="option" for="status-waiting"><input id="status-waiting" name="status" type="radio" value="waiting"><span><b>Waiting list</b><small>Not started</small></span></label>
+            <label class="option" for="status-provisioning"><input id="status-provisioning" name="status" type="radio" value="provisioning"><span><b>Setting up</b><small>Being built</small></span></label>
+            <label class="option" for="status-ready"><input id="status-ready" name="status" type="radio" value="ready"><span><b>Live</b><small>In service</small></span></label>
+            <label class="option" for="status-suspended"><input id="status-suspended" name="status" type="radio" value="suspended"><span><b>Paused</b><small>FlipSpeak stops</small></span></label>
+          </div>
+          <p class="hint">This is your own record of where they stand. It switches FlipSpeak on and off for them. It does not stop or start their install.</p>
+          <p id="archived-note" class="callout" hidden></p>
+          <h3 class="sect-title">Contact</h3>
+          <div class="grid2">
+            <div class="field"><label for="contact-name">Name</label><input id="contact-name" maxlength="120" autocomplete="off" aria-describedby="contact-name-error"><p id="contact-name-error" class="field-error"></p></div>
+            <div class="field"><label for="contact-mobile">Mobile</label><input id="contact-mobile" type="tel" inputmode="tel" autocomplete="off" placeholder="(812) 555-0100" aria-describedby="contact-mobile-error"><p id="contact-mobile-error" class="field-error"></p></div>
+          </div>
+          <div class="field"><label for="contact-email">Email</label><input id="contact-email" type="email" autocomplete="off" aria-describedby="contact-hint contact-email-error"><p id="contact-hint" class="hint">For your own use. What their receptionist and documents run on is on Company details in their install.</p><p id="contact-email-error" class="field-error"></p></div>
+        </section>
+
+        <section class="sect" id="sect-plan" data-section="plan" role="tabpanel" aria-labelledby="tab-plan" hidden>
+          <h3 class="sect-title">Services they pay for <span id="service-count" class="count"></span></h3>
+          <div class="options" role="group" aria-label="Services they pay for">
+            <label class="option" for="service-receptionist"><input id="service-receptionist" type="checkbox"><span data-icon="phone"></span><span>Receptionist</span></label>
+            <label class="option" for="service-personal-assistant"><input id="service-personal-assistant" type="checkbox"><span data-icon="company"></span><span>Personal assistant</span></label>
+            <label class="option" for="service-calendar-booking"><input id="service-calendar-booking" type="checkbox"><span data-icon="services"></span><span>Calendar booking</span></label>
+            <label class="option" for="service-invoicing-assistant"><input id="service-invoicing-assistant" type="checkbox"><span data-icon="card"></span><span>Invoicing assistant</span></label>
+            <label class="option" for="service-media-content"><input id="service-media-content" type="checkbox"><span data-icon="pulse"></span><span>Media content</span></label>
+          </div>
+          <h3 class="sect-title">Plan</h3>
+          <div class="options options-2" role="radiogroup" aria-label="Billing">
+            <label class="option" for="plan-per-service"><input id="plan-per-service" name="plan-mode" type="radio" value="per_service"><span><b>Per service</b><small>One price for each service</small></span></label>
+            <label class="option" for="plan-bundle"><input id="plan-bundle" name="plan-mode" type="radio" value="bundle_six"><span><b>Any six services</b><small>One monthly price for up to six</small></span></label>
+          </div>
+          <div class="grid2">
+            <div class="field"><label for="per-service">Price per service, monthly</label><div class="money"><span aria-hidden="true">$</span><input id="per-service" inputmode="decimal" aria-describedby="per-service-error"></div><p id="per-service-error" class="field-error"></p></div>
+            <div class="field"><label for="bundle">Six-service price, monthly</label><div class="money"><span aria-hidden="true">$</span><input id="bundle" inputmode="decimal" aria-describedby="bundle-error"></div><p id="bundle-error" class="field-error"></p></div>
+          </div>
+          <p id="plan-total" class="total" aria-live="polite"></p>
+          <p class="hint">A record of what you agreed. Nothing here charges anyone.</p>
+        </section>
+
+        <section class="sect" id="sect-flipspeak" data-section="flipspeak" role="tabpanel" aria-labelledby="tab-flipspeak" hidden>
+          <h3 class="sect-title">FlipSpeak</h3>
+          <div id="flipspeak"></div>
+        </section>
+
+        <section class="sect" id="sect-setup" data-section="setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
+          <h3 class="sect-title">Setup steps <span class="count">marked by you</span></h3>
+          <p class="hint">Your own checklist for getting this client live. Nothing here is checked automatically.</p>
+          <div class="checks">
+            <label class="check" for="step-database"><input id="step-database" type="checkbox"> Own database</label>
+            <label class="check" for="step-deployment"><input id="step-deployment" type="checkbox"> Own install, answering at its address</label>
+            <label class="check" for="step-domain"><input id="step-domain" type="checkbox"> Own web address and email</label>
+            <label class="check" for="step-phone"><input id="step-phone" type="checkbox"> Phone line answering</label>
+            <label class="check" for="step-calendar"><input id="step-calendar" type="checkbox"> Calendar connected</label>
+            <label class="check" for="step-record"><input id="step-record" type="checkbox"> Company details filled in by the owner</label>
+          </div>
+          <div class="field"><label for="setup-notes">Notes</label><textarea id="setup-notes" maxlength="2000" rows="5" aria-describedby="setup-notes-hint setup-notes-error"></textarea><p id="setup-notes-hint" class="hint">Never put a password or a key here.</p><p id="setup-notes-error" class="field-error"></p></div>
+          <div id="archive-zone" class="zone">
+            <div><b id="archive-title">Archive this client</b><p id="archive-text" class="hint"></p></div>
+            <button id="archive" class="btn btn-danger-quiet" type="button"><span data-icon="archive"></span><span>Archive</span></button>
+            <button id="restore" class="btn btn-primary" type="button" hidden><span data-icon="restore"></span><span>Restore</span></button>
+          </div>
+        </section>
+
+        <div class="savebar">
+          <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
+          <button id="save-client" class="btn btn-primary btn-save" type="submit"><span class="save-icon" data-icon="check"></span><span id="save-label">Save changes</span></button>
+        </div>
+      </form>
+    </section>
+
+    <aside id="health-pane" class="pane health-pane" aria-labelledby="health-title">
+      <section id="health" class="health">
+        <div class="health-head"><h2 id="health-title"><span data-icon="pulse"></span><span>Their install</span></h2><button id="health-reload" class="btn btn-quiet btn-small" type="button"><span data-icon="refresh"></span><span>Check again</span></button></div>
+        <p id="health-summary" class="health-summary" role="status" aria-live="polite"></p>
+        <p id="health-running" class="health-schedule"></p>
+        <details id="health-details" class="health-details"><summary>Every check</summary><ul id="health-list" class="health-list" aria-label="Checks, failing first"></ul></details>
+      </section>
+    </aside>
+  </div>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

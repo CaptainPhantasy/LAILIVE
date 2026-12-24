@@ -44,3 +44,19 @@ test('notification choices require the owner session and boolean values', async 
     assert.equal((await handler(request('POST', { digest: true, extra: false }))).status, 400, 'unknown keys fail closed instead of being ignored');
   } finally { await pg.close(); }
 });
+
+test('the owner\'s own menu is kept, tidied, and separate from the email choices', async () => {
+  const pg = new PGlite(); const db = drizzle(pg);
+  try {
+    const handler = createOwnerPreferencesHandler({ getDb: () => db, requireOwner: createOwnerAuth() });
+    assert.equal((await (await handler(request())).json()).menu, null, 'nothing is stored until the owner changes it');
+    const saved = await (await handler(request('POST', { menu: { order: ['invoices', 'not-a-screen', 'jobs'], bar: ['today', 'invoices'], hidden: ['research'] } }))).json();
+    assert.deepEqual(saved.menu.order.slice(0, 2), ['invoices', 'jobs']);
+    assert.equal(saved.menu.order.includes('not-a-screen'), false);
+    assert.deepEqual(saved.choices, { digest: true, chase: true });
+    const reloaded = await (await handler(request())).json();
+    assert.deepEqual(reloaded.menu, saved.menu);
+    for (const menu of [null, 'jobs first', [], { order: ['jobs'] }]) assert.equal((await handler(request('POST', { menu }))).status, 400);
+    assert.deepEqual((await (await handler(request())).json()).menu, saved.menu, 'a refused menu changes nothing');
+  } finally { await pg.close(); }
+});
