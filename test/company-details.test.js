@@ -87,10 +87,10 @@ test('signed out sees nothing; a bad field is named; extra parts are refused', a
 
 test('the page checks fields in plain words before sending, and says how a visit ended', () => {
   assert.deepEqual(checkDetails(details()), {});
-  const errors = checkDetails(details({ company: { name: 'H', domain: 'https://x.example', logoUrl: 'http://x', brandColor: 'green', timezone: '' }, owner: { signInEmail: '', notificationEmails: ['a@b.co', 'oops'], mobile: '' }, receptionist: { name: '', enabled: true, greeting: '', hours: '' } }), { mobileOk: false });
-  assert.deepEqual(Object.keys(errors).sort(), ['brand-color', 'company-name', 'domain', 'logo', 'notifications', 'owner-email', 'owner-mobile', 'receptionist-name']);
+  const errors = checkDetails(details({ company: { name: 'H', domain: 'https://x.example', logoUrl: '', brandColor: 'green', secondaryColor: 'teal', email: 'nobody', timezone: '' }, owner: { signInEmail: '', notificationEmails: ['a@b.co', 'oops'], mobile: '' }, receptionist: { name: '', enabled: true, greeting: '', hours: '' } }), { mobileOk: false, phoneOk: false });
+  assert.deepEqual(Object.keys(errors).sort(), ['brand-color', 'company-name', 'domain', 'notifications', 'owner-email', 'owner-mobile', 'phone', 'public-email', 'receptionist-name', 'second-color']);
   assert.match(errors.notifications, /^oops is not/);
-  assert.equal(tabOfField('receptionist-name'), 'receptionist'); assert.equal(tabOfField('logo'), 'company');
+  assert.equal(tabOfField('receptionist-name'), 'receptionist'); assert.equal(tabOfField('second-color'), 'company');
   const say = value => `at ${value}`;
   assert.deepEqual(visitWords({ state: 'ended', enteredAt: '2026-12-24T17:00:00Z', endedAt: '2026-12-24T17:12:10Z', endedBy: 'administrator' }, say), { when: 'at 2026-12-24T17:00:00Z', length: '12 minutes', end: 'The administrator left' });
   assert.equal(visitWords({ state: 'not used', askedAt: 'x' }, say).length, 'Asked for, never opened');

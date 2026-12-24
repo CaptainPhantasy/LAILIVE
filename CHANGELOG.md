@@ -9,6 +9,33 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.8.0 - 2026-12-24
+A client company's own copy now speaks as that company everywhere. Legacy AI's documents and
+emails are unchanged.
+- Three colors for each company: main, second and third. Headings and rules use the main one,
+  the button a customer presses uses the second, links use the third. An empty second or third
+  color follows the main one, so a company saved with one color looks as it did. A color too
+  light to read is darkened just enough wherever it carries words.
+- The company's own logo, added on `/company/` from any picture and kept in that company's own
+  database. It is on quotes, invoices, letters, signed copies, photo quotes and every email.
+- `/company/` also holds what customers see: company phone, email and address, who signs and
+  their role, and in the company's own words what it stands for and how it talks. Drafts of
+  posts and review replies follow those words. A console save leaves these fields alone.
+- Mail from a client's copy carries the company's name over the address set for it
+  (`RESEND_FROM`). With no address set nothing is sent; it never falls back to Legacy AI's.
+  Notices carry no reply address until the company has its own (`FRONTDESK_REPLY_DOMAIN`).
+- The workspace menu now links to Company details; before, only someone who knew its address
+  could open it.
+- Practice mode: with `TEST_MAIL_TO` set, every email goes to that one address and its subject
+  says who it was for. The workspace says practice mode is on.
+- A client's owner cannot open the platform console (`/admin`) unless
+  `PLATFORM_ADMIN_SUBJECTS` says so.
+- A client's build publishes only the workspace, company details, booking and the website chat,
+  and stops with a plain list when a setting it cannot run without is missing. Legacy AI's
+  public demonstrations answer 404 there.
+- One merge builds every company's copy, so the test suite runs once, on Legacy AI's own
+  production build. A client's production build only builds.
+
 ## 1.7.0 - 2026-12-24
 The platform console gets its own install, separate from every client's. This release adds
 it; `/admin` on a client's install keeps working until the release after it.

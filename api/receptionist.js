@@ -3,6 +3,7 @@ import { receptionistInstructions, receptionistOutput } from '../lib/receptionis
 import { createAppGateway, gatewayProviderOptions } from '../lib/gateway.js';
 import { model } from '../lib/concierge/config.js';
 import { HttpError } from '../lib/concierge/contracts.js';
+import { ownSiteOnly } from '../lib/own-site-only.js';
 
 const gateway = createAppGateway();
 
@@ -21,4 +22,4 @@ export async function generate(input) {
   return result.output;
 }
 
-export default { fetch: () => Response.json({ error: 'This preview demo uses browser voice. Start the call on the receptionist page.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } }) };
+export default { fetch: ownSiteOnly(() => Response.json({ error: 'This preview demo uses browser voice. Start the call on the receptionist page.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })) };

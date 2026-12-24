@@ -77,6 +77,10 @@ test('the owner status surfaces the digest schedule and the assistant connection
   const missing = createOwnerStatusHandler({ requireOwner: async () => ({}), env: {} });
   const missingBody = await (await missing(new Request('https://legacyai.space/api/owner/status'))).json();
   assert.equal(missingBody.assistant.conversationsConnected, false);
+  assert.ok(!('website' in missingBody) && !('practiceMailTo' in missingBody), 'Legacy AI\'s own workspace is as it was');
+  // A client's workspace knows its own website, and says when no customer is being written to.
+  const client = await (await createOwnerStatusHandler({ getDb: table({ platform: { company: { name: 'Simple Man', domain: 'simple.example.com' } } }), requireOwner: async () => ({}), env: { TENANT_SLUG: 'simple-man', TEST_MAIL_TO: 'me@example.test' } })(new Request('https://x.example/api/owner/status'))).json();
+  assert.deepEqual([client.website, client.practiceMailTo], ['https://simple.example.com/', 'me@example.test']);
 });
 
 test('the owner activity lists calls, bookings, reviews, and follow-ups and survives a fresh database', async () => {

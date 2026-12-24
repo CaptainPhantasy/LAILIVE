@@ -3,10 +3,13 @@
 import { askDialog } from '../shared/dialog.js';
 import { TIMEZONES, el, formatMobile, normalizeMobile, when } from '../shared/format.js';
 import { hydrateIcons, icon } from '../shared/icons.js';
+import { palette } from '../../lib/stationery/colors.js';
+import { toPng } from './picture.js';
 import { checkDetails, fieldForIssue, tabOfField, visitWords } from './model.js';
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const COLORS = ['brand', 'second', 'third'];
 const TABS = ['company', 'receptionist', 'report', 'visits'];
 const state = { version: '', saved: false, viewer: 'owner', snapshot: '', details: null, tab: 'company', visitsLoaded: false, busy: false };
 
@@ -73,8 +76,11 @@ addEventListener('hashchange', () => { if (!$('page').hidden) openTab(tabFromHas
 // ---------- The form ----------
 function fill(details) {
   const { company: c, owner: o, receptionist: r } = details;
-  $('company-name').value = c.name; $('domain').value = c.domain; $('logo').value = c.logoUrl; $('brand-color').value = c.brandColor;
-  if (/^#[0-9a-f]{6}$/i.test(c.brandColor)) $('brand-swatch').value = c.brandColor.toLowerCase();
+  $('company-name').value = c.name; $('domain').value = c.domain;
+  $('brand-color').value = c.brandColor; $('second-color').value = c.secondaryColor; $('third-color').value = c.tertiaryColor;
+  $('phone').value = formatMobile(c.phone); $('public-email').value = c.email; $('address').value = c.address; $('about').value = c.about; $('voice').value = c.voice;
+  $('signer').value = o.name; $('signer-role').value = o.role;
+  showColors();
   $('timezone').replaceChildren(...TIMEZONES.map(([value, label]) => el('option', { value, text: label })));
   if (!TIMEZONES.some(([value]) => value === c.timezone)) $('timezone').append(el('option', { value: c.timezone, text: c.timezone }));
   $('timezone').value = c.timezone;
@@ -82,8 +88,9 @@ function fill(details) {
   $('receptionist-enabled').checked = r.enabled; $('receptionist-name').value = r.name; $('receptionist-greeting').value = r.greeting; $('receptionist-hours').value = r.hours;
 }
 const read = () => ({
-  company: { name: $('company-name').value.trim(), domain: $('domain').value.trim(), logoUrl: $('logo').value.trim(), brandColor: $('brand-color').value.trim(), timezone: $('timezone').value },
-  owner: { signInEmail: $('owner-email').value.trim(), notificationEmails: $('notifications').value.split(/[,\n;]/).map(value => value.trim()).filter(Boolean), mobile: normalizeMobile($('owner-mobile').value) ?? $('owner-mobile').value.trim() },
+  company: { name: $('company-name').value.trim(), domain: $('domain').value.trim(), logoUrl: state.details?.company.logoUrl || '', brandColor: $('brand-color').value.trim(), secondaryColor: $('second-color').value.trim(), tertiaryColor: $('third-color').value.trim(), timezone: $('timezone').value,
+    phone: normalizeMobile($('phone').value) ?? $('phone').value.trim(), email: $('public-email').value.trim(), address: $('address').value.trim(), about: $('about').value.trim(), voice: $('voice').value.trim() },
+  owner: { name: $('signer').value.trim(), role: $('signer-role').value.trim(), signInEmail: $('owner-email').value.trim(), notificationEmails: $('notifications').value.split(/[,\n;]/).map(value => value.trim()).filter(Boolean), mobile: normalizeMobile($('owner-mobile').value) ?? $('owner-mobile').value.trim() },
   receptionist: { name: $('receptionist-name').value.trim(), enabled: $('receptionist-enabled').checked, greeting: $('receptionist-greeting').value.trim(), hours: $('receptionist-hours').value.trim() },
 });
 const isDirty = () => Boolean(state.snapshot) && JSON.stringify(read()) !== state.snapshot;
@@ -115,6 +122,7 @@ function take(data) {
   for (const id of ['owner-email', 'owner-mobile', 'notifications']) $(id).readOnly = locked;
   $('contacts-locked').hidden = !locked;
   state.version = data.version; state.saved = data.saved; state.viewer = data.viewer; state.details = data.details;
+  $('own-stationery').hidden = !data.ownStationery; showLogo(data.logo);
   fill(data.details); state.snapshot = JSON.stringify(read());
   $('changes-zone').hidden = !data.changes.length;
   $('changes').replaceChildren(...data.changes.map(change => el('li', {}, el('b', { text: change.fields.join(', ') }), el('small', { text: `${change.by === 'administrator' ? 'Administrator' : 'Owner'} · ${when(change.at)}` }))));
@@ -122,8 +130,10 @@ function take(data) {
   $('report-to').textContent = to.length ? `It goes to ${to.join(', ')}.` : 'Add an email under Company first, so it has somewhere to go.';
 }
 for (const type of ['input', 'change']) $('details').addEventListener(type, event => {
-  if (event.target.id === 'brand-swatch') $('brand-color').value = event.target.value;
-  if (event.target.id === 'brand-color' && /^#[0-9a-f]{6}$/i.test(event.target.value.trim())) $('brand-swatch').value = event.target.value.trim().toLowerCase();
+  if (event.target.id === 'logo-file') return;
+  const swatch = COLORS.find(id => event.target.id === `${id}-swatch`);
+  if (swatch) $(`${swatch}-color`).value = event.target.value;
+  if (swatch || COLORS.some(id => event.target.id === `${id}-color`) || ['company-name', 'domain'].includes(event.target.id)) showColors();
   if (event.target.id && $(`${event.target.id}-error`)?.textContent) {
     fieldError(event.target.id, '');
     if (![...document.querySelectorAll('#details .field-error')].some(node => node.textContent)) $('summary').hidden = true;
@@ -131,13 +141,13 @@ for (const type of ['input', 'change']) $('details').addEventListener(type, even
   if ($('save-status').dataset.kind) say('');
   syncSave();
 });
-$('owner-mobile').addEventListener('blur', () => { const value = normalizeMobile($('owner-mobile').value); if (value) $('owner-mobile').value = formatMobile(value); });
+for (const id of ['owner-mobile', 'phone']) $(id).addEventListener('blur', () => { const value = normalizeMobile($(id).value); if (value) $(id).value = formatMobile(value); });
 $('undo').addEventListener('click', () => { fill(state.details); clearErrors(); say(''); syncSave(); });
 addEventListener('beforeunload', event => { if (isDirty()) { event.preventDefault(); event.returnValue = ''; } });
 $('details').addEventListener('submit', async event => {
   event.preventDefault();
   if (state.busy || !isDirty()) return;
-  const details = read(), errors = checkDetails(details, { mobileOk: normalizeMobile($('owner-mobile').value) !== null });
+  const details = read(), errors = checkDetails(details, { mobileOk: normalizeMobile($('owner-mobile').value) !== null, phoneOk: normalizeMobile($('phone').value) !== null });
   if (Object.keys(errors).length) { showErrors(errors); return; }
   state.busy = true; clearErrors(); say('Saving…'); syncSave();
   for (const id of ['sect-company', 'sect-receptionist']) $(id).inert = true;
@@ -148,6 +158,40 @@ $('details').addEventListener('submit', async event => {
     for (const issue of error.issues || []) { const id = fieldForIssue(issue.path); if (id && !found[id]) found[id] = issue.message; }
     if (Object.keys(found).length) showErrors(found); else say(error.message, 'error');
   } finally { state.busy = false; for (const id of ['sect-company', 'sect-receptionist']) $(id).inert = false; syncSave(); }
+});
+
+// ---------- Logo and colors ----------
+function showColors() {
+  const valid = id => /^#[0-9a-f]{6}$/i.test($(`${id}-color`).value.trim()) ? $(`${id}-color`).value.trim().toLowerCase() : '';
+  const first = valid('brand') || '#244337';
+  // An empty second or third color follows the first, here as on the documents.
+  for (const id of COLORS) $(`${id}-swatch`).value = valid(id) || first;
+  const used = palette({ brandColor: first, secondaryColor: valid('second'), tertiaryColor: valid('third') });
+  for (const [name, value] of [['--one', used.primary], ['--two', used.secondary], ['--three', used.tertiary]]) $('sample').style.setProperty(name, value);
+  $('sample-name').textContent = $('company-name').value.trim() || 'Your company'; $('sample-link').textContent = $('domain').value.trim() || 'example.com';
+}
+function showLogo(logo) {
+  $('logo-picture').hidden = !logo; $('logo-none').hidden = Boolean(logo); $('logo-remove').hidden = !logo;
+  $('logo-choose').textContent = logo ? 'Choose another' : 'Choose a picture';
+  if (logo) $('logo-picture').src = logo.url; else $('logo-picture').removeAttribute('src');
+}
+const logoSays = (text, kind = '') => { $('logo-status').textContent = text; $('logo-status').dataset.kind = kind; };
+async function saveLogo(picture, source) {
+  const { logo } = await api('/api/company/logo', { method: 'POST', body: JSON.stringify({ picture, source }) });
+  showLogo(logo);
+}
+$('logo-file').addEventListener('change', async () => {
+  const file = $('logo-file').files[0]; $('logo-file').value = '';
+  if (!file) return;
+  logoSays('Saving your logo…'); $('logo-file').disabled = true;
+  try { await saveLogo(await toPng(file), 'owner'); logoSays('Your logo is saved.', 'good'); }
+  catch (error) { if (!signedOut(error)) logoSays(error.message, 'error'); }
+  finally { $('logo-file').disabled = false; }
+});
+$('logo-remove').addEventListener('click', async () => {
+  if (!(await askDialog({ title: 'Remove the logo?', body: 'Documents and emails will show your company name instead.', confirmLabel: 'Remove it', tone: 'danger' }))) return;
+  try { await api('/api/company/logo', { method: 'DELETE' }); showLogo(null); logoSays('The logo is removed.'); $('logo-file').focus(); }
+  catch (error) { if (!signedOut(error)) logoSays(error.message, 'error'); }
 });
 
 // ---------- Monthly report ----------

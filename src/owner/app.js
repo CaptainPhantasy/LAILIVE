@@ -83,6 +83,8 @@ const ctx = { api, refresh: () => refresh({ quiet: true }), node, action, confir
 // The addresses of the old one-page workspace still open the right screen: emails already
 // sent carry #s-quote-work, and the PIN page carries #s-pin.
 const OLD = { 's-quote-work': 's-quotes', 's-activity': 's-activity', detail: 's-inquiries', login: 'today' };
+// While a company is being set up, nothing it sends reaches a customer; the page says so.
+const practiceLine = () => data.status?.practiceMailTo ? h('p', { class: 'mark-line', text: `Practice mode is on. Every email goes to ${data.status.practiceMailTo}, and none to a customer.` }) : null;
 const PLACES = ['today', 'more', 'menu', 'find'], PAGES = ['assistant', 'research', 'payments', 'updates', 'pin'];
 const screenHash = id => PLACES.includes(id) ? id : `s-${id}`;
 let route = { screen: 'today', key: '', tab: 'open' }, from = 'today', trail = [], shownKey = '';
@@ -167,8 +169,10 @@ function drawNav() {
   const label = id => id === 'today' ? 'Today' : short ? screenById(id).short : nameOf(id);
   $('side-list').replaceChildren(...['today', ...shown].map(id => h('li', {}, navLink(id, id === 'today' ? now : n[id], label(id)))));
   $('company').textContent = data.status?.company?.name || '';
-  footText($('menu-link'), 'menu', 'Change the menu', 'Order'); $('menu-link').toggleAttribute('aria-current', route.screen === 'menu');
-  footText($('console-link'), 'company', 'Platform console', 'Console'); footText($('site-link'), 'back', 'Back to the site', 'Site'); footText($('sign-out'), 'signout', 'Sign out', 'Sign out');
+  // A client's copy links to its own website; with none saved there is nowhere to go back to.
+  if (data.status && 'website' in data.status) { $('site-link').href = data.status.website || '/'; $('site-link').hidden = !data.status.website; }
+  footText($('company-link'), 'company', 'Company details', 'Company'); footText($('menu-link'), 'menu', 'Change the menu', 'Order'); $('menu-link').toggleAttribute('aria-current', route.screen === 'menu');
+  footText($('console-link'), 'open', 'Platform console', 'Console'); footText($('site-link'), 'back', 'Back to the site', 'Site'); footText($('sign-out'), 'signout', 'Sign out', 'Sign out');
   const rest = prefs.order.filter(id => !prefs.bar.includes(id)).reduce((sum, id) => sum + (n[id] || 0), 0);
   $('bar').replaceChildren(...prefs.bar.map(id => navLink(id, id === 'today' ? now : n[id], id === 'today' ? 'Today' : screenById(id).short)), h('a', { href: '#more', class: 'nav-link', 'aria-current': !prefs.bar.includes(here()) && here() !== 'find' ? 'page' : null, 'data-nav': 'more' }, icon('more'), h('span', { class: 'nav-name', text: 'More' }), tally(rest)));
 }
@@ -255,9 +259,9 @@ function todayPage() {
   const { first, later } = split(book), visits = todays(book), ahead = tomorrows(book), night = book.evening, m = moneyNow(book), alone = byItself(book), section = (title, ...kids) => h('section', { class: 'chunk' }, h('h2', { class: 'group', text: title }), kids);
   const next = visits.find(item => item.at > book.now - 30 * 60000) || visits.at(-1);
   // A brand-new workspace has nothing to list, so it says where to begin.
-  if (!book.items.length && !failed.length) return h('div', { class: 'screen today narrow' }, head('Your workspace is ready.', longDate(book.now)), h('p', { text: 'Inquiries, calls, jobs and invoices show up here by themselves as work comes in, and this page tells you what needs you first. Good places to begin:' }),
-    h('ul', { class: 'more' }, [['quotes', 'Write your first quote', '/api/owner/new-document?kind=quote'], ['payments', 'Let customers pay invoices online', '#s-payments'], ['updates', 'Choose the emails you get', '#s-updates'], ['pin', 'Set the PIN you use on the phone', '#s-pin'], ['menu', 'Put the menu in your own order', '#menu']].map(([glyph, text, href]) => h('li', {}, h('a', { class: 'more-link', href }, icon(glyph, 22), h('span', { text }), icon('next', 18))))));
-  const page = h('div', { class: 'screen today' }, head(headline(book), longDate(book.now)));
+  if (!book.items.length && !failed.length) return h('div', { class: 'screen today narrow' }, head('Your workspace is ready.', longDate(book.now)), practiceLine(), h('p', { text: 'Inquiries, calls, jobs and invoices show up here by themselves as work comes in, and this page tells you what needs you first. Good places to begin:' }),
+    h('ul', { class: 'more' }, [...(data.status && !data.status.company.name ? [['company', 'Fill in your company, so quotes and emails carry its name', '/company/']] : []), ['quotes', 'Write your first quote', '/api/owner/new-document?kind=quote'], ['payments', 'Let customers pay invoices online', '#s-payments'], ['updates', 'Choose the emails you get', '#s-updates'], ['pin', 'Set the PIN you use on the phone', '#s-pin'], ['menu', 'Put the menu in your own order', '#menu']].map(([glyph, text, href]) => h('li', {}, h('a', { class: 'more-link', href }, icon(glyph, 22), h('span', { text }), icon('next', 18))))));
+  const page = h('div', { class: 'screen today' }, head(headline(book), longDate(book.now)), practiceLine());
   const main = [
     visits.length ? section(night ? 'Today’s visits' : 'Your visits', h('ul', { class: 'stops' }, visits.map(item => visitRow(item, item === next)))) : null,
     section('First', first.length ? h('ul', { class: 'rows need' }, first.map(needRow)) : h('p', { class: 'muted', text: later.length ? 'Nothing is pressing right now.' : 'Nothing is waiting on you.' })),
@@ -299,7 +303,7 @@ const moreLine = (id, n = {}) => h('li', {}, h('a', { class: 'more-link', href: 
 function morePage() {
   const n = screenCounts(book), shown = prefs.order.filter(id => !prefs.hidden.includes(id) && !prefs.bar.includes(id)), away = prefs.hidden.filter(id => !prefs.bar.includes(id)), end = (glyph, text, props) => h('li', {}, h(props.href ? 'a' : 'button', { class: 'more-link', ...props }, icon(glyph, 22), h('span', { text })));
   return h('div', { class: 'screen narrow' }, head('More'), h('ul', { class: 'more' }, prefs.bar.includes('today') ? null : h('li', {}, h('a', { class: 'more-link', href: '#today' }, icon('today', 22), h('span', { text: 'Today' }), icon('next', 18))), shown.map(id => moreLine(id, n))), away.length ? [h('h2', { class: 'group', text: 'Hidden from the menu' }), h('ul', { class: 'more' }, away.map(id => moreLine(id, n)))] : null,
-    h('ul', { class: 'more end' }, end('menu', 'Change the menu', { href: '#menu' }), $('console-link').hidden ? null : end('company', 'Platform console', { href: '/admin/' }), end('back', 'Back to the site', { href: '/' }), end('signout', 'Sign out', { type: 'button', onclick: signOut })));
+    h('ul', { class: 'more end' }, end('company', 'Company details', { href: '/company/' }), end('menu', 'Change the menu', { href: '#menu' }), $('console-link').hidden ? null : end('open', 'Platform console', { href: '/admin/' }), $('site-link').hidden ? null : end('back', 'Back to the site', { href: $('site-link').getAttribute('href') }), end('signout', 'Sign out', { type: 'button', onclick: signOut })));
 }
 // The menu is shown changed at once and kept on the server, so it is the same on every device.
 let saving = Promise.resolve();

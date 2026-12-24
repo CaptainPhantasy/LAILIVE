@@ -16,6 +16,14 @@ test('production always builds; a preview builds only when its commit asks with 
 test('vercel.json runs the ignore step, and production builds still run the tests first', () => {
   const config = JSON.parse(readFileSync('vercel.json', 'utf8'));
   assert.equal(config.ignoreCommand, 'sh scripts/vercel-ignore.sh');
-  assert.match(config.buildCommand, /VERCEL_ENV\\?" = production \]; then npm run test:build; fi && npm run build$/);
+  assert.match(config.buildCommand, /then npm run test:build; fi && npm run build$/);
+  // One merge builds every company's copy. The tests run once, on Legacy AI's own, and a
+  // client's copy only builds. A missing or empty name counts as Legacy AI's.
+  const runsTests = env => spawnSync('sh', ['-c', config.buildCommand.replaceAll('npm run', 'echo')], { env: { PATH: process.env.PATH, ...env } }).stdout.toString().includes('test:build');
+  assert.equal(runsTests({ VERCEL_ENV: 'production' }), true);
+  assert.equal(runsTests({ VERCEL_ENV: 'production', TENANT_SLUG: '' }), true);
+  assert.equal(runsTests({ VERCEL_ENV: 'production', TENANT_SLUG: 'legacy-ai' }), true);
+  assert.equal(runsTests({ VERCEL_ENV: 'production', TENANT_SLUG: 'psi' }), false);
+  assert.equal(runsTests({ VERCEL_ENV: 'preview' }), false);
   assert.ok(config.buildCommand.length <= 256);
 });

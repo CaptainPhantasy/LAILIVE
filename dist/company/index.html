@@ -56,9 +56,46 @@
             <div class="field"><label for="company-name">Company name <span class="req">required</span></label><input id="company-name" maxlength="120" autocomplete="organization" aria-describedby="company-name-error"><p id="company-name-error" class="field-error"></p></div>
             <div class="field"><label for="domain">Website</label><input id="domain" maxlength="200" placeholder="example.com" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="domain-error"><p id="domain-error" class="field-error"></p></div>
             <div class="field"><label for="timezone">Time zone</label><select id="timezone"></select></div>
-            <div class="field"><label for="brand-color">Brand color</label><div class="swatch"><input id="brand-swatch" type="color" aria-label="Pick the brand color"><input id="brand-color" maxlength="7" autocapitalize="off" spellcheck="false" aria-describedby="brand-color-error"></div><p id="brand-color-error" class="field-error"></p></div>
           </div>
-          <div class="field"><label for="logo">Logo link</label><input id="logo" maxlength="500" placeholder="https://" inputmode="url" autocapitalize="off" spellcheck="false" aria-describedby="logo-error"><p id="logo-error" class="field-error"></p></div>
+          <h2>Logo and colors</h2>
+          <p id="own-stationery" class="hint" hidden>Legacy AI's documents and emails keep their approved design. These are used everywhere else.</p>
+          <div class="look">
+            <div class="look-set">
+              <div class="field">
+                <span class="label" id="logo-label">Logo</span>
+                <div class="logo-row">
+                  <div class="logo-box"><img id="logo-picture" alt="Your logo" hidden><span id="logo-none">No logo yet</span></div>
+                  <div class="logo-actions">
+                    <label class="btn btn-quiet file"><input id="logo-file" type="file" accept="image/*" aria-describedby="logo-status"><span id="logo-choose">Choose a picture</span></label>
+                    <button id="logo-remove" class="btn btn-quiet" type="button" hidden>Remove</button>
+                  </div>
+                </div>
+                <p id="logo-status" class="hint" role="status" aria-live="polite">It is saved as soon as you choose it.</p>
+              </div>
+              <div class="grid3">
+                <div class="field"><label for="brand-color">Main color</label><div class="swatch"><input id="brand-swatch" type="color" aria-label="Pick the main color"><input id="brand-color" maxlength="7" autocapitalize="off" spellcheck="false" placeholder="#244337" aria-describedby="brand-color-error"></div><p id="brand-color-error" class="field-error"></p></div>
+                <div class="field"><label for="second-color">Second color</label><div class="swatch"><input id="second-swatch" type="color" aria-label="Pick the second color"><input id="second-color" maxlength="7" autocapitalize="off" spellcheck="false" placeholder="Same as main" aria-describedby="second-color-error"></div><p id="second-color-error" class="field-error"></p></div>
+                <div class="field"><label for="third-color">Third color</label><div class="swatch"><input id="third-swatch" type="color" aria-label="Pick the third color"><input id="third-color" maxlength="7" autocapitalize="off" spellcheck="false" placeholder="Same as main" aria-describedby="third-color-error"></div><p id="third-color-error" class="field-error"></p></div>
+              </div>
+            </div>
+            <figure class="sample" id="sample" aria-label="How your colors look on an email">
+              <div class="sample-card"><b id="sample-name"></b><i></i><span class="sample-line"></span><span class="sample-line short"></span><span id="sample-button">Approve this quote</span><small id="sample-link"></small></div>
+              <figcaption class="hint">A color too light to read gets a darker shade wherever it carries words.</figcaption>
+            </figure>
+          </div>
+          <h2>What customers see</h2>
+          <div class="grid2">
+            <div class="field"><label for="phone">Company phone</label><input id="phone" type="tel" inputmode="tel" placeholder="(812) 555-0100" aria-describedby="phone-error"><p id="phone-error" class="field-error"></p></div>
+            <div class="field"><label for="public-email">Company email</label><input id="public-email" type="email" maxlength="254" aria-describedby="public-email-error"><p id="public-email-error" class="field-error"></p></div>
+            <div class="field"><label for="signer">Who signs your letters and emails</label><input id="signer" maxlength="120" autocomplete="name" aria-describedby="signer-error"><p id="signer-error" class="field-error"></p></div>
+            <div class="field"><label for="signer-role">Their role</label><input id="signer-role" maxlength="120" placeholder="Owner" aria-describedby="signer-role-error"><p id="signer-role-error" class="field-error"></p></div>
+          </div>
+          <div class="field"><label for="address">Address</label><textarea id="address" class="short" maxlength="300" rows="2" aria-describedby="address-error"></textarea><p id="address-error" class="field-error"></p></div>
+          <h2>In your words</h2>
+          <div class="grid2 wide">
+            <div class="field"><label for="about">What the company stands for</label><textarea id="about" maxlength="1500" rows="5" aria-describedby="about-error"></textarea><p id="about-error" class="field-error"></p></div>
+            <div class="field"><label for="voice">How the company talks</label><textarea id="voice" maxlength="1500" rows="5" placeholder="Plain and friendly. No jargon." aria-describedby="voice-hint voice-error"></textarea><p id="voice-hint" class="hint">Drafts written for you follow both of these.</p><p id="voice-error" class="field-error"></p></div>
+          </div>
           <h2>Contacts</h2>
           <p id="contacts-locked" class="hint" hidden>Only the owner can change these now that they are set.</p>
           <div class="grid2">

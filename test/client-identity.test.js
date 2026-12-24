@@ -71,7 +71,7 @@ test('a client\'s customer quote names and signs the same business', async () =>
     await handler(form(created.id, { action: 'save', quote: 'Replace the trap and dry the shelf.', price: '300.00' }));
     assert.equal((await handler(form(created.id, { action: 'send', customer_email: 'customer@example.com' }))).status, 200);
     const customer = sent.find(message => message.to === 'customer@example.com');
-    assert.match(customer.subject, /^Quote from Fixture Plumbing: /);
+    assert.match(customer.subject, /^Quote Q-001 from Fixture Plumbing: /);
     assert.match(customer.body, /\n\nFixture Plumbing$/);
     assert.doesNotMatch(customer.body, /Legacy AI/);
     assert.ok(sent.every(message => !OWNER_ADDRESSES.includes(message.to)));

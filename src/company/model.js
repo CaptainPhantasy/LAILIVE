@@ -2,12 +2,14 @@
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Field id to plain-words message. lib/company-details.js checks everything again. */
-export function checkDetails({ company: c, owner: o, receptionist: r }, { mobileOk = true } = {}) {
+export function checkDetails({ company: c, owner: o, receptionist: r }, { mobileOk = true, phoneOk = true } = {}) {
   const errors = {};
   if (c.name.length < 2) errors['company-name'] = 'Enter the company name (at least 2 characters).';
   if (c.domain && (/\s|:\/\//.test(c.domain) || !c.domain.includes('.'))) errors.domain = 'Enter just the website name, like example.com.';
-  if (c.logoUrl && !c.logoUrl.startsWith('https://')) errors.logo = 'Use a link that starts with https://.';
   if (!/^#[0-9a-f]{6}$/i.test(c.brandColor)) errors['brand-color'] = 'Pick a color, or type one like #244337.';
+  for (const [key, id] of [['secondaryColor', 'second-color'], ['tertiaryColor', 'third-color']]) if (c[key] && !/^#[0-9a-f]{6}$/i.test(c[key])) errors[id] = 'Pick a color, or leave it empty.';
+  if (!phoneOk) errors.phone = 'Enter a US phone number with its area code, like (812) 555-0100.';
+  if (c.email && !EMAIL.test(c.email)) errors['public-email'] = 'Enter an email address like name@example.com.';
   if (!EMAIL.test(o.signInEmail)) errors['owner-email'] = 'Enter an email address like name@example.com.';
   if (!mobileOk) errors['owner-mobile'] = 'Enter a US mobile number with its area code, like (812) 555-0100.';
   const bad = o.notificationEmails.find(address => !EMAIL.test(address));
@@ -16,7 +18,7 @@ export function checkDetails({ company: c, owner: o, receptionist: r }, { mobile
   if (!r.name) errors['receptionist-name'] = 'Give the receptionist a name.';
   return errors;
 }
-const ISSUES = { 'company.name': 'company-name', 'company.domain': 'domain', 'company.logoUrl': 'logo', 'company.brandColor': 'brand-color', 'company.timezone': 'timezone', 'owner.signInEmail': 'owner-email', 'owner.mobile': 'owner-mobile', 'owner.notificationEmails': 'notifications', 'receptionist.name': 'receptionist-name', 'receptionist.greeting': 'receptionist-greeting', 'receptionist.hours': 'receptionist-hours' };
+const ISSUES = { 'company.name': 'company-name', 'company.domain': 'domain', 'company.brandColor': 'brand-color', 'company.secondaryColor': 'second-color', 'company.tertiaryColor': 'third-color', 'company.phone': 'phone', 'company.email': 'public-email', 'company.address': 'address', 'company.about': 'about', 'company.voice': 'voice', 'owner.name': 'signer', 'owner.role': 'signer-role', 'company.timezone': 'timezone', 'owner.signInEmail': 'owner-email', 'owner.mobile': 'owner-mobile', 'owner.notificationEmails': 'notifications', 'receptionist.name': 'receptionist-name', 'receptionist.greeting': 'receptionist-greeting', 'receptionist.hours': 'receptionist-hours' };
 export const fieldForIssue = path => ISSUES[path] || ISSUES[String(path).replace(/\.\d+$/, '')] || null;
 export const tabOfField = id => (String(id).startsWith('receptionist-') ? 'receptionist' : 'company');
 

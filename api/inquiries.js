@@ -1,2 +1,3 @@
 import { conciergeHandlers } from '../lib/concierge/runtime.js'
-export default { fetch: conciergeHandlers.inquiries }
+import { ownSiteOnly } from '../lib/own-site-only.js';
+export default { fetch: ownSiteOnly(conciergeHandlers.inquiries) };
