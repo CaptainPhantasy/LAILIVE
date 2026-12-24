@@ -8,9 +8,9 @@ import { loadLeadCatalog } from '../dist/lead-gate.js';
 
 test('actual backend catalog satisfies both public readers with exact approved service content', async () => {
   const approved = JSON.parse(await readFile(new URL('../dist/service-catalog.json', import.meta.url), 'utf8'));
-  const forbidden = () => assert.fail('Reading the public catalog must not use storage, owner auth, or generation.');
+  const forbidden = () => assert.fail('Reading the public catalog must not use storage or generation.');
   const handlers = createHandlers({
-    getStore: forbidden, requireOwner: forbidden, generation: new Proxy({}, { get: () => forbidden }),
+    getStore: forbidden, generation: new Proxy({}, { get: () => forbidden }),
     // Presence fixtures only: no credentials or external service calls.
     env: { DATABASE_URL: 'configured-test-only', AI_GATEWAY_API_KEY: 'configured-test-only' },
   });

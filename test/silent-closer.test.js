@@ -7,14 +7,11 @@ import { LEGACY_BOOKING_CALENDAR_ID } from '../lib/booking-live-provider.js';
 import { createSilentCloser, companyFacts, closerInstructions } from '../lib/silent-closer.js';
 
 const time = Date.parse('2026-10-17T19:00:00Z');
-const env = { TENANT_SLUG: 'simple-man' };
+const env = { SITE_NOTICE_EMAILS: 'dave@example.test' };
 const origin = 'https://simplemanplumbing.com';
-const config = {
-  business: { legal_name: 'Simple Man Plumbing', trade: 'plumbing', service_area: ['Bloomington', 'Nashville'] },
-  pricing: { services: [{ name: 'Drain cleaning', price_cents: 18900 }], diagnostic_fee_cents: 8900, hours: 'Monday–Friday 8am–5pm', emergency_definition: 'Water you cannot shut off.' },
-  warranty: { text: 'One year on labor.' },
-  routing: { public_phone: '(812) 555-0100' },
-};
+// Another company's facts, so a test never passes on this website's own.
+const facts = (hours = 'Monday–Friday 8am–5pm') => async () => ({ ...await companyFacts({ env: { SITE_HOURS: hours } }), name: 'Simple Man Plumbing', domain: 'simplemanplumbing.com', trade: 'plumbing', area: ['Bloomington', 'Nashville'],
+  services: [{ name: 'Drain cleaning', price: '$189' }], offerings: [], pricingNote: '', diagnostic: 'The diagnostic visit is $89.', emergency: 'Water you cannot shut off.', warranty: 'One year on labor.', phone: '(812) 555-0100' });
 
 function fakeProvider() {
   const events = new Map();
@@ -24,14 +21,12 @@ function fakeProvider() {
   return provider;
 }
 
-async function withCloser(fn, { tenantConfig = config, script = async () => ({ text: 'Hi.' }), mailImpl } = {}) {
+async function withCloser(fn, { hours, script = async () => ({ text: 'Hi.' }), mailImpl } = {}) {
   const pg = new PGlite(), db = drizzle(pg), provider = fakeProvider(), sent = [];
-  await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
-  await pg.query('INSERT INTO legacy_tenants(slug, config, platform) VALUES ($1, $2::jsonb, $3::jsonb)', ['simple-man', JSON.stringify(tenantConfig), JSON.stringify({ company: { name: 'Simple Man Plumbing', domain: 'simplemanplumbing.com' }, owner: { signInEmail: 'dave@example.test', notificationEmails: ['dave@example.test'] } })]);
   const booking = createLiveBooking({ getDb: () => db, env, provider, now: () => time });
   const state = { script };
   const mail = mailImpl ? async message => { sent.push(message); return mailImpl(message); } : async message => { sent.push(message); return { sent: true }; };
-  const closer = createSilentCloser({ getDb: () => db, env, now: () => time, booking, mail, respond: input => state.script(input), log: () => {} });
+  const closer = createSilentCloser({ getDb: () => db, env, facts: facts(hours), now: () => time, booking, mail, respond: input => state.script(input), log: () => {} });
   const post = (body, headers = {}) => closer(new Request('https://simple-man.example/api/closer', { method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }));
   try { await fn({ closer, post, provider, sent, state, pg }); } finally { await pg.close(); }
 }
@@ -106,7 +101,7 @@ test('hours that cannot be read pause booking instead of guessing', async () => 
   };
   assert.equal((await (await post(ask('Book me in'))).json()).booked, false);
   assert.equal(provider.calls.length, 0);
-}, { tenantConfig: { ...config, pricing: { ...config.pricing, hours: 'Call us, it depends on the season' } } }));
+}, { hours: 'Call us, it depends on the season' }));
 
 test('a message reaches the owner once, only after the visitor confirms, and a failed send is not called saved', async () => {
   let fail = true;
@@ -141,14 +136,6 @@ test('bad requests and over-busy conversations are turned away politely', async 
   assert.match((await limited.json()).reply, /call or email us/);
 }));
 
-test('the company facts come from the client\'s own setup', async () => withCloser(async ({ pg }) => {
-  const facts = await companyFacts({ getDb: () => drizzle(pg), env });
-  assert.equal(facts.name, 'Simple Man Plumbing');
-  assert.equal(facts.domain, 'simplemanplumbing.com');
-  assert.deepEqual(facts.schedule && { start: facts.schedule.start, end: facts.schedule.end }, { start: 8 * 60, end: 17 * 60 });
-  assert.match(closerInstructions(facts, '2026-10-17'), /Today is 2026-10-17\./);
-}));
-
 test('the chat speaks as the business, never states the booking window as business hours, and drops booking when it is off', () => {
   const base = { name: 'Legacy AI', trade: '', area: [], services: [], diagnostic: '', emergency: '', warranty: '', phone: '', domain: 'legacyai.space' };
   const noHours = closerInstructions({ ...base, hoursText: '', schedule: { days: [1, 2, 3, 4, 5], start: 720, end: 960 } }, '2026-12-03', { bookingOn: false });
@@ -166,11 +153,9 @@ test('the chat speaks as the business, never states the booking window as busine
 test('the chat tells the model booking is off when the calendar is not connected', async () => {
   const pg = new PGlite(), db = drizzle(pg);
   try {
-    await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
-    await pg.query('INSERT INTO legacy_tenants(slug, config, platform) VALUES ($1, $2::jsonb, $3::jsonb)', ['simple-man', JSON.stringify(config), JSON.stringify({ company: { name: 'Simple Man Plumbing', domain: 'simplemanplumbing.com' } })]);
     const booking = { configured: false, rate: async () => true, availability: async () => ({}), reserve: async () => ({}) };
     let seen;
-    const closer = createSilentCloser({ getDb: () => db, env, now: () => time, booking, mail: async () => {}, respond: async input => { seen = input.instructions; return { text: 'Hi.' }; }, log: () => {} });
+    const closer = createSilentCloser({ getDb: () => db, env, facts: facts(), now: () => time, booking, mail: async () => {}, respond: async input => { seen = input.instructions; return { text: 'Hi.' }; }, log: () => {} });
     const response = await closer(new Request('https://x.example/api/closer', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(ask('Book me')) }));
     assert.equal(response.status, 200);
     assert.match(seen, /online booking is off right now/);
@@ -200,29 +185,21 @@ test('readiness review: the chat works on its own deployment, says what is on, a
   assert.match(closerInstructions(facts, '2026-10-17', { bookingOn: false }), /Never say you will hold, keep or save their details/);
 }));
 
-test('Legacy AI\'s own chat answers from its public site; a client\'s chat never does', async () => {
-  const pg = new PGlite(), db = drizzle(pg);
-  await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
-  await pg.query("INSERT INTO legacy_tenants(slug, config) VALUES ('legacy-ai', '{}'::jsonb), ('simple-man', $1::jsonb)", [JSON.stringify(config)]);
-  try {
-    // A client with trade settings but no company record is not yet set up:
-    // its chat does not speak at all, rather than as Legacy AI.
-    await assert.rejects(companyFacts({ getDb: () => db, env: { TENANT_SLUG: 'simple-man' } }), /company record is missing/);
-    await pg.query(`UPDATE legacy_tenants SET platform='{"company":{"name":"Simple Man Plumbing","domain":"simplemanplumbing.com"}}'::jsonb WHERE slug='simple-man'`);
-    const own = await companyFacts({ getDb: () => db, env: {} });
-    assert.equal(own.name, 'Legacy AI');
-    assert.equal(own.offerings.length, 54);
-    assert.ok(own.offerings.some(line => line.startsWith('The Silent Closer: ')));
-    assert.match(own.pricingNote, /Custom websites start around \$3,500/);
-    assert.equal(own.phone, '812-412-3454');
-    const prompt = closerInstructions(own, '2026-10-17', { bookingOn: false });
-    assert.match(prompt, /"offerings":\[/);
-    assert.match(prompt, /start around \$3,500/);
-    const client = await companyFacts({ getDb: () => db, env: { TENANT_SLUG: 'simple-man' } });
-    assert.deepEqual(client.offerings, []);
-    assert.equal(client.pricingNote, '');
-    assert.doesNotMatch(closerInstructions(client, '2026-10-17'), /offerings|3,500|Silent Closer/);
-  } finally { await pg.close(); }
+test('the website\'s chat answers from its own facts and catalog', async () => {
+  const own = await companyFacts({ env: {} });
+  assert.equal(own.name, 'Legacy AI');
+  assert.equal(own.offerings.length, 54);
+  assert.ok(own.offerings.some(line => line.startsWith('The Silent Closer: ')));
+  assert.match(own.pricingNote, /Custom websites start around \$3,500/);
+  assert.equal(own.phone, '812-412-3454');
+  assert.equal(own.hoursText, '');
+  assert.ok(own.schedule, 'with no hours stated, the booking engine keeps its own');
+  const stated = await companyFacts({ env: { SITE_HOURS: 'Monday-Friday 8am-5pm' } });
+  assert.deepEqual({ start: stated.schedule.start, end: stated.schedule.end }, { start: 8 * 60, end: 17 * 60 });
+  const prompt = closerInstructions(own, '2026-10-17', { bookingOn: false });
+  assert.match(prompt, /"offerings":\[/);
+  assert.match(prompt, /start around \$3,500/);
+  assert.match(prompt, /Today is 2026-10-17\./);
 });
 
 test('stage 2 review: a replayed chat booking keeps its receipt and tells the owner once', async () => withCloser(async ({ post, provider, sent, state }) => {

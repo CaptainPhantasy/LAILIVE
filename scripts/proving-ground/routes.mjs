@@ -1,11 +1,11 @@
 // Routing the way the Vercel deployment does it, read from the same sources:
 // the api/ tree (one function per file, [param] and [...rest] segments) and
-// vercel.json (response headers, cron paths). Pure functions, so they are tested
+// vercel.json (response headers, rewrites). Pure functions, so they are tested
 // without starting a server.
 import fs from 'node:fs';
 import path from 'node:path';
 
-// api/owner/login.js -> /api/owner/login ; api/x/[...path].js -> /api/x/* ; api/x/[id].js -> /api/x/:id
+// api/book.js -> /api/book ; api/x/[...path].js -> /api/x/* ; api/x/[id].js -> /api/x/:id
 export function apiRoutes(root) {
   const routes = [];
   const walk = dir => {
@@ -48,11 +48,24 @@ export function headersFor(config, pathname) {
   return found;
 }
 
-export const cronPaths = config => [...new Set((config.crons || []).map(cron => cron.path))];
+// The first matching rewrite, with its named parts filled in and the link's own query kept,
+// as the function receives it on Vercel.
+export function rewriteFor(config, url) {
+  for (const rule of config.rewrites || []) {
+    const names = [];
+    const pattern = new RegExp(`^${rule.source.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\/:([A-Za-z_]+)(\*)?/g, (_, name, many) => { names.push(name); return many ? '(?:/(.*))?' : '/([^/]+)'; })}$`);
+    const found = url.pathname.match(pattern);
+    if (!found) continue;
+    const to = names.reduce((text, name, index) => text.replace(new RegExp(`:${name}\\*?`, 'g'), () => found[index + 1] ?? ''), rule.destination);
+    const own = url.search.slice(1);
+    return own ? `${to}${to.includes('?') ? '&' : '?'}${own}` : to;
+  }
+  return null;
+}
 
 // Static files the way the deployment serves them: no clean URLs and no trailing
-// slash redirect are configured, so /owner and /owner/ both answer with
-// owner/index.html, and a path with no file is a 404.
+// slash redirect are configured, so /book and /book/ both answer with
+// book/index.html, and a path with no file is a 404.
 export function staticFile(root, pathname) {
   let decoded;
   try { decoded = decodeURIComponent(pathname); } catch { return null; }

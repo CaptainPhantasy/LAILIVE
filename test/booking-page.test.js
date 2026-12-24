@@ -6,21 +6,21 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { createLiveBooking } from '../lib/booking-live.js';
 import { LEGACY_BOOKING_CALENDAR_ID } from '../lib/booking-live-provider.js';
 import { createBookingPage } from '../lib/booking-page.js';
+import { companyFacts } from '../lib/silent-closer.js';
 
 const time = Date.parse('2026-10-17T19:00:00Z');
-const env = { TENANT_SLUG: 'simple-man' };
+const env = { SITE_NOTICE_EMAILS: 'dave@example.test' };
 const site = 'https://simple-man.example';
-const config = { business: { legal_name: 'Simple Man Plumbing' }, pricing: { hours: 'Monday–Friday 8am–5pm' }, routing: { public_phone: '(812) 555-0100' } };
+// The page with another company's facts, so a test never passes on this website's own.
+const facts = (hours, name = 'Simple Man Plumbing') => async () => ({ ...await companyFacts({ env: { SITE_HOURS: hours } }), name, color: '#1f4d3a', phone: '(812) 555-0100' });
 
-async function withPage(fn, { tenantConfig = config, configured = true } = {}) {
+async function withPage(fn, { hours = 'Monday–Friday 8am–5pm', configured = true } = {}) {
   const pg = new PGlite(), db = drizzle(pg), sent = [], events = new Map();
   const provider = { configured, calendarId: LEGACY_BOOKING_CALENDAR_ID, calls: [], busy: async () => [...events.values()].map(event => ({ start: event.start.dateTime, end: event.end.dateTime })),
     insert: async event => { provider.calls.push(event); const saved = { ...event, kind: 'calendar#event', status: 'confirmed' }; events.set(event.id, saved); return saved; },
     get: async id => events.get(id) };
-  await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
-  await pg.query('INSERT INTO legacy_tenants(slug, config, platform) VALUES ($1, $2::jsonb, $3::jsonb)', ['simple-man', JSON.stringify(tenantConfig), JSON.stringify({ company: { name: 'Simple Man Plumbing', brandColor: '#1f4d3a' }, owner: { signInEmail: 'dave@example.test', notificationEmails: ['dave@example.test'] } })]);
   const booking = createLiveBooking({ getDb: () => db, env, provider, now: () => time });
-  const page = createBookingPage({ getDb: () => db, env, now: () => time, booking, mail: async message => { sent.push(message); }, log: () => {} });
+  const page = createBookingPage({ getDb: () => db, env, facts: facts(hours), now: () => time, booking, mail: async message => { sent.push(message); }, log: () => {} });
   const get = (query = '', headers = {}) => page(new Request(`${site}/api/book${query}`, { headers }));
   const post = (body, headers = { origin: site }) => page(new Request(`${site}/api/book`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }));
   try { await fn({ get, post, provider, sent }); } finally { await pg.close(); }
@@ -74,5 +74,5 @@ test('without a calendar or readable hours the page says booking is closed', asy
   }, { configured: false });
   await withPage(async ({ get }) => {
     assert.equal((await (await get()).json()).bookingOn, false);
-  }, { tenantConfig: { ...config, pricing: { hours: 'it depends on the season' } } });
+  }, { hours: 'it depends on the season' });
 });

@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, website-only]
 permissions:
   contents: read
 jobs:
@@ -19,7 +19,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Only the website is in this repository
+        run: node scripts/website-only.mjs
       - run: npm run test:build
+      - name: The published pages can be built, and building changes no page
+        run: npm run build && git diff --exit-code -- dist && git status --porcelain -- dist | (! grep .)
       - name: Version bump and changelog entry
         if: github.event_name == 'pull_request'
         run: node scripts/check-version-bump.mjs origin/${{ github.base_ref }}

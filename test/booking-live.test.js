@@ -2,9 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { createLiveBooking, createLiveBookingHandler } from '../lib/booking-live.js';
+import { createLiveBooking } from '../lib/booking-live.js';
 import { createBookingCalendarProvider, LEGACY_BOOKING_CALENDAR_ID } from '../lib/booking-live-provider.js';
-import { bookingSwaigFunctions } from '../lib/booking-live-swaig.js';
 
 const time = Date.parse('2026-10-17T19:00:00Z');
 const details = { slotStart: '2026-10-19T16:00:00Z', name: 'Test Caller', email: 'TEST@example.com', phone: '+18125550123', requestId: 'call-123:slot1', approved: true };
@@ -201,22 +200,6 @@ test('an unverified event response cannot confirm or release the slot', async ()
   assert.equal((await pg.query('SELECT status FROM legacy_live_bookings')).rows[0].status, 'uncertain');
 }));
 
-test('SWAIG endpoint authenticates before database use and never exposes arbitrary actions', async () => {
-  let calls = 0;
-  const booking = { configured: true, rate: async () => true, availability: async () => { calls++; return { slots: [] }; }, reserve: async args => { calls++; return { booked: true, requestId: args.requestId }; }, reconcile: async args => { calls++; return { booked: true, reconciled: true, requestId: args.requestId }; } };
-  const handler = createLiveBookingHandler({ env: { RECEPTIONIST_WEBHOOK_SECRET: 'test-secret' }, booking });
-  const req = (body, auth = true) => new Request('https://legacyai.space/api/frontdesk/booking', { method: 'POST', headers: { ...(auth ? { 'x-frontdesk-secret': 'test-secret' } : {}) }, body: JSON.stringify(body) });
-  const body = { function: 'check_availability', call_id: 'call-123', argument: { parsed: [{}] } };
-  assert.equal((await handler(req(body, false))).status, 401); assert.equal(calls, 0);
-  assert.equal((await handler(req({ ...body, function: 'delete_event' }))).status, 400); assert.equal(calls, 0);
-  assert.equal((await handler(req(body))).status, 200); assert.equal(calls, 1);
-  const response = await handler(req({ ...body, function: 'book_appointment', argument: { parsed: [{ ...details, requestId: 'attacker-chosen' }] } }));
-  const result = JSON.parse((await response.json()).response);
-  assert.match(result.requestId, /^call-123:/);
-  const reconciled = await handler(req({ ...body, function: 'reconcile_booking', argument: { parsed: [{ requestId: 'darla:abc:123' }] } }));
-  assert.deepEqual(JSON.parse((await reconciled.json()).response), { booked: true, reconciled: true, requestId: 'darla:abc:123' });
-});
-
 test('calendar provider uses exact API calls and accepts observed Zapier resource envelope only', async () => {
   const calls = [];
   const properties = Object.fromEntries(['url', 'fail_on_errors', 'headers', 'querystring', 'body', 'method', 'output_hint'].map(name => [name, {}]));
@@ -283,13 +266,10 @@ test('calendar provider uses exact API calls and accepts observed Zapier resourc
   assert.equal(calls.length, previousCalls);
 });
 
-test('missing runtime calendar connection reports unavailable and tool definitions safely encode credentials', async () => {
+test('missing runtime calendar connection reports unavailable', async () => {
   const booking = createLiveBooking({ getDb: () => { throw new Error('Must not be touched'); }, env: {} });
   assert.equal((await booking.availability()).booked, false);
   assert.equal((await booking.reserve(details)).booked, false);
-  const tools = bookingSwaigFunctions({ webhookSecret: 'test%secret?/#' });
-  assert.equal(decodeURIComponent(new URL(tools[0].web_hook_url).password), 'test%secret?/#');
-  assert.deepEqual(tools.map(tool => tool.function), ['check_availability', 'book_appointment']);
 });
 
 test('one generic Zapier API tool supplies its required HTTP method for both GET and POST', async () => {

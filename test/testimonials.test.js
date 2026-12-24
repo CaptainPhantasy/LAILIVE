@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateTestimonial, validateTestimonialList, renderReviewsPage, testimonialEntryJson } from '../lib/testimonials.js';
-import { createTestimonialApproval } from '../lib/testimonial-review.js';
-import { signOwnerToken } from '../lib/owner-documents-core.js';
 
 const today = new Date().toISOString().slice(0, 10);
 const entry = {
@@ -61,39 +59,6 @@ test('a list rejects duplicates and the rendered page carries the quote, its sou
   assert.match(empty, /No customer notes are published yet/);
 });
 
-test('the approval page refuses a note until the owner records permission, then prints one catalog entry', async () => {
-  const sent = [];
-  const env = { RECEPTIONIST_SESSION_SECRET: 'a'.repeat(32), CONTENT_SECRET: 'c'.repeat(24), FRONTDESK_PUBLIC_ORIGIN: 'https://legacyai.space' };
-  const handler = createTestimonialApproval({ mail: async message => { sent.push(message); return true; }, env });
-
-  const anonymous = await handler(new Request('https://legacyai.space/api/frontdesk/testimonials', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ quote: entry.quote, author: entry.author, context: entry.context }) }));
-  assert.equal(anonymous.status, 401);
-
-  const captured = await handler(new Request('https://legacyai.space/api/frontdesk/testimonials', { method: 'POST', headers: { 'content-type': 'application/json', 'x-frontdesk-secret': env.CONTENT_SECRET }, body: JSON.stringify({ quote: entry.quote, author: entry.author, context: entry.context }) }));
-  assert.equal(captured.status, 200);
-  assert.deepEqual(await captured.json(), { ok: true, status: 'awaiting_owner' });
-  assert.equal(sent.length, 2);
-  assert.match(sent[0].body, /record the permission here:\nhttps:\/\/legacyai\.space\/api\/frontdesk\/testimonials\?token=/);
-
-  const token = signOwnerToken({ quote: entry.quote, author: entry.author, context: entry.context, permission: 'owner-provided', source: 'owner-provided', scope: 'testimonial', exp: Date.now() + 60000 }, env.RECEPTIONIST_SESSION_SECRET);
-  const reviewPage = await handler(new Request(`https://legacyai.space/api/frontdesk/testimonials?token=${token}`));
-  assert.equal(reviewPage.status, 200);
-  assert.match(await reviewPage.text(), /Publish a customer note\?/);
-
-  const form = new URLSearchParams({ token, action: 'approve', quote: entry.quote, author: entry.author, context: entry.context, permission: 'written', source: 'owner-provided', rating: '5', approved_on: today });
-  const approved = await handler(new Request('https://legacyai.space/api/frontdesk/testimonials', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() }));
-  assert.equal(approved.status, 200);
-  const html = await approved.text();
-  assert.match(html, /catalog\/testimonials\.json/);
-  const printed = html.match(/<pre>([\s\S]*?)<\/pre>/)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-  const parsed = JSON.parse(printed);
-  assert.equal(validateTestimonial(parsed).ok, true);
-  assert.equal(parsed.permission, 'written');
-  assert.equal(parsed.rating, 5);
+test('a note prints as one entry for catalog/testimonials.json', () => {
   assert.equal(JSON.parse(testimonialEntryJson(entry)).rating, 5);
-
-  const invalid = new URLSearchParams({ token, action: 'approve', quote: entry.quote, author: entry.author, context: entry.context, permission: 'public-review', source: 'owner-provided', approved_on: today });
-  const refused = await handler(new Request('https://legacyai.space/api/frontdesk/testimonials', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: invalid.toString() }));
-  assert.equal(refused.status, 200);
-  assert.match(await refused.text(), /Not ready: a public review needs the https link/);
 });

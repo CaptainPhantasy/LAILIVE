@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Pull request check: an edit to Easy Street must raise package.json's version and add a
+// Pull request check: an edit to the website must raise package.json's version and add a
 // CHANGELOG.md entry for that version, so every deployment can be named by its version.
 // Run in CI as: node scripts/check-version-bump.mjs <base-ref>   (2026-12-11)
 import { execFileSync } from 'node:child_process';

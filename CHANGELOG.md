@@ -1,13 +1,20 @@
 # Changelog
 
-Easy Street (the platform behind LAILIVE and Darla). Every edit raises the version in
-`package.json` and adds an entry here; pull requests fail without both. Versions follow
-`MAJOR.MINOR.PATCH`: patch for fixes, minor for new behaviour, major for a change that
-breaks how a client or Darla works. Each release to production is tagged `vX.Y.Z`.
+Legacy AI's website, legacyai.space. Every edit raises the version in `package.json` and adds an entry
+here; pull requests fail without both. Versions follow `MAJOR.MINOR.PATCH`. To see what is running, open
+`/api/version`. Entries for 1.5.0 and earlier also cover Easy Street, which shared this repository then.
 
-To see what is running: `/api/version` on any deployment, the Platform health panel in
-the console, the last line of every call report, and the `version` field on Darla's
-email and AI usage log lines.
+## 2.0.0 - not released
+The website on its own. Easy Street is taken out of this repository; it has its own.
+- Every website page, picture, document and form stays, and the published page files are unchanged.
+- The website keeps inquiries, bookings, texting agreements and the rest of its records itself, and now
+  emails the owner each new inquiry.
+- What the site says about the company comes from `lib/site-facts.js`, not from a company record.
+- Old links (`/owner`, documents, invoices, booking changes, `/admin`) and the addresses the phone line,
+  card company and mail service call are passed on to their new home, unchanged.
+- No timed jobs run here any more.
+- `scripts/website-only.mjs` stops the tests and the build if any part of Easy Street comes back.
+- `npm run practice` runs the whole site on made-up records that cannot reach anything live.
 
 ## 1.5.0 - 2026-12-24
 Customer texting, ready and switched off. Every company's install works the same way, from

@@ -4,7 +4,6 @@ import { createHmac } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createMissedCallLiveHandler, MISSED_CALL_MESSAGE } from '../lib/missed-call-live.js';
-import { createFrontdeskSmsHandler } from '../lib/frontdesk-sms.js';
 
 const env = {
   MISSED_CALL_DEMO_ENABLED: 'true', FRONTDESK_CUSTOMER_SMS_ENABLED: 'true', TEXTING_REGISTRATION_APPROVED: 'true',
@@ -24,15 +23,11 @@ function signed(stage, values = {}, { url, secret = env.SIGNALWIRE_SIGNING_KEY }
 }
 const accepted = (form, status = 'queued') => Response.json({ sid: 'message-1', status, account_sid: env.SIGNALWIRE_PROJECT_ID,
   from: form.get('From'), to: form.get('To') }, { status: 201 });
-async function fixture({ fetcher, config = env, inbox = true, time = () => clock } = {}) {
+async function fixture({ fetcher, config = env, answers = true, time = () => clock } = {}) {
   const pg = new PGlite(), db = drizzle(pg), sent = [];
-  const inbound = createFrontdeskSmsHandler({ getDb: () => db, env: { ...env, FRONTDESK_CUSTOMER_SMS_ENABLED: 'false' }, mail: async () => {} });
-  const receive = (body, sid = 'inbound-1', from = caller) => inbound(new Request('https://demo.example/api/frontdesk/sms', {
-    method: 'POST', headers: { 'x-frontdesk-secret': env.RECEPTIONIST_WEBHOOK_SECRET },
-    body: new URLSearchParams({ MessageSid: sid, From: from, To: env.FRONTDESK_SMS_FROM, Body: body }),
-  }));
-  if (inbox) assert.equal((await receive('Initialize inbound history', 'init', '+18125550400')).status, 200);
-  const dependencies = { getDb: () => db, env: config, now: time, fetcher: fetcher || (async (url, init) => {
+  // Who has texted STOP is kept by the phone line, not by the website. `stopped` stands in for it.
+  const stopped = new Set(), receive = (word, from = caller) => word === 'STOP' ? stopped.add(from) : stopped.delete(from);
+  const dependencies = { getDb: () => db, env: config, now: time, ...(answers ? { optedOut: async from => stopped.has(from) } : {}), fetcher: fetcher || (async (url, init) => {
     const form = new URLSearchParams(init.body); sent.push({ url, init, form }); return accepted(form);
   }) };
   const handler = createMissedCallLiveHandler(dependencies);
@@ -115,25 +110,25 @@ test('no consent, wrong digit, failed call and unknown call never send', async (
   } finally { await f.pg.close(); }
 });
 
-test('stored STOP is honored after consent and START allows only a fresh call; missing inbox fails closed', async () => {
+test('stored STOP is honored after consent and START allows only a fresh call; with no answer about STOP nobody is texted', async () => {
   const f = await fixture();
   try {
-    await f.prepare(); await f.receive(' STOP ', 'stop-1'); await f.ended();
+    await f.prepare(); f.receive('STOP'); await f.ended();
     assert.equal(f.sent.length, 0);
     assert.equal((await f.pg.query('SELECT suppression_reason FROM legacy_missed_call_demo')).rows[0].suppression_reason, 'opted_out');
     const stopped = await f.handler(signed('voice', { CallSid: 'still-stopped' }));
     assert.match(await stopped.text(), /opted out/);
-    await f.receive('START', 'start-1');
-    await f.pg.query("UPDATE legacy_frontdesk_sms SET received_at=received_at + interval '1 second' WHERE message_id='start-1'");
+    f.receive('START');
     await f.prepare({ CallSid: 'fresh' }); await f.ended({ CallSid: 'fresh' });
     assert.equal(f.sent.length, 1);
     await f.ended(); assert.equal(f.sent.length, 1);
   } finally { await f.pg.close(); }
-  const noInbox = await fixture({ inbox: false });
+  const unknown = await fixture({ answers: false });
   try {
-    assert.equal((await noInbox.handler(signed('voice'))).status, 503);
-    assert.equal(noInbox.sent.length, 0);
-  } finally { await noInbox.pg.close(); }
+    assert.match(await (await unknown.handler(signed('voice'))).text(), /opted out/);
+    await unknown.handler(signed('consent', { Digits: '1' })); await unknown.ended();
+    assert.equal(unknown.sent.length, 0);
+  } finally { await unknown.pg.close(); }
 });
 
 test('durable quotas serialize different calls from one caller and cap all callers at 20 per rolling day', async () => {

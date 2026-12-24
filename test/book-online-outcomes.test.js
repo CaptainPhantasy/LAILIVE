@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createLiveBooking } from '../lib/booking-live.js';
 import { createBookingPage } from '../lib/booking-page.js';
+import { companyFacts } from '../lib/silent-closer.js';
 
 // Book Online after a Confirm whose outcome is not known at once. One booking
 // key per chosen time; the server keeps one record per key, settles it against
@@ -12,9 +13,8 @@ import { createBookingPage } from '../lib/booking-page.js';
 // Every case found in reviews 6182382965 (on 3a67a80), 6182578925 (on 7ff48b4)
 // and 6182735704 (on e0d4f2d) has a test here.
 const own = `${'d'.repeat(64)}@group.calendar.google.com`;
-const client = { TENANT_SLUG: 'fixture-plumbing', FRONTDESK_PUBLIC_ORIGIN: 'https://fixtureplumbing.example' };
-const record = { company: { name: 'Fixture Plumbing', domain: 'fixtureplumbing.example' }, owner: { signInEmail: 'owner@fixtureplumbing.example', notificationEmails: ['owner@fixtureplumbing.example'] } };
-const config = { business: { legal_name: 'Fixture Plumbing' }, pricing: { hours: 'Monday–Friday 8am–5pm' }, routing: { public_phone: '(812) 555-0100' } };
+const client = { SITE_NOTICE_EMAILS: 'owner@fixtureplumbing.example', SITE_HOURS: 'Monday–Friday 8am–5pm' };
+const facts = async () => ({ ...await companyFacts({ env: client }), name: 'Fixture Plumbing', domain: 'fixtureplumbing.example', phone: '(812) 555-0100' });
 const START = Date.parse('2026-12-03T19:00:00Z');
 const SETTLED = 21000; // past the 20-second settle wait after an attempt ended
 
@@ -43,10 +43,8 @@ function calendar() {
 async function setup(fn, { mailOk = true } = {}) {
   const pg = new PGlite(); const db = drizzle(pg); const sent = []; const provider = calendar(); const clock = { now: START };
   try {
-    await pg.query("CREATE TABLE legacy_tenants (slug text PRIMARY KEY, config jsonb NOT NULL DEFAULT '{}', status text NOT NULL DEFAULT 'ready', platform jsonb)");
-    await pg.query('INSERT INTO legacy_tenants(slug, config, platform) VALUES ($1, $2::jsonb, $3::jsonb)', ['fixture-plumbing', JSON.stringify(config), JSON.stringify(record)]);
     const booking = createLiveBooking({ getDb: () => db, env: client, provider, now: () => clock.now });
-    const page = createBookingPage({ getDb: () => db, env: client, now: () => clock.now, booking, mail: async message => { sent.push(message); return typeof mailOk === 'function' ? mailOk(message) : mailOk; }, log: () => {} });
+    const page = createBookingPage({ getDb: () => db, env: client, facts, now: () => clock.now, booking, mail: async message => { sent.push(message); return typeof mailOk === 'function' ? mailOk(message) : mailOk; }, log: () => {} });
     const times = async () => (await (await page(new Request('https://fixtureplumbing.example/api/book?from=2026-12-04'))).json()).slots;
     const slots = await times();
     const post = body => page(new Request('https://fixtureplumbing.example/api/book', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://fixtureplumbing.example' }, body: JSON.stringify({ name: 'Dana Miller', email: 'dana@example.com', confirmed: true, ...body }) }));

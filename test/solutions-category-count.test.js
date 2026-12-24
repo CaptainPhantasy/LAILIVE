@@ -12,8 +12,7 @@ test('the Solutions page names as many categories as it shows', () => {
   assert.ok(stated, 'the opening line states a category count')
   assert.ok(tabs.length > 0, 'the page has category tabs')
   assert.equal(stated[1].toLowerCase(), words[tabs.length])
-  // The generated knowledge copy follows the page. Darla's phone knowledge (tenants/legacy-ai/agent/knowledge.md)
-  // is approved text pinned by a checksum, so it is corrected separately when the owner approves it.
+  // The generated knowledge copy follows the page.
   const copy = readFileSync('dist/site-knowledge.txt', 'utf8').match(/(\w+) categories\. Every solution in production/)
   assert.ok(copy, 'dist/site-knowledge.txt carries the same line')
   assert.equal(copy[1].toLowerCase(), words[tabs.length])

@@ -6,23 +6,11 @@
   "outputDirectory": ".vercel-static",
   "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
   "functions": {
-    "api/receptionist-agent.js": {
-      "maxDuration": 60,
-      "includeFiles": "tenants/*/agent/**"
-    },
-    "api/receptionist-agent/[...path].js": {
-      "maxDuration": 60,
-      "includeFiles": "tenants/*/agent/**"
-    },
     "api/board.js": {
       "maxDuration": 120
     },
     "api/concierge.js": {
       "maxDuration": 60
-    },
-    "api/owner/*.js": {
-      "maxDuration": 60,
-      "includeFiles": "lib/stationery/**"
     },
     "api/receptionist.js": {
       "maxDuration": 60
@@ -31,26 +19,6 @@
       "maxDuration": 60
     },
     "api/receptionist-swml.js": {
-      "maxDuration": 60
-    },
-    "api/assistant/notify.js": {
-      "maxDuration": 30
-    },
-    "api/frontdesk/message.js": {
-      "maxDuration": 60
-    },
-    "api/frontdesk/sms.js": {
-      "maxDuration": 30
-    },
-    "api/frontdesk/owner.js": {
-      "maxDuration": 180,
-      "includeFiles": "lib/stationery/**"
-    },
-    "api/frontdesk/document.js": {
-      "maxDuration": 60,
-      "includeFiles": "{lib/voice-report-fonts/**,lib/stationery/**}"
-    },
-    "api/frontdesk/booking.js": {
       "maxDuration": 60
     },
     "api/frontdesk/missed-call.js": {
@@ -63,26 +31,14 @@
       "maxDuration": 30,
       "includeFiles": "lib/voice-report-fonts/**"
     },
-    "api/frontdesk/signoff.js": {
-      "maxDuration": 60,
-      "includeFiles": "lib/stationery/**"
-    },
-    "api/frontdesk/quote-photo.js": {
-      "maxDuration": 60,
-      "includeFiles": "lib/stationery/**"
-    },
-    "api/frontdesk/intake.js": {
-      "maxDuration": 300,
-      "includeFiles": "lib/stationery/**"
-    },
     "api/closer.js": {
       "maxDuration": 60
     },
     "api/book.js": {
       "maxDuration": 60
     },
-    "api/frontdesk/texting.js": {
-      "maxDuration": 300
+    "api/moved.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
@@ -109,6 +65,54 @@
     {
       "source": "/texting-terms/",
       "destination": "/api/texting-terms"
+    },
+    {
+      "source": "/owner",
+      "destination": "/api/moved?moved=/owner"
+    },
+    {
+      "source": "/owner/:path*",
+      "destination": "/api/moved?moved=/owner/:path*"
+    },
+    {
+      "source": "/admin",
+      "destination": "/api/moved?moved=/admin"
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/api/moved?moved=/admin/:path*"
+    },
+    {
+      "source": "/api/owner/:path*",
+      "destination": "/api/moved?moved=/api/owner/:path*"
+    },
+    {
+      "source": "/api/admin/:path*",
+      "destination": "/api/moved?moved=/api/admin/:path*"
+    },
+    {
+      "source": "/api/frontdesk/:path*",
+      "destination": "/api/moved?moved=/api/frontdesk/:path*"
+    },
+    {
+      "source": "/api/assistant/:path*",
+      "destination": "/api/moved?moved=/api/assistant/:path*"
+    },
+    {
+      "source": "/api/stripe/:path*",
+      "destination": "/api/moved?moved=/api/stripe/:path*"
+    },
+    {
+      "source": "/api/flipspeak/:path*",
+      "destination": "/api/moved?moved=/api/flipspeak/:path*"
+    },
+    {
+      "source": "/api/receptionist-agent",
+      "destination": "/api/moved?moved=/api/receptionist-agent"
+    },
+    {
+      "source": "/api/receptionist-agent/:path*",
+      "destination": "/api/moved?moved=/api/receptionist-agent/:path*"
     }
   ],
   "headers": [
@@ -155,68 +159,6 @@
           "value": "strict-origin-when-cross-origin"
         }
       ]
-    }
-  ],
-  "crons": [
-    {
-      "path": "/api/owner/digest",
-      "schedule": "0 16 * * *"
-    },
-    {
-      "path": "/api/owner/digest",
-      "schedule": "0 17 * * *"
-    },
-    {
-      "path": "/api/owner/digest",
-      "schedule": "0 22 * * *"
-    },
-    {
-      "path": "/api/owner/digest",
-      "schedule": "0 23 * * *"
-    },
-    {
-      "path": "/api/owner/review-ladder",
-      "schedule": "17 14 * * *"
-    },
-    {
-      "path": "/api/owner/invoice-chase",
-      "schedule": "23 13 * * *"
-    },
-    {
-      "path": "/api/owner/monitor",
-      "schedule": "41 * * * *"
-    },
-    {
-      "path": "/api/owner/prospects",
-      "schedule": "13 9 * * *"
-    },
-    {
-      "path": "/api/owner/followups",
-      "schedule": "7 15 * * *"
-    },
-    {
-      "path": "/api/owner/competitors-watch",
-      "schedule": "53 16 * * *"
-    },
-    {
-      "path": "/api/owner/seasonal",
-      "schedule": "29 12 * * *"
-    },
-    {
-      "path": "/api/owner/value-report",
-      "schedule": "5 14 1 * *"
-    },
-    {
-      "path": "/api/owner/books",
-      "schedule": "35 14 1 * *"
-    },
-    {
-      "path": "/api/frontdesk/intake",
-      "schedule": "*/10 * * * *"
-    },
-    {
-      "path": "/api/frontdesk/texting",
-      "schedule": "11 * * * *"
     }
   ]
 }

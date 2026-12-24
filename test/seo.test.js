@@ -38,8 +38,7 @@ test('every public page has a unique title, description, canonical, social card 
   }
 });
 
-test('the owner workspace stays out of search indexes while staying crawlable', () => {
-  assert.match(read('dist/owner/index.html'), /<meta name="robots" content="noindex/);
+test('old owner links stay out of search indexes while staying crawlable', () => {
   const vercel = JSON.parse(read('vercel.json'));
   const ownerHeaders = vercel.headers.find(h => h.source === '/owner/(.*)');
   assert(ownerHeaders && ownerHeaders.headers.some(h => h.key === 'X-Robots-Tag' && h.value.includes('noindex')), 'vercel.json must send X-Robots-Tag noindex for /owner/');
