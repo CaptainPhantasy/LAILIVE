@@ -66,6 +66,11 @@ button:focus-visible { outline: 3px solid color-mix(in srgb, var(--brand) 45%, #
 .row .ghost.wide { flex: 0 0 auto; padding: 0 20px; }
 .primary { white-space: nowrap; }
 .row { display: flex; gap: 10px; margin-top: 16px; }
+.consent { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 4px 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.consent input { width: 22px; height: 22px; margin: 0; padding: 0; accent-color: var(--brand); cursor: pointer; }
+.consent label { display: block; font-size: 13px; font-weight: 400; line-height: 1.5; cursor: pointer; }
+.consent p { grid-column: 2; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+.consent a { padding: 4px 0; color: var(--brand); text-underline-offset: 3px; }
 .error { margin: 0; color: var(--bad); font-size: 14px; }
 .times-error { margin-bottom: 12px; }
 .confirm-lead { margin: 0 0 12px; color: var(--muted); }

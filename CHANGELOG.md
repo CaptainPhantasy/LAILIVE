@@ -9,6 +9,37 @@ To see what is running: `/api/version` on any deployment, the Platform health pa
 the console, the last line of every call report, and the `version` field on Darla's
 email and AI usage log lines.
 
+## 1.5.0 - 2026-12-24
+Customer texting, ready and switched off. Every company's install works the same way, from
+its own settings, through its own SignalWire project; nothing goes through Zapier. Nothing
+is sent, or saved up to send, until two switches are both set to `true`:
+`TEXTING_REGISTRATION_APPROVED` (that company's registration is approved) and
+`FRONTDESK_CUSTOMER_SMS_ENABLED` (the owner says texts may go out).
+- Book Online has a box beside the phone number to agree to texts. It starts empty and
+  booking never needs it. The exact words, the number and the time are kept. It shows once
+  the install has its own texting number (`FRONTDESK_SMS_FROM`), because the carriers look
+  at it before they approve a registration.
+- New page `/texting-terms/` in the company's own name: what is sent, how to agree, how to
+  stop, and how the number is kept private. Legacy AI's privacy policy says the same.
+- STOP counts the moment it arrives, also when written as "please stop texting me", and is
+  checked again just before every text. START brings back only an agreement made before.
+  Once switched on, STOP, START and HELP are answered in the company's own name and phone.
+- Texts that go out once switched on, only to people who agreed: a confirmation when they
+  book online, and "on the way" when a job is marked en route (the job page says whether it
+  went, and why not).
+- The owner picks the hours texts go out (`/api/owner/texting-hours`); they start at 9 AM to
+  8 PM Indiana time. A confirmation asked for outside them waits for the first hour, and an
+  "on the way" text is not sent late. The hourly run that sends the waiting ones shares the
+  mailbox check's minute, and never touches the database while texting is off.
+- The same text is never sent twice, one person gets at most 6 a day and an install at most
+  200. SignalWire's report on each text is kept, with its reason code when one is refused.
+- A text with only pictures is no longer turned away: it is kept and the owner is told, with
+  links to the pictures.
+- The automatic reply to a customer's text names that company, not Legacy AI.
+- Owner texts about calls go to the mobile number on the company's own record, not to a
+  number written in the code, and a refusal by SignalWire is logged with its reason code
+  even when a fallback delivers the text.
+
 ## 1.3.9 - 2026-12-24
 - Owner calls: a dictated document saves on the first try when the phone tool sends empty
   details. On the live line (12:54 AM Dec 24) Darla sent `until: ""` with an invoice and the
